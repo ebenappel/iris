@@ -134,6 +134,12 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
 @media (prefers-reduced-motion:reduce){#bg i,.orb{animation:none}}
 @media (min-width:900px){.view>.wrap{max-width:820px;margin:0 auto}#msgs,.composer,.chips{padding-left:max(12px,calc(50% - 420px));padding-right:max(12px,calc(50% - 420px))}}
 @media (max-width:360px){header .sub{display:none}}
+#bClose{display:none}.embed #bClose{display:inline-flex}.embed #bHF{display:none}
+#bHF.on{background:var(--ok,#3ddc97);color:#06121a;border-color:transparent}
+.orb.listen{animation:irisGlow 1.6s ease-in-out infinite}
+@keyframes irisGlow{0%,100%{box-shadow:0 0 0 0 rgba(61,220,151,.7)}50%{box-shadow:0 0 0 12px rgba(61,220,151,0)}}
+.chip{min-height:44px;padding:8px 14px;border-radius:22px}
+@media (prefers-reduced-motion:reduce){.orb.listen{animation:none}}
 </style>
 </head>
 <body data-theme="dark" data-anim="aurora">
@@ -146,7 +152,7 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
   <div class="sp"></div>
   <button class="ghost" id="bHist" aria-label="Chat history" title="Chat history"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
   <button class="ghost" id="bNew" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button id="bHelp" style="border-color:var(--bad);color:var(--bad);font-weight:700">Help</button>
+  <button class="ghost" id="bHF" aria-label="Hi Iris hands-free" aria-pressed="false" style="min-width:44px;min-height:44px"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M2 8v6M22 8v6"/></svg></button><button class="ghost" id="bClose" aria-label="Close Iris" style="min-width:44px;min-height:44px">&#10005;</button><button id="bHelp" style="border-color:var(--bad);color:var(--bad);font-weight:700">Help</button>
 </header>
 <main>
   <section class="view on" id="v-chat">
@@ -193,6 +199,15 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
     </div>
   </div></section>
 
+  <section class="view" id="v-shop"><div class="wrap">
+   <div class="card"><h2>Shopping list</h2>
+    <div class="row"><input id="shIn" placeholder="Add an item" aria-label="Add an item"><button class="pri" id="shAdd" style="flex:none">Add</button></div>
+    <ul class="list" id="shList"></ul>
+    <div class="row" style="margin-top:8px"><button id="shCopy">Copy list</button><button id="shClear">Clear ticked</button></div></div>
+   <div class="card"><h2>Likely due soon</h2><p class="muted">Based on how often you buy things. Tap to add.</p><div id="shDue" class="row"></div></div>
+   <div class="card"><h2>Specials and savings</h2><div class="row"><button class="pri" id="shSpec">Find specials for my list</button><button id="shScan">Learn from Gmail receipts</button></div><p class="muted" id="shNote"></p><p class="muted">Iris never buys anything. Receipt emails are sent to your AI provider to read them.</p></div>
+   <div class="card"><h2>Open a store or app</h2><input id="shQ" placeholder="Search for (optional)" aria-label="Search for"><div class="row" id="shStores" style="margin-top:8px"></div></div>
+  </div></section>
   <section class="view" id="v-calm"><div class="wrap">
     <div class="card"><button class="pri" id="bOver" style="width:100%;min-height:64px;font-size:1.15em">I feel overwhelmed</button></div>
     <div class="card"><h2>Breathing</h2>
@@ -267,6 +282,32 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
       <textarea id="sOrigins" rows="2" placeholder="https://example.github.io"></textarea>
       <details><summary>Code for your apps</summary><div class="code"><div class="codebar"><span>js</span><button data-copy>Copy</button></div><pre><code id="snippet"></code></pre></div></details>
     </div>
+    <div class="card"><h2>Sync across devices</h2>
+     <p class="muted">Your data is encrypted on this device, then saved to your private GitHub repository. Any device with the same token and passphrase sees the same Iris.</p>
+     <p id="syncStatus" class="muted">Not set up yet</p>
+     <label for="syRepo">Private repository</label><input id="syRepo" placeholder="ebenappel/iris-data" autocapitalize="none">
+     <label for="syTok">GitHub token (<a id="syTokLink" href="#" target="_blank" rel="noopener">create one</a>)</label><input id="syTok" type="password" autocomplete="off">
+     <label for="syPass">Encryption passphrase</label><input id="syPass" type="password" autocomplete="off">
+     <p class="muted">Choose a long phrase and keep it safe. If you lose it, the synced data cannot be recovered.</p>
+     <div class="row"><button class="pri" id="syGo">Save and sync now</button></div>
+     <div class="row" style="margin-top:8px"><button id="syCopy">Copy setup code</button><button id="syPaste">Use a setup code</button></div></div>
+    <div class="card"><h2>Alerts when Iris is closed</h2>
+     <p class="muted">Reminders are sent through the free ntfy app, so they arrive even when Iris is shut. Install ntfy, subscribe to your topic, and allow notifications. Iris schedules up to three days ahead each time you open it.</p>
+     <div class="tog"><span>Send reminders to ntfy</span><input type="checkbox" id="nsOn"></div>
+     <div class="tog"><span>Gentle check-in nudges (9 am and 8 pm)</span><input type="checkbox" id="nsNudge"></div>
+     <label for="nsTopic">Your private topic</label><input id="nsTopic" readonly>
+     <div class="row" style="margin-top:8px"><button id="nsOpen">Open ntfy app</button><button id="nsWeb">Open in browser</button><button id="nsCopy">Copy topic</button><button id="nsTest">Send test</button></div></div>
+    <div class="card"><h2>Hi Iris (hands-free)</h2>
+     <p class="muted">Tap the headset button at the top of Chat, then say "Hi Iris" and your request. She keeps listening for follow-ups for about 45 seconds. Say "Goodbye Iris" to stop. This works in Chrome on Android while Iris is open and the screen is on. A web page cannot listen with the screen off.</p>
+     <button id="hfTest" style="width:100%">Start hands-free</button></div>
+    <div class="card"><h2>App knowledge</h2>
+     <p class="muted">Iris reads the source code of your apps from GitHub so she can answer questions and help build them. One repository per line.</p>
+     <textarea id="apRepos" rows="3" aria-label="Repositories"></textarea>
+     <button class="pri" id="apGo" style="margin-top:8px;width:100%">Sync app knowledge</button><p class="muted" id="apStat"></p>
+     <p class="muted">Apps not on GitHub, such as FileWorks, can be added in Memory under the knowledge library, using Import files.</p></div>
+    <div class="card"><h2>Engineering and reliability</h2>
+     <div class="tog"><span>Review and fix code before replying (Engineer mode)</span><input type="checkbox" id="sDeep"></div>
+     <div class="tog"><span>Switch model automatically if one fails</span><input type="checkbox" id="sFailover"></div></div>
     <div class="card"><h2>Backup</h2>
       <div class="row"><button class="pri" id="bExp">Export backup</button><button id="bImp">Import backup</button></div>
       <input type="file" id="impFile" accept=".json" hidden>
@@ -278,6 +319,7 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
 <nav id="nav">
   <button data-v="chat" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</button>
   <button data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>Today</button>
+  <button data-v="shop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6h15l-2 9H8zM6 6L5 3H2M9 20h.01M18 20h.01"/></svg><span>Shop</span></button>
   <button data-v="calm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21c-5-3-9-6.5-9-11a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4.5-4 8-9 11z"/></svg>Calm</button>
   <button data-v="memory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 21h6"/></svg>Memory</button>
   <button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
@@ -287,7 +329,7 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const VER='1.0.1';
+const VER='2.0.0';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -316,21 +358,21 @@ const MODES={
  engineer:{label:'Engineer',p:'MODE: LEAD AI ENGINEER. You are a senior full-stack engineer and architect for the user\'s apps (single-file HTML PWAs, JavaScript, Firebase, GitHub Pages, GitHub Actions, APIs). Give complete, working, copy-paste-ready code, never fragments with "rest unchanged" unless asked. Preserve every existing feature. Explain changes as a short numbered list, flag risks, suggest the next version number, and give step-by-step instructions for GitHub, consoles and phone testing. Ask before anything destructive. Tap targets at least 44 px, readable contrast, mobile-first.'},
  companion:{label:'Companion',p:'MODE: COMPANION. Be a warm, steady, patient presence. Listen first, reflect back, validate feelings, then gently offer one option. Use DBT, CBT and trauma-informed skills when helpful (grounding, checking the facts, opposite action, self-soothe, TIPP), framed as skills, not therapy. Gently encourage connection with trusted people, the GP and the treating team. Never judge.'},
  calm:{label:'Calm',p:'MODE: CALM AND LOW STIMULUS. The user may be overwhelmed, dissociating or unable to sleep. Use very short, soft sentences. One step at a time. No more than three list items. Offer grounding or slow breathing. No surprises, no big blocks of text.'}};
-const DEF={settings:{provider:'gemini',keys:{},models:{},bases:{},route:{assistant:'',engineer:'',companion:'',calm:''},theme:'dark',anim:'aurora',lowStim:false,fs:17,voice:false,voiceName:'',rate:1,web:false,autoMem:true,health:true,hist:30,gid:'',origins:''},
+const DEF={settings:{provider:'gemini',keys:{},models:{},bases:{},route:{assistant:'',engineer:'',companion:'',calm:''},theme:'dark',anim:'aurora',lowStim:false,fs:17,voice:false,voiceName:'',rate:1,web:false,autoMem:true,health:true,hist:30,gid:'',origins:'',sync:{repo:'ebenappel/iris-data',token:'',pass:'',salt:'',last:0},ntfy:'',ntfyOn:true,nudge:false,deep:true,failover:true,appRepos:'ebenappel/cinevault\nebenappel/iris\nebenappel/cinevault-public-departures',nsent:{},su:0},
  profile:{name:'',callMe:'',loc:'Australia',about:'',health:'',comms:'Calm, warm, direct and literal. No exclamation marks, no emojis. Short paragraphs, clear headings, numbered steps. One question at a time. Step-by-step walkthroughs for technical tasks.',money:'Prefer free and low-cost options and state any cost up front.'},
- memories:[],notes:[],tasks:[],reminders:[],checkins:[],bp:[],convos:[]};
+ memories:[],notes:[],tasks:[],reminders:[],checkins:[],bp:[],convos:[],shop:[],purchases:[],tombs:{},appk:[]};
 const S={};let cur=null,busy=false,abortCtl=null,attach=[],ctxChips=[],curMode='assistant';
-async function save(k){await DB.set(k,S[k])}
+
 
 /* look */
 function applyLook(){const s=S.settings,b=document.body;b.dataset.theme=s.theme;b.dataset.anim=s.lowStim&&!['calm','off'].includes(s.anim)?'calm':s.anim;b.dataset.lowstim=s.lowStim;document.documentElement.style.setProperty('--fs',s.fs+'px');stars(b.dataset.anim==='nebula'&&s.theme!=='contrast')}
 let starRAF=0;function stars(on){cancelAnimationFrame(starRAF);const c=$('#stars');if(!on)return;const x=c.getContext('2d');const R=()=>{c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio};R();addEventListener('resize',R);const P=Array.from({length:140},()=>({x:Math.random(),y:Math.random(),z:Math.random()*.8+.2,h:Math.random()*360}));const f=t=>{x.clearRect(0,0,c.width,c.height);for(const p of P){p.y-=.00025*p.z;if(p.y<0)p.y=1;const a=.5+.5*Math.sin(t/600+p.h);x.fillStyle=`hsla(${p.h},90%,80%,${a*p.z})`;x.beginPath();x.arc(p.x*c.width,p.y*c.height,p.z*2.2*devicePixelRatio,0,7);x.fill()}starRAF=requestAnimationFrame(f)};starRAF=requestAnimationFrame(f)}
-function setOrb(s){$('#orb').className='orb'+(s&&s!=='idle'?' '+s:'');$('#hdrSub').textContent=s==='think'?'Thinking':s==='speak'?'Speaking':MODES[curMode].label+' mode'}
+function setOrb(s){const st=s&&s!=='idle'?s:(hf.on?'listen':'');$('#orb').className='orb'+(st?' '+st:'');$('#hdrSub').textContent=s==='think'?'Thinking':s==='speak'?'Speaking':MODES[curMode].label+' mode'+(hf.on?' · listening':'')}
 const ICON='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b49cff"/><stop offset=".55" stop-color="#3fdcf5"/><stop offset="1" stop-color="#ff7ad9"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#0b0f1a"/><circle cx="256" cy="256" r="170" fill="url(#g)"/><circle cx="256" cy="256" r="70" fill="#0b0f1a"/><circle cx="230" cy="230" r="22" fill="#fff"/></svg>');
-function setupPWA(){$('#fav').href=ICON;$('#ati').href=ICON;const m={name:'Iris',short_name:'Iris',start_url:location.href.split('?')[0],display:'standalone',background_color:'#0b0f1a',theme_color:'#0b0f1a',icons:[{src:ICON,sizes:'any',type:'image/svg+xml',purpose:'any maskable'}]};$('#mf').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m));if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}
+function setupPWA(){if(location.protocol.startsWith('http')){$('#mf').href='manifest.json';$('#fav').href='icon-192.png';$('#ati').href='icon-192.png';if('serviceWorker' in navigator&&!EMBED)navigator.serviceWorker.register('sw.js').catch(()=>{})}else{$('#fav').href=ICON;$('#ati').href=ICON}if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}
 
 /* navigation */
-function show(v){$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='today')renderToday();if(v==='memory')renderMemory();if(v==='settings')renderSettings()}
+function show(v){$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='today')renderToday();if(v==='memory')renderMemory();if(v==='shop')renderShop();if(v==='settings')renderSettings()}
 function sheet(title,html){$('#shT').textContent=title;const b=$('#shB');b.innerHTML=html;b.onclick=null;$('#sheet').classList.add('on');return b}
 function closeSheet(){$('#sheet').classList.remove('on')}
 
@@ -344,8 +386,8 @@ function md(src){const blocks=[];src=String(src||'').replace(/```([\w+-]*)[^\n]*
   if(m=ln.match(/^\s*\d+[.)]\s+(.*)/)){if(list!=='ol'){close();out+='<ol>';list='ol'}out+='<li>'+inl(m[1])+'</li>';continue}
   close();if(ln.trim())out+='<p>'+inl(ln)+'</p>'}
  close();return out}
-const TAGRE=/<(memory|task|reminder)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
-const clean=t=>String(t||'').replace(TAGRE,'').replace(/<\/?(memory|task|reminder)[^>]*$/,'').trim();
+const TAGRE=/<(memory|task|reminder|shop|action)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
+const clean=t=>String(t||'').replace(TAGRE,'').replace(/<\/?(memory|task|reminder|shop|action)[^>]*$/,'').trim();
 
 /* chat rendering */
 function renderModes(){$('#modes').innerHTML=Object.entries(MODES).map(([k,m])=>`<button class="chip ${k===curMode?'on':''}" data-mode="${k}">${m.label}</button>`).join('')}
@@ -363,12 +405,11 @@ function newConvo(){cur={id:uid(),title:'New chat',mode:curMode,msgs:[],updated:
 async function saveConvo(){if(!cur||!cur.msgs.length)return;cur.updated=Date.now();await DB.set('c:'+cur.id,cur);const i=S.convos.findIndex(c=>c.id===cur.id),meta={id:cur.id,title:cur.title,mode:cur.mode,updated:cur.updated};if(i>=0)S.convos[i]=meta;else S.convos.unshift(meta);S.convos.sort((a,b)=>b.updated-a.updated);await save('convos');localStorage.setItem('iris.last',cur.id)}
 async function openConvo(id){const c=await DB.get('c:'+id);if(!c)return;cur=c;curMode=c.mode||'assistant';renderModes();renderMsgs();setOrb('idle');closeSheet();show('chat')}
 function histSheet(){const b=sheet('Chats',`<input id="hq" placeholder="Search titles" aria-label="Search chats"><ul class="list" id="hl"></ul><button id="hExp" style="width:100%;margin-top:10px">Export this chat as text</button>`);const r=()=>{const q=$('#hq').value.toLowerCase();$('#hl').innerHTML=S.convos.filter(c=>c.title.toLowerCase().includes(q)).map(c=>`<li><button class="ghost t" style="text-align:left" data-open="${c.id}">${esc(c.title)}<br><span class="muted">${MODES[c.mode]?.label||''} · ${new Date(c.updated).toLocaleString('en-AU')}</span></button><button class="danger" data-delc="${c.id}">Delete</button></li>`).join('')||'<li class="muted">No saved chats yet.</li>'};r();$('#hq').oninput=r;
- b.onclick=async e=>{const o=e.target.closest('[data-open]'),d=e.target.closest('[data-delc]');if(o)openConvo(o.dataset.open);if(d&&confirm('Delete this chat?')){await DB.del('c:'+d.dataset.delc);S.convos=S.convos.filter(c=>c.id!==d.dataset.delc);await save('convos');if(cur&&cur.id===d.dataset.delc)newConvo();r()}if(e.target.id==='hExp'&&cur&&cur.msgs.length)download((cur.title||'chat').replace(/[^\w ]+/g,'')+'.md',cur.msgs.map(m=>(m.role==='user'?'## Me\n':'## Iris\n')+clean(m.shown??m.text)).join('\n\n'))}}
+ b.onclick=async e=>{const o=e.target.closest('[data-open]'),d=e.target.closest('[data-delc]');if(o)openConvo(o.dataset.open);if(d&&confirm('Delete this chat?')){await DB.del('c:'+d.dataset.delc);S.tombs[d.dataset.delc]=Date.now();DB.set('tombs',S.tombs);S.convos=S.convos.filter(c=>c.id!==d.dataset.delc);await save('convos');if(cur&&cur.id===d.dataset.delc)newConvo();r()}if(e.target.id==='hExp'&&cur&&cur.msgs.length)download((cur.title||'chat').replace(/[^\w ]+/g,'')+'.md',cur.msgs.map(m=>(m.role==='user'?'## Me\n':'## Iris\n')+clean(m.shown??m.text)).join('\n\n'))}}
 
 /* retrieval */
 const words=t=>String(t).toLowerCase().match(/[a-z0-9]{3,}/g)||[];
-function retrieve(q,max=3500){const qs=new Set(words(q));if(!qs.size)return '';const chunks=[];for(const n of S.notes){const t=n.text;for(let i=0;i<t.length;i+=1200)chunks.push({title:n.title,t:t.slice(i,i+1400)})}
- const sc=chunks.map(c=>{const w=words(c.t);let s=0;for(const x of w)if(qs.has(x))s++;return{...c,s:s/Math.sqrt(w.length+20)}}).filter(c=>c.s>0.15).sort((a,b)=>b.s-a.s);let out='',n=0;for(const c of sc){if(n+c.t.length>max)break;out+=`[${c.title}]\n${c.t}\n\n`;n+=c.t.length}return out}
+
 
 /* system prompt */
 function buildSystem(mode,q){const p=S.profile,s=S.settings,now=new Date();const dt=now.toLocaleString('en-AU',{timeZone:'Australia/Sydney',dateStyle:'full',timeStyle:'short'});const who=p.callMe||p.name||'the user';
@@ -397,12 +438,14 @@ ACTION TAGS (the app reads and hides these; use them silently at the very end of
 <memory>one durable fact about ${who} worth remembering long-term (preference, person, project, health pattern, decision)</memory>
 <task>a short task to add to their list</task>
 <reminder at="YYYY-MM-DDTHH:MM" repeat="">reminder text</reminder>  (local Canberra time; repeat is "", "daily" or "weekly"; only when they ask for a reminder)
-Do not repeat facts already in memory.`;
+Do not repeat facts already in memory.
+<shop>item to add to the shopping list</shop> adds an item to the user's list.
+<action name="NAME">{json}</action> runs an action in the app the user is inside, only if it was listed.`;
  const mem=S.memories.slice(-200).map(m=>'- '+m.text).join('\n');if(mem)t+=`\n\nWHAT YOU REMEMBER ABOUT ${who.toUpperCase()}:\n${mem}`;
  const open=S.tasks.filter(x=>!x.done).slice(0,15).map(x=>'- '+x.text).join('\n');if(open)t+=`\n\nOPEN TASKS:\n${open}`;
  const rem=S.reminders.filter(r=>!r.fired||r.repeat).slice(0,12).map(r=>`- ${r.at} ${r.repeat||''} ${r.text}`).join('\n');if(rem)t+=`\n\nREMINDERS:\n${rem}`;
  const ci=S.checkins.at(-1);if(ci)t+=`\n\nLATEST CHECK-IN (${new Date(ci.t).toLocaleString('en-AU')}): mood ${ci.mood??'-'}/5, anxiety ${ci.anxiety??'-'}/5, energy ${ci.energy??'-'}/5, sensory load ${ci.sensory??'-'}/5, pain/gut ${ci.pain??'-'}/5, sleep ${ci.sleep??'-'} h. ${ci.note||''}`;
- const r=retrieve(q);if(r)t+=`\n\nRELEVANT NOTES FROM THE KNOWLEDGE LIBRARY:\n${r}`;
+ const r=retrieve(q,mode==='engineer'?9000:4000);t+=extrasForPrompt(mode);if(r)t+=`\n\nRELEVANT NOTES AND APP CODE FROM THE LIBRARY:\n${r}`;
  return t}
 
 /* providers */
@@ -411,48 +454,51 @@ async function errText(r){let t=await r.text();try{const j=JSON.parse(t);t=j.err
 const baseOf=pid=>(S.settings.bases[pid]||PROVIDERS[pid].base||'').replace(/\/$/,'');
 function hdrs(pid){const k=S.settings.keys[pid]||'',P=PROVIDERS[pid];if(P.kind==='anthropic')return{'x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','content-type':'application/json'};const h={'content-type':'application/json'};if(k)h.Authorization='Bearer '+k;if(pid==='openrouter'){h['HTTP-Referer']=location.origin.startsWith('http')?location.origin:'https://iris.local';h['X-Title']='Iris'}return h}
 async function listModels(pid){const P=PROVIDERS[pid],k=S.settings.keys[pid]||'';if(P.fixed)return P.fixed;if(!k&&!P.nokey)throw new Error('Paste a key for '+P.name+' first.');
- if(P.kind==='gemini'){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));if(!r.ok)throw new Error(await errText(r));const j=await r.json();return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))}
- const url=P.kind==='anthropic'?'https://api.anthropic.com/v1/models?limit=100':baseOf(pid)+'/models';const r=await fetch(url,{headers:hdrs(pid)});if(!r.ok)throw new Error(await errText(r));const j=await r.json();return(j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean)}
+ if(P.kind==='gemini'){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));if(!r.ok)throw await fail(r);const j=await r.json();return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))}
+ const url=P.kind==='anthropic'?'https://api.anthropic.com/v1/models?limit=100':baseOf(pid)+'/models';const r=await fetch(url,{headers:hdrs(pid)});if(!r.ok)throw await fail(r);const j=await r.json();return(j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean)}
 function pickModel(pid,ids){const f=re=>ids.filter(x=>re.test(x));let c;
  if(pid==='gemini'){c=f(/flash/i).filter(x=>!/lite|image|tts|live|audio|embed|exp|8b/i.test(x));const latest=c.find(x=>/flash-latest/.test(x));c.sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));return latest||c[0]||ids[0]}
  if(pid==='anthropic')return f(/sonnet/i)[0]||ids[0];if(pid==='openrouter')return f(/:free$/)[0]||ids[0];if(pid==='openai')return f(/^gpt/i).filter(x=>!/audio|realtime|image|search|transcribe|tts/.test(x)).sort().reverse()[0]||ids[0];if(pid==='groq')return f(/llama|qwen|gpt-oss/i)[0]||ids[0];return ids[0]}
 async function ensureModel(pid){let m=S.settings.models[pid];if(m)return m;const ids=await listModels(pid);m=pickModel(pid,ids);if(!m)throw new Error('No models found for '+PROVIDERS[pid].name);S.settings.models[pid]=m;await save('settings');return m}
 function providerFor(mode){const r=S.settings.route[mode];return r&&PROVIDERS[r]?r:S.settings.provider}
-async function callModel(msgs,mode,onText,signal){const pid=providerFor(mode),P=PROVIDERS[pid];if(!P.nokey&&!S.settings.keys[pid])throw new Error(`No API key for ${P.name}. Open Settings, then AI models, and paste a key. A free Gemini key takes about two minutes.`);
- const model=await ensureModel(pid);const lastQ=msgs.filter(m=>m.role==='user').at(-1)?.text||'';const sys=buildSystem(mode,lastQ);
+async function callOne(pid,msgs,mode,onText,signal,opts={}){const P=PROVIDERS[pid];if(!P.nokey&&!S.settings.keys[pid])throw new Error(`No API key for ${P.name}. Open Settings, then AI models, and paste a key. A free Gemini key takes about two minutes.`);
+ const model=opts.model||await ensureModel(pid);const lastQ=opts.q||msgs.filter(m=>m.role==='user').slice(-2).map(m=>m.text).join(' ').slice(0,3000);const sys=buildSystem(mode,lastQ);
  let h=msgs.filter(m=>!m.err&&(m.text||m.files?.length));while(h.length&&h[0].role!=='user')h.shift();let full='';const push=x=>{if(x){full+=x;onText(full)}};
- if(P.kind==='gemini'){const body={systemInstruction:{parts:[{text:sys}]},contents:h.map(m=>({role:m.role==='user'?'user':'model',parts:[...(m.files||[]).map(f=>({inline_data:{mime_type:f.mime,data:f.data}})),{text:m.text||' '}]})),generationConfig:{temperature:mode==='engineer'?0.4:0.8}};if(S.settings.web)body.tools=[{google_search:{}}];
-  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(S.settings.keys.gemini)}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));
+ if(P.kind==='gemini'){const body={systemInstruction:{parts:[{text:sys}]},contents:h.map(m=>({role:m.role==='user'?'user':'model',parts:[...(m.files||[]).map(f=>({inline_data:{mime_type:f.mime,data:f.data}})),{text:m.text||' '}]})),generationConfig:{temperature:mode==='engineer'?0.4:0.8}};if(S.settings.web||opts.web)body.tools=[{google_search:{}}];
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(S.settings.keys.gemini)}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});if(!r.ok)throw await fail(r);
   const src=[];await readSSE(r,j=>{const c=j.candidates?.[0];(c?.content?.parts||[]).forEach(p=>{if(p.text&&!p.thought)push(p.text)});(c?.groundingMetadata?.groundingChunks||[]).forEach(g=>{if(g.web&&!src.find(s=>s.uri===g.web.uri))src.push(g.web)})});
   if(src.length)push('\n\n**Sources:** '+src.slice(0,6).map(s=>`[${(s.title||'link').replace(/[\[\]]/g,'')}](${s.uri})`).join(' · '))}
  else if(P.kind==='anthropic'){const body={model,max_tokens:8192,system:sys,stream:true,messages:h.map(m=>({role:m.role==='user'?'user':'assistant',content:[...(m.files||[]).map(f=>f.mime==='application/pdf'?{type:'document',source:{type:'base64',media_type:f.mime,data:f.data}}:{type:'image',source:{type:'base64',media_type:f.mime,data:f.data}}),{type:'text',text:m.text||' '}]}))};
-  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));await readSSE(r,j=>{if(j.type==='content_block_delta'&&j.delta?.text)push(j.delta.text)})}
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw await fail(r);await readSSE(r,j=>{if(j.type==='content_block_delta'&&j.delta?.text)push(j.delta.text)})}
  else{const body={model,stream:true,messages:[{role:'system',content:sys},...h.map(m=>({role:m.role==='user'?'user':'assistant',content:m.files?.some(f=>f.mime.startsWith('image/'))?[{type:'text',text:m.text||' '},...m.files.filter(f=>f.mime.startsWith('image/')).map(f=>({type:'image_url',image_url:{url:`data:${f.mime};base64,${f.data}`}}))]:(m.text||' ')}))]};
-  const r=await fetch(baseOf(pid)+'/chat/completions',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));let cites=null;await readSSE(r,j=>{push(j.choices?.[0]?.delta?.content||'');if(j.citations)cites=j.citations});if(cites&&cites.length)push('\n\n**Sources:** '+cites.slice(0,8).map((u,i)=>`[${i+1}](${u})`).join(' '))}
+  const r=await fetch(baseOf(pid)+'/chat/completions',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw await fail(r);let cites=null;await readSSE(r,j=>{push(j.choices?.[0]?.delta?.content||'');if(j.citations)cites=j.citations});if(cites&&cites.length)push('\n\n**Sources:** '+cites.slice(0,8).map((u,i)=>`[${i+1}](${u})`).join(' '))}
  return{text:full,model:P.name+' · '+model}}
 
 /* send */
 const SENDICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-async function send(text){if(busy){abortCtl?.abort();return}text=(text??$('#inp').value).trim();if(!text&&!attach.length)return;if(!cur)newConvo();$('#inp').value='';autoGrow();
+async function send(text,xo={}){if(busy){abortCtl?.abort();return}text=(text??$('#inp').value).trim();if(!text&&!attach.length)return;if(!cur)newConvo();$('#inp').value='';autoGrow();
  let full=text;const txt=attach.filter(a=>a.textContent!=null),bin=attach.filter(a=>a.data);if(txt.length)full=txt.map(a=>`[File: ${a.name}]\n${a.textContent}`).join('\n\n')+'\n\n'+full;
  if(ctxChips.length)full=ctxChips.map(c=>`[Context from ${c.label}]\n${c.text}`).join('\n\n')+'\n\n'+full;
  const um={role:'user',text:full,shown:text||'(attachment)',files:[...bin.map(a=>({name:a.name,mime:a.mime,data:a.data})),...txt.map(a=>({name:a.name,mime:'text/plain'}))],t:Date.now()};
  ctxChips=[];attach=[];renderCtx();cur.msgs.push(um);if(cur.title==='New chat')cur.title=(text||'Attachment').slice(0,50);
  const rep={role:'assistant',text:'',t:Date.now(),model:''};cur.msgs.push(rep);renderMsgs();busy=true;setOrb('think');$('#bSend').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';$('#bSend').setAttribute('aria-label','Stop');
  abortCtl=new AbortController();const hist=cur.msgs.slice(0,-1).slice(-S.settings.hist).map(m=>({...m,files:(m.files||[]).filter(f=>f.data)}));
- try{const r=await callModel(hist,cur.mode||curMode,t=>{rep.text=t;updateLast()},abortCtl.signal);rep.model=r.model;if(!r.text)rep.text='(No reply received. Try again or switch model.)'}
+ try{const r=await callModel(hist,cur.mode||curMode,t=>{rep.text=t;updateLast()},abortCtl.signal,xo);rep.model=r.model;if(!r.text)rep.text='(No reply received. Try again or switch model.)';
+  else if(S.settings.deep!==false&&(cur.mode||curMode)==='engineer'&&(r.text.length>600||r.text.includes('```'))&&!abortCtl.signal.aborted){const draft=r.text;rep.model='Reviewing the draft';updateLast();try{const r2=await callModel([...hist,{role:'assistant',text:draft},{role:'user',text:REVIEW}],'engineer',t=>{rep.text=t;updateLast()},abortCtl.signal,{q:text});if(r2.text&&r2.text.length>draft.length*.5){rep.model=r2.model+' (reviewed)'}else{rep.text=draft;rep.model=r.model}}catch(e){rep.text=draft;rep.model=r.model}}}
  catch(e){if(e.name==='AbortError'){rep.text=(rep.text||'')+'\n\n(Stopped.)'}else{rep.text=(rep.text?rep.text+'\n\n':'')+'**I could not get a reply.** '+(e.message==='Failed to fetch'?'The connection failed. Check the internet, or this provider may not allow direct use from a browser.':e.message);rep.err=true}}
  busy=false;abortCtl=null;$('#bSend').innerHTML=SENDICON;$('#bSend').setAttribute('aria-label','Send');setOrb('idle');
- await processTags(rep);updateLast();await saveConvo();if(S.settings.voice&&!rep.err)speak(clean(rep.text))}
+ await processTags(rep);updateLast();await saveConvo();if((S.settings.voice||hf.on)&&!rep.err)speak(clean(rep.text));if(hf.on)setTimeout(()=>{if(!hf.paused)hfLoop()},600)}
 async function processTags(m){const saved=[];const t=m.text||'';let x;const re=/<memory>([\s\S]*?)<\/memory>/g;while(x=re.exec(t)){const v=x[1].trim();if(v&&S.settings.autoMem&&!S.memories.some(y=>y.text.toLowerCase()===v.toLowerCase())){S.memories.push({id:uid(),text:v,t:Date.now(),src:'iris'});saved.push('Remembered: '+v)}}
  const rt=/<task>([\s\S]*?)<\/task>/g;while(x=rt.exec(t)){const v=x[1].trim();if(v){S.tasks.unshift({id:uid(),text:v,done:false,t:Date.now()});saved.push('Task added: '+v)}}
+ const rs=/<shop>([\s\S]*?)<\/shop>/g;let xs;while(xs=rs.exec(t)){const v=xs[1].trim();if(v){S.shop.push({id:uid(),text:v,done:false,t:Date.now()});saved.push('Shopping list: '+v)}}
+ const ra=/<action\s+name="([^"]+)"\s*>([\s\S]*?)<\/action>/g;let xa;while(xa=ra.exec(t)){const nm=xa[1];if(hostCtx&&hostSrc&&(hostCtx.actions||[]).some(a=>a.name===nm)){let args={};try{args=JSON.parse(xa[2]||'{}')}catch(e){}if(confirm('Run "'+nm+'" in '+hostCtx.app+'?\n'+xa[2].slice(0,300))){hostSrc.postMessage({type:'iris.action',name:nm,args},hostOrigin);saved.push('Action sent: '+nm)}}}
  const rr=/<reminder\s+at="([^"]+)"(?:\s+repeat="(\w*)")?\s*>([\s\S]*?)<\/reminder>/g;while(x=rr.exec(t)){const d=new Date(x[1]);if(!isNaN(d)){S.reminders.push({id:uid(),text:x[3].trim(),at:toLocalInput(d),repeat:['daily','weekly'].includes(x[2])?x[2]:'',fired:false});saved.push('Reminder set: '+x[3].trim()+', '+d.toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}))}}
- if(saved.length){m.saved=saved;await Promise.all([save('memories'),save('tasks'),save('reminders')])}m.text=clean(t)}
+ if(saved.length){m.saved=saved;await Promise.all([save('memories'),save('tasks'),save('reminders'),save('shop')])}m.text=clean(t)}
 async function askOnce(prompt,mode,context){const text=(context?`[Context]\n${context}\n\n`:'')+prompt;const r=await callModel([{role:'user',text}],MODES[mode]?mode:'assistant',()=>{});const m={text:r.text};await processTags(m);return m.text}
 
 /* voice */
 let voices=[];function loadVoices(){voices=window.speechSynthesis?speechSynthesis.getVoices():[];const sel=$('#sVoiceName');if(sel&&S.settings)sel.innerHTML='<option value="">Default</option>'+voices.filter(v=>/^en/i.test(v.lang)).map(v=>`<option ${v.name===S.settings.voiceName?'selected':''}>${esc(v.name)}</option>`).join('')}
-function speak(t){if(!window.speechSynthesis)return toast('Voice is not available in this browser.');speechSynthesis.cancel();const plain=t.replace(/```[\s\S]*?```/g,' (code block) ').replace(/\]\(https?:[^)]+\)/g,']').replace(/[*#`>\[\]]/g,'');const parts=plain.match(/[^.?!\n]+[.?!\n]*/g)||[plain];parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang='en-AU';u.rate=S.settings.rate;const v=voices.find(v=>v.name===S.settings.voiceName);if(v)u.voice=v;if(i===0)u.onstart=()=>setOrb('speak');if(i===parts.length-1)u.onend=()=>setOrb('idle');speechSynthesis.speak(u)})}
+function speak(t){if(!window.speechSynthesis)return toast('Voice is not available in this browser.');speechSynthesis.cancel();hfPause();const plain=t.replace(/```[\s\S]*?```/g,' (code block) ').replace(/\]\(https?:[^)]+\)/g,']').replace(/[*#`>\[\]]/g,'');const parts=plain.match(/[^.?!\n]+[.?!\n]*/g)||[plain];parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang='en-AU';u.rate=S.settings.rate;const v=voices.find(v=>v.name===S.settings.voiceName);if(v)u.voice=v;if(i===0)u.onstart=()=>setOrb('speak');if(i===parts.length-1){u.onend=()=>{setOrb('idle');hfResume()};u.onerror=()=>hfResume()}speechSynthesis.speak(u)})}
 let rec=null;function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return toast('Speech input is not available here. Use the microphone on your keyboard instead.');if(rec){rec.stop();return}rec=new SR();rec.lang='en-AU';rec.interimResults=true;rec.continuous=false;const base=$('#inp').value;rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;$('#inp').value=(base?base+' ':'')+s;autoGrow()};rec.onend=()=>{rec=null;$('#bMic').classList.remove('pri')};rec.onerror=e=>toast('Microphone: '+e.error);$('#bMic').classList.add('pri');rec.start()}
 function autoGrow(){const t=$('#inp');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,innerHeight*.4)+'px'}
 
@@ -526,42 +572,20 @@ function renderNotes(){$('#ntList').innerHTML=S.notes.map(n=>`<li><span class="t
 function renderSettings(){const s=S.settings;$('#sProv').innerHTML=Object.entries(PROVIDERS).map(([k,p])=>`<option value="${k}" ${k===s.provider?'selected':''}>${p.name}</option>`).join('');
  $('#provs').innerHTML=Object.entries(PROVIDERS).map(([k,p])=>`<details ${k===s.provider&&!s.keys[k]&&!p.nokey?'open':''}><summary>${p.name}${s.keys[k]||p.nokey?'<span class="saved" style="margin-left:8px">ready</span>':''}</summary><p class="muted">${p.note}${p.keyUrl?` <a href="${p.keyUrl}" target="_blank" rel="noopener">Get a key</a>`:''}</p>${p.nokey?'':`<label>API key</label><input type="password" autocomplete="off" data-key="${k}" value="${esc(s.keys[k]||'')}" placeholder="Paste key">`}${p.kind==='oai'&&!p.fixed?`<label>Address</label><input data-base="${k}" value="${esc(s.bases[k]||p.base)}">`:''}<label>Model</label><div class="row"><input data-model="${k}" value="${esc(s.models[k]||'')}" placeholder="Automatic"><button data-fetch="${k}" style="flex:none">List models</button></div><div data-ml="${k}"></div></details>`).join('');
  $('#modeRoute').innerHTML=Object.entries(MODES).map(([m,v])=>`<label>${v.label}</label><select data-route="${m}"><option value="">Same as main</option>${Object.entries(PROVIDERS).map(([k,p])=>`<option value="${k}" ${s.route[m]===k?'selected':''}>${p.name}</option>`).join('')}</select>`).join('');
- $('#sWeb').checked=s.web;$('#sAutoMem').checked=s.autoMem;$('#sHealth').checked=s.health;$('#sHist').value=String(s.hist);$('#sTheme').value=s.theme;$('#sAnim').value=s.anim;$('#sLow').checked=s.lowStim;$('#sFs').value=s.fs;$('#fsV').textContent=s.fs+' px';$('#sVoice').checked=s.voice;$('#sRate').value=s.rate;$('#sGid').value=s.gid;$('#sOrigins').value=s.origins;loadVoices();$('#ver').textContent=VER;
- const url=location.href.split('?')[0];$('#snippet').textContent=`// 1) Open Iris with a question from any app (works everywhere):
-const url = '${url}?from=CineVault&mode=engineer&ask=' +
-  encodeURIComponent('Why is my sync failing?') +
-  '&context=' + encodeURIComponent(errorLog);
-window.open(url, '_blank');
-
-// 2) Ask Iris in the background and get the answer back.
-//    Same website: no setup. Other websites: add their address in Iris Settings.
-const iris = document.createElement('iframe');
-iris.src = '${url}'; iris.style.display = 'none';
-document.body.appendChild(iris);
-function askIris(prompt, mode = 'assistant', context = '') {
-  return new Promise((resolve, reject) => {
-    const id = Math.random().toString(36).slice(2);
-    addEventListener('message', function h(e) {
-      if (e.data?.id !== id) return;
-      removeEventListener('message', h);
-      e.data.type === 'iris.reply' ? resolve(e.data.text) : reject(new Error(e.data.error));
-    });
-    iris.contentWindow.postMessage({ type: 'iris.ask', id, prompt, mode, context }, '*');
-  });
-}
-// iris.onload = () => askIris('Suggest 5 films like Arrival').then(console.log);`}
-async function exportAll(){const out={app:'Iris',version:VER,date:new Date().toISOString(),data:{}};for(const k of await DB.keys())out.data[k]=await DB.get(k);if(out.data.settings&&!confirm('Include your API keys in the backup?\n\nOK = include keys. Cancel = leave keys out.'))out.data.settings={...out.data.settings,keys:{}};download(`Iris backup ${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(out),'application/json')}
+ $('#sWeb').checked=s.web;$('#sAutoMem').checked=s.autoMem;$('#sHealth').checked=s.health;$('#sHist').value=String(s.hist);$('#sTheme').value=s.theme;$('#sAnim').value=s.anim;$('#sLow').checked=s.lowStim;$('#sFs').value=s.fs;$('#fsV').textContent=s.fs+' px';$('#sVoice').checked=s.voice;$('#sRate').value=s.rate;$('#sGid').value=s.gid;$('#sOrigins').value=s.origins;loadVoices();$('#ver').textContent=VER;renderSettings2();
+ const url=location.href.split('?')[0];$('#snippet').textContent=`<!-- Add this one line to any app on https://ebenappel.github.io -->
+<script src="${url.replace(/[^/]*$/,'')}iris-bridge.js" data-app="MyApp" defer><\/script>
+// Optional, in your app:
+IrisBridge.setContext(()=>({screen:'what the user is looking at'}));
+IrisBridge.register('addItem','Add an item to my list',args=>{/* do it */});
+IrisBridge.ask('Summarise this',{mode:'assistant'}).then(console.log);`}
+async function exportAll(){const out={app:'Iris',version:VER,date:new Date().toISOString(),data:{}};for(const k of await DB.keys())out.data[k]=await DB.get(k);if(out.data.settings&&!confirm('Include your API keys in the backup?\n\nOK = include keys. Cancel = leave keys out.'))out.data.settings={...out.data.settings,keys:{},sync:{...out.data.settings.sync,token:'',pass:''}};download(`Iris backup ${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(out),'application/json')}
 async function importAll(f){try{const j=JSON.parse(await f.text());if(j.app!=='Iris')throw new Error('This is not an Iris backup.');if(Object.keys(j.data).length===1&&j.data.profile){S.profile={...S.profile,...j.data.profile};await save('profile');toast('Your profile has been loaded');if($('#v-memory').classList.contains('on'))renderMemory();return}if(!confirm('Replace everything in Iris with this backup?'))return;const keep=S.settings.keys;for(const k of await DB.keys())await DB.del(k);for(const[k,v]of Object.entries(j.data))await DB.set(k,v);if(j.data.settings&&!Object.values(j.data.settings.keys||{}).some(Boolean)){const st=await DB.get('settings');st.keys=keep;await DB.set('settings',st)}location.reload()}catch(e){toast(e.message,5000)}}
 
 /* bridge */
-function bridge(){const q=new URLSearchParams(location.search);if(q.get('ask')){newConvo();const m=q.get('mode');if(MODES[m])setMode(m);if(q.get('context'))ctxChips.push({label:q.get('from')||'App',text:q.get('context').slice(0,60000)});renderCtx();$('#inp').value=q.get('ask');autoGrow();history.replaceState(null,'',location.pathname);if(q.get('auto')==='1')send()}
- const ok=o=>o===location.origin||S.settings.origins.split(/[\s,]+/).filter(Boolean).map(x=>x.replace(/\/$/,'')).includes(o);
- addEventListener('message',async e=>{const d=e.data;if(!d||d.type!=='iris.ask'||!ok(e.origin)||!e.source)return;try{e.source.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)},e.origin)}catch(err){e.source.postMessage({type:'iris.error',id:d.id,error:err.message},e.origin)}});
- if(window.BroadcastChannel){const bc=new BroadcastChannel('iris');bc.onmessage=async e=>{const d=e.data;if(!d||d.type!=='iris.ask')return;try{bc.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)})}catch(err){bc.postMessage({type:'iris.error',id:d.id,error:err.message})}}}}
-
 /* welcome */
-function welcome(){const b=sheet('Welcome to Iris',`<p>Three quick steps. About five minutes.</p><ol><li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>, sign in with your Google account, and tap <b>Create API key</b>. It is free.</li><li>Copy the key and paste it below.</li><li>Tap <b>Start</b>. Then check the <b>Memory</b> tab so Iris knows you.</li></ol><input id="wk" type="password" placeholder="Paste Gemini API key" autocomplete="off" aria-label="Gemini API key"><label for="wn">What should Iris call you?</label><input id="wn" value="${esc(S.profile.callMe)}"><button class="pri" id="wGo" style="width:100%;margin-top:12px">Start</button><button class="ghost" id="wSkip" style="width:100%;margin-top:6px">I'll use another provider</button>`);
- b.onclick=async e=>{if(e.target.id==='wGo'){const k=$('#wk').value.trim();if(!k)return toast('Paste your key first.');S.settings.keys.gemini=k;S.settings.provider='gemini';delete S.settings.models.gemini;S.profile.callMe=$('#wn').value.trim();await save('settings');await save('profile');toast('Checking the key');try{await ensureModel('gemini');toast('Connected: '+S.settings.models.gemini);closeSheet();renderMsgs()}catch(err){toast(err.message,7000)}}if(e.target.id==='wSkip'){closeSheet();show('settings')}}}
+function welcome(){const b=sheet('Welcome to Iris',`<p>Three quick steps. About five minutes.</p><ol><li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>, sign in with your Google account, and tap <b>Create API key</b>. It is free.</li><li>Copy the key and paste it below.</li><li>Tap <b>Start</b>. Then check the <b>Memory</b> tab so Iris knows you.</li></ol><input id="wk" type="password" placeholder="Paste Gemini API key" autocomplete="off" aria-label="Gemini API key"><label for="wn">What should Iris call you?</label><input id="wn" value="${esc(S.profile.callMe)}"><button class="pri" id="wGo" style="width:100%;margin-top:12px">Start</button><button class="ghost" id="wSkip" style="width:100%;margin-top:6px">I'll use another provider</button><button class="ghost" id="wCode" style="width:100%;margin-top:6px">I have a setup code</button>`);
+ b.onclick=async e=>{if(e.target.id==='wGo'){const k=$('#wk').value.trim();if(!k)return toast('Paste your key first.');S.settings.keys.gemini=k;S.settings.provider='gemini';delete S.settings.models.gemini;S.profile.callMe=$('#wn').value.trim();await save('settings');await save('profile');toast('Checking the key');try{await ensureModel('gemini');toast('Connected: '+S.settings.models.gemini);closeSheet();renderMsgs()}catch(err){toast(err.message,7000)}}if(e.target.id==='wCode'){const c=prompt('Paste your Iris setup code');if(c)try{await useCode(c);closeSheet();renderMsgs();toast('Welcome back')}catch(err){toast(err.message,6000)}return}if(e.target.id==='wSkip'){closeSheet();show('settings')}}}
 
 /* events */
 function wire(){
@@ -615,12 +639,185 @@ function send2(u){/* retry: resend the stored user message unchanged */cur.msgs.
  const hist=cur.msgs.slice(0,-1).slice(-S.settings.hist).map(m=>({...m,files:(m.files||[]).filter(f=>f.data)}));
  callModel(hist,cur.mode||curMode,t=>{rep.text=t;updateLast()},abortCtl.signal).then(r=>{rep.model=r.model}).catch(e=>{rep.text=(rep.text?rep.text+'\n\n':'')+'**I could not get a reply.** '+e.message;rep.err=true}).finally(async()=>{busy=false;abortCtl=null;setOrb('idle');await processTags(rep);updateLast();await saveConvo()})}
 
+/* ================= Iris v2 additions ================= */
+const _qs=new URLSearchParams(location.search);
+const EMBED=_qs.get('embed')==='1',SILENT=_qs.get('silent')==='1';
+if(EMBED)document.body.classList.add('embed');
+let hostCtx=null,hostSrc=null,hostOrigin='';
+const te=new TextEncoder(),td=new TextDecoder();
+const fail=async r=>{const e=new Error(await errText(r));e.status=r.status;return e};
+
+/* ---- change tracking, tombstones ---- */
+const COLL=['memories','notes','tasks','reminders','checkins','bp','shop','purchases'];
+const idOf=x=>x.id||String(x.t);
+const srt=a=>a.slice().sort((x,y)=>idOf(x)<idOf(y)?-1:1);
+const canon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
+function sharedOf(){const s=S.settings;return{provider:s.provider,keys:s.keys,models:s.models,bases:s.bases,route:s.route,gid:s.gid,origins:s.origins,ntfy:s.ntfy,ntfyOn:s.ntfyOn,nudge:s.nudge,appRepos:s.appRepos,failover:s.failover,deep:s.deep,web:s.web,autoMem:s.autoMem,health:s.health,hist:s.hist}}
+function snapAll(){S._snap={};for(const k of COLL){const m={};for(const x of S[k]){const{u,...r}=x;m[idOf(x)]=JSON.stringify(r)}S._snap[k]=m}S._ssnap=JSON.stringify(sharedOf())}
+function stamp(k){const prev=S._snap[k]||{},now=Date.now(),cur={};for(const x of S[k]){const id=idOf(x),{u,...r}=x,h=JSON.stringify(r);cur[id]=h;if(prev[id]!==h)x.u=now}for(const id in prev)if(!(id in cur))S.tombs[id]=now;S._snap[k]=cur;for(const[id,t]of Object.entries(S.tombs))if(now-t>90*864e5)delete S.tombs[id];DB.set('tombs',S.tombs)}
+async function save(k,quiet){if(!quiet){if(COLL.includes(k))stamp(k);if(k==='profile')S.profile.u=Date.now();if(k==='settings'){const h=JSON.stringify(sharedOf());if(h!==S._ssnap){S._ssnap=h;S.settings.su=Date.now()}}}await DB.set(k,S[k]);if(!quiet&&k!=='tombs'&&k!=='appk'){syncSoon();if(k==='reminders')ntfySoon()}}
+function mergeArr(L,R,tombs,k){const m=new Map(),ts=x=>x.u||x.t||0;for(const x of[...R,...L]){const id=idOf(x),c=m.get(id);if(!c)m.set(id,x);else{let w=ts(x)>ts(c)?x:c;if(k==='purchases')w={...w,dates:[...new Set([...(x.dates||[]),...(c.dates||[])])].sort((a,b)=>a-b)};m.set(id,w)}}for(const[id,t]of Object.entries(tombs)){const x=m.get(id);if(x&&ts(x)<t)m.delete(id)}return[...m.values()]}
+const ORD={tasks:(a,b)=>(b.t||0)-(a.t||0),reminders:(a,b)=>a.at<b.at?-1:a.at>b.at?1:0};
+
+/* ---- encryption ---- */
+const u8b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+const b64u8=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+const keyCache={};
+async function dkey(pass,salt){const id=pass+'|'+u8b64(salt);if(keyCache[id])return keyCache[id];const base=await crypto.subtle.importKey('raw',te.encode(pass),'PBKDF2',false,['deriveKey']);return keyCache[id]=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function gz(u8,dir){if(!window.CompressionStream)return u8;const cs=new(dir==='c'?CompressionStream:DecompressionStream)('gzip'),w=cs.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer())}
+async function seal(str,pass,saltB64){const salt=b64u8(saltB64),iv=crypto.getRandomValues(new Uint8Array(12));const z=!!window.CompressionStream;let raw=te.encode(str);if(z)raw=await gz(raw,'c');const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await dkey(pass,salt),raw));return JSON.stringify({v:1,s:saltB64,i:u8b64(iv),z:z?1:0,d:u8b64(ct)})}
+async function unseal(text,pass){const c=JSON.parse(text);let raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(c.i)},await dkey(pass,b64u8(c.s)),b64u8(c.d)));if(c.z)raw=await gz(raw,'d');return JSON.parse(td.decode(raw))}
+
+/* ---- GitHub private repo sync ---- */
+const GH='https://api.github.com';
+const ghH=()=>({Authorization:'Bearer '+S.settings.sync.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
+async function ghGet(path){const sy=S.settings.sync;const r=await fetch(`${GH}/repos/${sy.repo}/contents/${path}`,{headers:{...ghH(),Accept:'application/vnd.github.object+json'},cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw await fail(r);const j=await r.json();let b=j.content;if(!b||j.encoding==='none'){const x=await fetch(`${GH}/repos/${sy.repo}/git/blobs/${j.sha}`,{headers:ghH()});if(!x.ok)throw await fail(x);b=(await x.json()).content}return{sha:j.sha,text:atob(b)}}
+const ghPut=(path,text,sha)=>fetch(`${GH}/repos/${S.settings.sync.repo}/contents/${path}`,{method:'PUT',headers:{...ghH(),'content-type':'application/json'},body:JSON.stringify({message:'iris sync',content:btoa(text),sha:sha||undefined})});
+const syncReady=()=>{const s=S.settings.sync;return !!(s.token&&s.pass&&s.repo)};
+let syncing=false,syncTimer=null;
+function syncSoon(){if(!syncReady()||SILENT)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(true),6000)}
+function setSyncStatus(m){S._sm=m;const e=$('#syncStatus');if(e)e.textContent=m}
+function refreshUI(){const v=document.querySelector('.view.on')?.id.slice(2);if(v&&v!=='chat')show(v);renderModes()}
+function coreOut(){return{v:1,profile:S.profile,memories:srt(S.memories),tasks:srt(S.tasks),reminders:srt(S.reminders),checkins:srt(S.checkins),bp:srt(S.bp),shop:srt(S.shop),purchases:srt(S.purchases),tombs:S.tombs,shared:sharedOf(),su:S.settings.su||0}}
+async function coreIn(R){if(!R)return;let ch=false;for(const[id,ts]of Object.entries(R.tombs||{}))if((S.tombs[id]||0)<ts){S.tombs[id]=ts;ch=true}
+ if((R.profile?.u||0)>(S.profile.u||0)){S.profile={...S.profile,...R.profile};await DB.set('profile',S.profile);ch=true}
+ for(const k of['memories','tasks','reminders','checkins','bp','shop','purchases']){const m=mergeArr(S[k],R[k]||[],S.tombs,k).sort(ORD[k]||((a,b)=>(a.t||0)-(b.t||0)));if(canon(m)!==canon(S[k])){S[k]=m;await DB.set(k,m);ch=true}}
+ if((R.su||0)>(S.settings.su||0)&&R.shared){Object.assign(S.settings,R.shared);S.settings.su=R.su;await DB.set('settings',S.settings);ch=true}
+ await DB.set('tombs',S.tombs);snapAll();if(ch){applyLook();refreshUI()}}
+const notesOut=()=>({v:1,notes:srt(S.notes)});
+async function notesIn(R){if(!R)return;const m=mergeArr(S.notes,R.notes||[],S.tombs,'notes').sort((a,b)=>idOf(a)<idOf(b)?-1:1);if(canon(m)!==canon(S.notes)){S.notes=m;await DB.set('notes',m);snapAll()}}
+async function chatsOut(){const out=[];for(const m of S.convos.slice(0,40)){const c=await DB.get('c:'+m.id);if(!c)continue;out.push({...c,msgs:c.msgs.slice(-200).map(x=>x.files?{...x,files:x.files.map(f=>({name:f.name,mime:f.mime}))}:x)})}out.sort((a,b)=>a.id<b.id?-1:1);return{v:1,convos:out}}
+async function chatsIn(R){if(!R)return;let ch=false;for(const c of R.convos||[]){if(S.tombs[c.id]&&S.tombs[c.id]>=(c.updated||0))continue;const l=await DB.get('c:'+c.id);if(!l||(c.updated||0)>(l.updated||0)){await DB.set('c:'+c.id,c);const meta={id:c.id,title:c.title,mode:c.mode,updated:c.updated},i=S.convos.findIndex(x=>x.id===c.id);if(i>=0)S.convos[i]=meta;else S.convos.push(meta);ch=true;if(cur&&cur.id===c.id&&!busy){cur=c;renderMsgs()}}}if(ch){S.convos.sort((a,b)=>b.updated-a.updated);await DB.set('convos',S.convos)}}
+async function syncFile(path,build,apply){const sy=S.settings.sync;for(let i=0;i<3;i++){const rem=await ghGet(path);let R=null;if(rem){try{R=await unseal(rem.text,sy.pass)}catch(e){throw new Error('Wrong passphrase, or the sync data is damaged.')}}
+ await apply(R);const out=await build(),str=canon(out);if(R&&canon(R)===str)return;
+ const r=await ghPut(path,await seal(str,sy.pass,sy.salt),rem&&rem.sha);if(r.ok)return;if(r.status===409||r.status===422)continue;if(r.status===404||r.status===403)throw new Error('The repository was not found, or the token cannot write to it. Check the name and that the token has Contents: Read and write.');throw await fail(r)}throw new Error('Sync conflict. Try again shortly.')}
+async function syncNow(silent){if(!syncReady()||syncing)return;syncing=true;setSyncStatus('Syncing…');try{if(!S.settings.sync.salt){S.settings.sync.salt=u8b64(crypto.getRandomValues(new Uint8Array(16)));await save('settings',true)}
+ await syncFile('core.enc',coreOut,coreIn);await syncFile('notes.enc',notesOut,notesIn);await syncFile('chats.enc',chatsOut,chatsIn);S.settings.sync.last=Date.now();await save('settings',true);setSyncStatus('Synced '+new Date().toLocaleTimeString('en-AU',{timeStyle:'short'}));if(!silent)toast('Synced')}catch(e){setSyncStatus('Sync problem: '+e.message);if(!silent)toast('Sync problem: '+e.message,7000)}syncing=false}
+const setupCode=()=>btoa(unescape(encodeURIComponent(JSON.stringify({r:S.settings.sync.repo,t:S.settings.sync.token,p:S.settings.sync.pass,s:S.settings.sync.salt}))));
+async function useCode(code){const o=JSON.parse(decodeURIComponent(escape(atob(code.trim()))));if(!o.t||!o.p)throw new Error('That setup code is not valid.');Object.assign(S.settings.sync,{repo:o.r||S.settings.sync.repo,token:o.t,pass:o.p,salt:o.s||''});await save('settings',true);await syncNow(false);S.settings.ntfy=S.settings.ntfy||'';await ntfyTopic()}
+
+/* ---- model fallback ---- */
+let _gm=null;const listModelsCached=async p=>_gm||(_gm=await listModels(p));
+async function geminiTry(){const s=S.settings,cur=s.models.gemini||null;let ids=[];try{ids=await listModelsCached('gemini')}catch(e){}const ok=ids.filter(x=>/flash/i.test(x)&&!/image|tts|live|audio|embed|exp|8b|robot|computer|thinking/i.test(x)),srtN=a=>a.slice().sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));const list=[cur,...srtN(ok.filter(x=>/lite/i.test(x))).slice(0,2),...srtN(ok.filter(x=>!/lite/i.test(x))).slice(0,1)].filter((x,i,a)=>x&&a.indexOf(x)===i);return list.length?list:[null]}
+async function callModel(msgs,mode,onText,signal,opts={}){const s=S.settings,first=opts.provider&&s.keys[opts.provider]?opts.provider:providerFor(mode),chain=[first];if(s.failover!==false)for(const p of['gemini','groq','openrouter','anthropic','openai'])if(!chain.includes(p)&&s.keys[p])chain.push(p);
+ let firstErr=null;for(const pid of chain){const models=pid==='gemini'?await geminiTry():[null];for(const m of models){try{const r=await callOne(pid,msgs,mode,onText,signal,{...opts,model:m||undefined});if(m&&m!==s.models.gemini&&pid==='gemini'){s.models.gemini=m;await save('settings')}if(pid!==first)r.model+=' (backup)';return r}catch(e){if(e.name==='AbortError')throw e;firstErr=firstErr||e;if(e.status===401||e.status===403||/No API key/.test(e.message))break}}}
+ throw firstErr||new Error('No AI provider is set up.')}
+const REVIEW='Review your previous answer as a strict senior engineer. Check correctness, syntax, edge cases, phone usability (44 px tap targets, readable contrast), that every existing feature is preserved, that it matches the retrieved app code and earlier decisions, and that code is complete with no placeholders. If it is all correct, repeat the answer unchanged. Otherwise output the complete corrected final answer only, with no comment about this review.';
+
+/* ---- retrieval over notes and app code ---- */
+const IDX={sig:'',chunks:[],df:new Map()};
+const toks=t=>String(t).replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z0-9]{3,}/g)||[];
+function buildIdx(){const srcs=[...S.notes.map(n=>({title:n.title,text:n.text,id:n.id})),...S.appk.map(a=>({title:a.repo.split('/').pop()+'/'+a.path,text:a.text,id:a.id}))];const sig=srcs.map(s=>s.id+':'+s.text.length).join('|');if(sig===IDX.sig)return;IDX.sig=sig;IDX.chunks=[];IDX.df=new Map();
+ for(const s of srcs){let buf='',start=1,ln=0;const flush=()=>{if(buf.trim()){const w=new Set(toks(buf+' '+s.title));IDX.chunks.push({title:s.title,line:start,t:buf,w});for(const x of w)IDX.df.set(x,(IDX.df.get(x)||0)+1)}buf=''};
+  for(const L of s.text.split('\n')){ln++;for(let i=0;i<Math.max(1,L.length);i+=1500){if(!buf)start=ln;buf+=L.slice(i,i+1500)+'\n';if(buf.length>=1400)flush()}}flush()}}
+function retrieve(q,max=3500){buildIdx();const qs=[...new Set(toks(String(q).slice(0,3000)))];if(!qs.length||!IDX.chunks.length)return'';const N=IDX.chunks.length,idf=qs.filter(w=>IDX.df.has(w)).map(w=>[w,Math.log(2+N/(1+IDX.df.get(w)))]);if(!idf.length)return'';
+ const sc=[];for(const c of IDX.chunks){let s=0;for(const[w,i]of idf)if(c.w.has(w))s+=i;if(s>0)sc.push([s/Math.sqrt(1+c.t.length/1500),c])}sc.sort((a,b)=>b[0]-a[0]);let out='',n=0;const per={};
+ for(const[s,c]of sc){if(s<0.8)break;per[c.title]=(per[c.title]||0)+1;if(per[c.title]>4||n+c.t.length>max)continue;out+=`[${c.title} line ${c.line}]\n${c.t}\n\n`;n+=c.t.length;if(n>max-300)break}return out}
+function extrasForPrompt(mode){let t='';const repos=[...new Set(S.appk.map(a=>a.repo))];
+ if(repos.length)t+="\n\nTHE USER'S APPS (you can see their source code through the library; relevant parts appear below):\n"+repos.map(r=>`- ${r}: ${S.appk.filter(a=>a.repo===r&&!a.outline).map(f=>f.path).slice(0,14).join(', ')}`).join('\n')+"\nWhen asked about an app, cite file names and line numbers from the retrieved code. If the retrieved code does not show the answer, say so and suggest syncing app knowledge or pasting the section.";
+ const sl=S.shop.filter(x=>!x.done).slice(0,25).map(x=>'- '+x.text).join('\n');if(sl)t+='\n\nSHOPPING LIST:\n'+sl;
+ if(hostCtx)t+=`\n\nTHE USER IS CURRENTLY INSIDE THEIR APP "${hostCtx.app}" (${hostCtx.title||hostCtx.url}). What is on screen:\n${hostCtx.context}\n`+((hostCtx.actions||[]).length?`Actions you can run in this app with <action name="NAME">{"json":"args"}</action>:\n${hostCtx.actions.map(a=>`- ${a.name}: ${a.description}`).join('\n')}`:'');
+ if(hf.on)t+='\n\nVOICE MODE: the user is speaking aloud and your reply will be read out. Reply in at most four short sentences of plain spoken English. No lists, no markdown, no code.';
+ return t}
+const TXT=/\.(html?|m?js|css|json|md|txt|ya?ml|py|webmanifest)$/i,SKIP=/(^|\/)(node_modules|\.git|help|screenshots?)\/|\.min\.|package-lock|(^|\/)icon-/i;
+function outlineOf(path,text){const fn=[],ar=[],ids=new Set(),ver=new Set();text.split('\n').forEach((L,i)=>{let m;const a=/function\s+([A-Za-z0-9_$]{2,})\s*\(/g;while(m=a.exec(L))fn.push(m[1]+':'+(i+1));const b=/(?:const|let|var)\s+([A-Za-z0-9_$]{2,})\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/g;while(m=b.exec(L))ar.push(m[1]+':'+(i+1));const c=/\bid=["']([A-Za-z0-9_-]{2,})["']/g;while(m=c.exec(L))ids.add(m[1]);const d=/(?:APP_VERSION|VERSION|VER)\s*=\s*['"]([^'"]+)['"]/g;while(m=d.exec(L))ver.add(m[1])});return`OUTLINE of ${path}\nVersions: ${[...ver].join(', ')||'n/a'}\nFunctions name:line (${fn.length}): ${fn.join(', ')}\nArrow functions (${ar.length}): ${ar.join(', ')}\nElement ids (${ids.size}): ${[...ids].join(', ')}`}
+async function syncApps(report){const repos=S.settings.appRepos.split(/[\s,]+/).filter(Boolean);if(!repos.length)throw new Error('Add at least one repository, for example ebenappel/cinevault.');const H=S.settings.sync.token?ghH():{Accept:'application/vnd.github+json'};const keep=[];let files=0;
+ for(const repo of repos){report('Reading '+repo);let r=await fetch(`${GH}/repos/${repo}`,{headers:H});if(!r.ok)throw await fail(r);const def=(await r.json()).default_branch;r=await fetch(`${GH}/repos/${repo}/git/trees/${def}?recursive=1`,{headers:H});if(!r.ok)throw await fail(r);
+  const tree=(await r.json()).tree.filter(x=>x.type==='blob'&&TXT.test(x.path)&&!SKIP.test(x.path)&&x.size<=4e6),old=new Map(S.appk.filter(a=>a.repo===repo).map(a=>[a.path,a]));let i=0;
+  const work=async()=>{while(i<tree.length){const f=tree[i++],o=old.get(f.path);if(o&&o.sha===f.sha){keep.push(o);const oo=old.get(f.path+' (outline)');if(oo)keep.push(oo);continue}report('Reading '+f.path);const b=await fetch(`${GH}/repos/${repo}/git/blobs/${f.sha}`,{headers:H});if(!b.ok)throw await fail(b);const text=td.decode(b64u8((await b.json()).content));keep.push({id:repo+':'+f.path,repo,path:f.path,sha:f.sha,text});files++;if(/\.(html?|m?js)$/i.test(f.path))keep.push({id:repo+':'+f.path+'#o',repo,path:f.path+' (outline)',sha:f.sha,outline:true,text:outlineOf(f.path,text)})}};
+  await Promise.all([work(),work(),work()])}
+ S.appk=keep;await save('appk');S.settings.apLast=Date.now();await save('settings',true);IDX.sig='';return{files,total:keep.filter(a=>!a.outline).length}}
+
+/* ---- background alerts through ntfy ---- */
+async function ntfyTopic(){let t=S.settings.ntfy;if(!t){t='iris-'+[...crypto.getRandomValues(new Uint8Array(20))].map(b=>(b%36).toString(36)).join('');S.settings.ntfy=t;await save('settings')}return t}
+async function ntfyPost(title,msg,at){const h={Title:title,Tags:'bell'};if(at)h.Delay=String(Math.floor(at/1000));if(location.protocol.startsWith('http'))h.Click=location.origin+location.pathname.replace(/[^/]*$/,'');return fetch('https://ntfy.sh/'+await ntfyTopic(),{method:'POST',headers:h,body:msg})}
+let ntfyT=null;const ntfySoon=()=>{clearTimeout(ntfyT);ntfyT=setTimeout(ntfySchedule,3000)};
+async function ntfySchedule(){const s=S.settings;if(!s.ntfyOn||SILENT)return;const now=Date.now(),lim=now+70*36e5;s.nsent=s.nsent||{};const jobs=[];
+ for(const r of S.reminders){if(r.fired&&!r.repeat)continue;let at=new Date(r.at).getTime();const step=r.repeat?(r.repeat==='weekly'?7:1)*864e5:0;for(let n=0;n<5;n++){if(at>now+2e4&&at<lim&&!s.nsent[r.id+'@'+at])jobs.push([r.id+'@'+at,'Iris reminder',r.text,at]);if(!step)break;at+=step}}
+ if(s.nudge)for(let d=0;d<4;d++)for(const[h,msg]of[[9,'Good morning. How are you going? Open Iris for a quick check-in.'],[20,'Evening check-in. How was today? Open Iris whenever you are ready.']]){const t=new Date();t.setDate(t.getDate()+d);t.setHours(h,0,0,0);const at=t.getTime();if(at>now+2e4&&at<lim&&!s.nsent['n@'+at])jobs.push(['n@'+at,'Iris',msg,at])}
+ let ch=false;for(const[key,title,msg,at]of jobs.slice(0,40)){try{const r=await ntfyPost(title,msg,at);if(r.ok){s.nsent[key]=at;ch=true}}catch(e){break}}for(const k in s.nsent)if(s.nsent[k]<now-864e5){delete s.nsent[k];ch=true}if(ch)await save('settings',true)}
+
+/* ---- hands-free "Hi Iris" ---- */
+const hf={on:false,rec:null,until:0,lock:null,paused:false};
+const WAKE=/\b(?:hi|hey|hay|high|hello|okay|ok)[\s,.!]+(?:iris|irish|irus|ires|eris|iras|ayris|eyeris|irys|iris's)\b[\s,.!]*(.*)$/i;
+const STOPRE=/^(?:goodbye|good bye|bye|stop listening|that'?s all|never mind|thanks iris|thank you iris|go to sleep)\b/i;
+const SRC=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
+async function hfStart(){if(!SRC())return toast('Voice listening is not supported in this browser. Use Chrome on Android.',6000);hf.on=true;$('#bHF').classList.add('on');$('#bHF').setAttribute('aria-pressed','true');try{if(navigator.wakeLock)hf.lock=await navigator.wakeLock.request('screen')}catch(e){}hfLoop();setOrb('idle');toast('Listening. Say "Hi Iris".',4000)}
+function hfStop(){hf.on=false;hf.until=0;hf.paused=false;try{hf.rec&&hf.rec.abort()}catch(e){}hf.rec=null;try{hf.lock&&hf.lock.release()}catch(e){}hf.lock=null;$('#bHF').classList.remove('on');$('#bHF').setAttribute('aria-pressed','false');setOrb('idle');toast('Hands-free is off')}
+function hfPause(){if(!hf.on)return;hf.paused=true;try{hf.rec&&hf.rec.abort()}catch(e){}hf.rec=null}
+function hfResume(){if(hf.on&&hf.paused){hf.paused=false;setTimeout(hfLoop,450)}}
+function hfLoop(){if(!hf.on||hf.rec||hf.paused||busy)return;const SR=SRC(),r=new SR();r.lang='en-AU';r.continuous=true;r.interimResults=false;
+ r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)hfHear(e.results[i][0].transcript.trim())};
+ r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){toast('The microphone is blocked. Allow it in the browser settings.',6000);hfStop()}};
+ r.onend=()=>{hf.rec=null;if(hf.on&&!hf.paused&&!busy)setTimeout(hfLoop,350)};hf.rec=r;try{r.start()}catch(e){hf.rec=null}}
+function hfHear(t){if(!t||busy)return;const now=Date.now();let cmd;const m=WAKE.exec(t);if(m){cmd=m[1].trim();if(!cmd){hf.until=now+30000;chime();hfPause();speak('Yes?');return}}else if(now<hf.until)cmd=t;else return;
+ if(STOPRE.test(cmd)){hf.until=0;hfPause();speak('Okay. I am here if you need me.');return}hf.until=now+45000;show('chat');send(cmd)}
+
+/* ---- shopping ---- */
+const normItem=s=>String(s).toLowerCase().replace(/\b\d+(\.\d+)?\s*(g|kg|ml|l|ltr|pk|pack|x|pcs?)\b/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
+const STORES=[['Woolworths','https://www.woolworths.com.au/shop/search/products?searchTerm='],['Coles','https://www.coles.com.au/search/products?q='],['Aldi','https://www.aldi.com.au/results?q='],['Chemist Warehouse','https://www.chemistwarehouse.com.au/search?searchtext='],['Amazon AU','https://www.amazon.com.au/s?k='],['Bunnings','https://www.bunnings.com.au/search/products?q='],['Kmart','https://www.kmart.com.au/search/?searchTerm='],['Uber Eats','https://www.ubereats.com/au'],['DoorDash','https://www.doordash.com/en-AU'],['Menulog','https://www.menulog.com.au/'],['Pizza Hut','https://www.pizzahut.com.au/'],['KFC','https://www.kfc.com.au/'],["Domino's",'https://www.dominos.com.au/'],["McDonald's",'https://www.mcdonalds.com/au/en-au.html']];
+function logPurchase(text,when){const id=normItem(text);if(!id)return false;const d=new Date(when||Date.now());d.setHours(12,0,0,0);const t=d.getTime();let p=S.purchases.find(x=>x.id===id);if(!p){p={id,name:text,dates:[],u:0};S.purchases.push(p)}if(p.dates.some(x=>Math.abs(x-t)<864e5))return false;p.dates.push(t);return true}
+function predictDue(){const now=Date.now(),out=[];for(const p of S.purchases){const d=[...new Set(p.dates)].sort((a,b)=>a-b);if(d.length<2)continue;const iv=[];for(let i=1;i<d.length;i++)iv.push(d[i]-d[i-1]);iv.sort((a,b)=>a-b);const med=iv[Math.floor(iv.length/2)];if(med<2*864e5)continue;const since=now-d[d.length-1];if(since>=med*.85)out.push({p,over:since/med})}return out.filter(x=>!S.shop.some(s=>!s.done&&normItem(s.text)===x.p.id)).sort((a,b)=>b.over-a.over).slice(0,12)}
+function renderShop(){const open=S.shop.filter(x=>!x.done),done=S.shop.filter(x=>x.done).slice(-8);$('#shList').innerHTML=[...open,...done].map(it=>`<li class="${it.done?'done':''}"><input type="checkbox" ${it.done?'checked':''} data-sh="${it.id}" style="width:28px;min-height:28px;flex:none" aria-label="Bought"><span class="t">${esc(it.text)}</span><button class="ghost" data-shdel="${it.id}" aria-label="Remove ${esc(it.text)}">✕</button></li>`).join('')||'<li class="muted">Your list is empty. Add items, or ask Iris.</li>';
+ const due=predictDue();$('#shDue').innerHTML=due.length?due.map(d=>`<button class="chip" data-due="${esc(d.p.id)}">+ ${esc(d.p.name)}</button>`).join(''):'<span class="muted">Nothing yet. Tick items as bought, or learn from Gmail receipts, and Iris will start predicting.</span>'}
+async function addShop(){const v=$('#shIn').value.trim();if(!v)return;S.shop.push({id:uid(),text:v,done:false,t:Date.now()});$('#shIn').value='';await save('shop');renderShop()}
+function specials(){const items=S.shop.filter(x=>!x.done).map(x=>x.text);if(!items.length)return toast('Add items to your list first.');if(!S.settings.keys.gemini)return toast('Specials use Gemini web search. Add a Gemini key in Settings.',6000);show('chat');newConvo();setMode('assistant');send(`Search the web for the current weekly specials and best prices in Australia (Canberra, ACT) for these items. Compare Woolworths, Coles, Aldi and others where relevant. For each item give the best store, the price, and when the special ends. Say clearly if you cannot verify something. Items:\n${items.map(x=>'- '+x).join('\n')}`,{web:true,provider:'gemini'})}
+async function gmailFull(id){const x=await(await gfetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`)).json(),h=n=>(x.payload?.headers?.find(y=>y.name===n)||{}).value||'';let txt='';const dec=d=>td.decode(b64u8(d.replace(/-/g,'+').replace(/_/g,'/')));const walk=(p,type)=>{if(!p)return;if(p.mimeType===type&&p.body?.data)txt+=type==='text/html'?dec(p.body.data).replace(/<style[\s\S]*?<\/style>|<[^>]+>/g,' '):dec(p.body.data);(p.parts||[]).forEach(q=>walk(q,type))};walk(x.payload,'text/plain');if(!txt)walk(x.payload,'text/html');return`From: ${h('From')}\nDate: ${h('Date')}\nSubject: ${h('Subject')}\n${txt.replace(/\s+/g,' ').slice(0,1800)}`}
+async function scanReceipts(){const note=$('#shNote');note.textContent='Reading receipts from Gmail…';const q='(receipt OR "order confirmation" OR "tax invoice" OR "your order") newer_than:120d';const j=await(await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q='+encodeURIComponent(q))).json();if(!j.messages?.length){note.textContent='No receipts found in the last 120 days.';return}
+ const mails=[];for(const m of j.messages){try{mails.push(await gmailFull(m.id))}catch(e){}}note.textContent='Working out what you buy…';
+ const ans=await askOnce(`From these receipts and order emails, list the products I bought that are regular household, grocery, pharmacy or takeaway purchases. Reply with ONLY a JSON array like [{"item":"full cream milk 2L","shop":"Woolworths","date":"2026-11-30"}]. Skip anything that is not a product.\n\n${mails.join('\n---\n')}`,'assistant');let arr=[];try{arr=JSON.parse(ans.slice(ans.indexOf('['),ans.lastIndexOf(']')+1))}catch(e){}
+ let n=0;for(const a of arr){if(a&&a.item&&logPurchase(a.item,a.date)){n++;const p=S.purchases.find(x=>x.id===normItem(a.item));if(p&&a.shop)p.shop=a.shop}}await save('purchases');note.textContent=n?`Learned ${n} purchases from ${mails.length} emails.`:'No new purchases found. Receipts may not list items.';renderShop()}
+
+/* ---- settings panels ---- */
+function renderSettings2(){const s=S.settings,sy=s.sync;$('#syRepo').value=sy.repo;$('#syTok').value=sy.token;$('#syPass').value=sy.pass;$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((sy.repo||'').split('/')[0])+'&expires_in=none&contents=write';
+ setSyncStatus(S._sm||(syncReady()?(sy.last?'Last synced '+new Date(sy.last).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):'Ready to sync'):'Not set up yet'));
+ $('#nsOn').checked=!!s.ntfyOn;$('#nsNudge').checked=!!s.nudge;$('#nsTopic').value=s.ntfy||'';$('#apRepos').value=s.appRepos;$('#sDeep').checked=s.deep!==false;$('#sFailover').checked=s.failover!==false;
+ $('#apStat').textContent=S.appk.length?`${S.appk.filter(a=>!a.outline).length} files from ${new Set(S.appk.map(a=>a.repo)).size} repositories. Last synced ${s.apLast?new Date(s.apLast).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):''}.`:'Not synced yet.'}
+function wire2(){
+ $('#bHF').onclick=()=>hf.on?hfStop():hfStart();$('#bClose').onclick=()=>parent.postMessage({type:'iris.close'},'*');$('#hfTest').onclick=()=>{show('chat');hf.on?toast('Already listening'):hfStart()};
+ $('#shAdd').onclick=addShop;$('#shIn').onkeydown=e=>{if(e.key==='Enter')addShop()};
+ $('#shList').onclick=async e=>{const c=e.target.closest('[data-sh]'),d=e.target.closest('[data-shdel]');if(c){const it=S.shop.find(x=>x.id===c.dataset.sh);it.done=c.checked;if(it.done)logPurchase(it.text);await save('shop');await save('purchases');renderShop()}if(d){S.shop=S.shop.filter(x=>x.id!==d.dataset.shdel);await save('shop');renderShop()}};
+ $('#shDue').onclick=async e=>{const b=e.target.closest('[data-due]');if(!b)return;const p=S.purchases.find(x=>x.id===b.dataset.due);S.shop.push({id:uid(),text:p.name,done:false,t:Date.now()});await save('shop');renderShop()};
+ $('#shCopy').onclick=()=>navigator.clipboard.writeText(S.shop.filter(x=>!x.done).map(x=>'- '+x.text).join('\n')).then(()=>toast('List copied'),()=>toast('Copy was blocked'));
+ $('#shClear').onclick=async()=>{S.shop=S.shop.filter(x=>!x.done);await save('shop');renderShop()};
+ $('#shSpec').onclick=specials;$('#shScan').onclick=()=>scanReceipts().catch(e=>{$('#shNote').textContent='';toast(e.message,7000)});
+ $('#shStores').innerHTML=STORES.map(([n,u],i)=>`<button data-store="${i}">${esc(n)}</button>`).join('');
+ $('#shStores').onclick=e=>{const b=e.target.closest('[data-store]');if(!b)return;const[n,u]=STORES[+b.dataset.store],q=$('#shQ').value.trim()||(S.shop.find(x=>!x.done)||{}).text||'';window.open(u.endsWith('=')?u+encodeURIComponent(q):u,'_blank','noopener')};
+ const V=$('#v-settings');
+ V.addEventListener('change',async e=>{const t=e.target,s=S.settings;let ch=true;if(t.id==='syRepo')s.sync.repo=t.value.trim();else if(t.id==='syTok')s.sync.token=t.value.trim();else if(t.id==='syPass')s.sync.pass=t.value;else if(t.id==='nsOn')s.ntfyOn=t.checked;else if(t.id==='nsNudge')s.nudge=t.checked;else if(t.id==='apRepos')s.appRepos=t.value.trim();else if(t.id==='sDeep')s.deep=t.checked;else if(t.id==='sFailover')s.failover=t.checked;else ch=false;if(ch){await save('settings');if(t.id==='nsOn'||t.id==='nsNudge')ntfySoon();$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((s.sync.repo||'').split('/')[0])+'&expires_in=none&contents=write'}});
+ V.addEventListener('click',async e=>{const id=e.target.id;try{
+  if(id==='syGo'){if(!syncReady())return toast('Enter the repository, token and passphrase first.',5000);await syncNow(false)}
+  if(id==='syCopy'){if(!syncReady())return toast('Set up sync first.');if(!S.settings.sync.salt){S.settings.sync.salt=u8b64(crypto.getRandomValues(new Uint8Array(16)));await save('settings',true)}if(!confirm('The setup code contains your GitHub token and passphrase. Anyone with it can read your data. Copy it only to move to your own device. Copy now?'))return;await navigator.clipboard.writeText(setupCode());toast('Setup code copied. Paste it on your other device.',6000)}
+  if(id==='syPaste'){const c=prompt('Paste your Iris setup code');if(c){await useCode(c);renderSettings()}}
+  if(id==='nsOpen'){location.href='ntfy://ntfy.sh/'+await ntfyTopic()}
+  if(id==='nsWeb'){window.open('https://ntfy.sh/'+await ntfyTopic(),'_blank','noopener')}
+  if(id==='nsCopy'){await navigator.clipboard.writeText(await ntfyTopic());toast('Topic copied')}
+  if(id==='nsTest'){const r=await ntfyPost('Iris','Test: this is how Iris reminders will arrive.');toast(r.ok?'Test sent. Check the ntfy app.':'Could not reach ntfy',5000)}
+  if(id==='apGo'){const st=$('#apStat');e.target.disabled=true;try{const r=await syncApps(m=>st.textContent=m);st.textContent=`Done. ${r.total} files are now in Iris (${r.files} new or changed).`}finally{e.target.disabled=false}}
+ }catch(err){toast(err.message,7000)}})}
+function startup(){if(window.parent!==window)parent.postMessage({type:'iris.ready'},'*');if(SILENT)return;
+ const go=async()=>{if(syncReady())await syncNow(true);await ntfyTopic();ntfySchedule()};go();
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(Date.now()-(S._lt||0)>60000){S._lt=Date.now();syncNow(true)}ntfySchedule();checkRem();if(hf.on&&navigator.wakeLock&&!hf.lock)navigator.wakeLock.request('screen').then(l=>hf.lock=l).catch(()=>{})}else if(syncReady())syncNow(true)});
+ setInterval(()=>{if(document.visibilityState==='visible')syncNow(true)},300000)}
+
+/* ---- bridge for other apps, share target, shortcuts ---- */
+function bridge(){const q=new URLSearchParams(location.search);
+ if(q.get('ask')){newConvo();const m=q.get('mode');if(MODES[m])setMode(m);if(q.get('context'))ctxChips.push({label:q.get('from')||'App',text:q.get('context').slice(0,60000)});renderCtx();$('#inp').value=q.get('ask');autoGrow();history.replaceState(null,'',location.pathname);if(q.get('auto')==='1')send()}
+ else if((q.get('text')||q.get('url')||q.get('title'))&&!EMBED){const sh=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');newConvo();ctxChips.push({label:'Shared with Iris',text:sh.slice(0,60000)});renderCtx();$('#inp').value='What is this, and what should I do with it?';autoGrow();history.replaceState(null,'',location.pathname)}
+ if(q.get('help')==='1')setTimeout(helpSheet,300);if(q.get('calm')==='1')setTimeout(overwhelm,300);if(q.get('hf')==='1')setTimeout(hfStart,600);
+ const ok=o=>o===location.origin||S.settings.origins.split(/[\s,]+/).filter(Boolean).map(x=>x.replace(/\/$/,'')).includes(o);
+ addEventListener('message',async e=>{const d=e.data;if(!d||typeof d!=='object'||!ok(e.origin))return;
+  if(d.type==='iris.hello'){hostCtx={app:String(d.app||'App'),url:d.url,title:d.title,context:String(d.context||'').slice(0,6000),actions:Array.isArray(d.actions)?d.actions:[]};hostSrc=e.source;hostOrigin=e.origin;return}
+  if(d.type==='iris.prefill'){if(d.mode&&MODES[d.mode])setMode(d.mode);if(d.prompt){$('#inp').value=String(d.prompt);autoGrow()}show('chat');return}
+  if(d.type==='iris.ask'&&e.source){try{e.source.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)},e.origin)}catch(err){e.source.postMessage({type:'iris.error',id:d.id,error:err.message},e.origin)}}});
+ if(window.BroadcastChannel){const bc=new BroadcastChannel('iris');bc.onmessage=async e=>{const d=e.data;if(!d||d.type!=='iris.ask')return;try{bc.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)})}catch(err){bc.postMessage({type:'iris.error',id:d.id,error:err.message})}}}}
+
 async function init(){setupPWA();try{await DB.open()}catch(e){document.body.innerHTML='<p style="padding:20px;color:#fff">Iris needs browser storage. Please turn off private browsing and reload.</p>';return}
  for(const k of Object.keys(DEF)){const v=await DB.get(k);S[k]=v==null?structuredClone(DEF[k]):(Array.isArray(DEF[k])?v:{...structuredClone(DEF[k]),...v})}
- for(const k of ['keys','models','bases','route'])S.settings[k]={...DEF.settings[k],...(S.settings[k]||{})};
+ for(const k of ['keys','models','bases','route'])S.settings[k]={...DEF.settings[k],...(S.settings[k]||{})};S.settings.sync={...DEF.settings.sync,...(S.settings.sync||{})};snapAll();
  if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!localStorage.getItem('iris.seen'))S.settings.anim='calm';localStorage.setItem('iris.seen','1');
- applyLook();wire();renderModes();const last=localStorage.getItem('iris.last');if(last&&await DB.get('c:'+last))await openConvo(last);else newConvo();setOrb('idle');bridge();checkRem();setInterval(checkRem,20000);loadVoices();
- if(!Object.values(S.settings.keys).some(Boolean)&&S.settings.provider!=='ollama')welcome()}
+ applyLook();wire();wire2();renderModes();const last=localStorage.getItem('iris.last');if(last&&!EMBED&&await DB.get('c:'+last))await openConvo(last);else newConvo();setOrb('idle');bridge();checkRem();setInterval(checkRem,20000);loadVoices();startup();
+ if(!Object.values(S.settings.keys).some(Boolean)&&S.settings.provider!=='ollama'&&!SILENT)welcome()}
 init();
 </script>
 </body>
