@@ -1,5 +1,9 @@
-const C='iris-v2';
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./manifest.json','./iris-bridge.js','./icon-192.png'])).catch(()=>{}))});
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>clients.claim())));
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
-e.respondWith(fetch(e.request).then(r=>{if(r.ok){const cp=r.clone();caches.open(C).then(c=>c.put(e.request,cp))}return r}).catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('./index.html'))))});
+const C='iris-v3.0.0',base=self.registration.scope;
+const shell=['./','./index.html','./manifest.json','./iris-bridge.js','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./fileworks/'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(C);await c.addAll(shell.slice(0,5));await self.skipWaiting()})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==C&&/^iris-v\d/.test(k))await caches.delete(k);await clients.claim()})()));
+self.addEventListener('fetch',e=>{
+ const req=e.request,u=new URL(req.url);u.search='';u.hash='';
+ if(req.method!=='GET'||!shell.some(s=>new URL(s,base).href===u.href))return;
+ e.respondWith((async()=>{const c=await caches.open(C);try{const res=await fetch(req);if(res.ok)await c.put(u.href,res.clone()).catch(()=>{});return res}catch(err){return await c.match(u.href)||Response.error()}})())
+});

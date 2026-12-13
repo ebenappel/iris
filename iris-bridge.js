@@ -14,7 +14,7 @@ function build(){
  document.body.appendChild(host);fab=sh.querySelector('.fab');sheet=sh.querySelector('.sheet');frame=sh.querySelector('iframe');
  var pos=null;try{pos=JSON.parse(localStorage.getItem('irisFab:'+APP))}catch(e){}if(pos){fab.style.left=pos.l;fab.style.top=pos.t;fab.style.right='auto';fab.style.bottom='auto'}
  var sx,sy,ox,oy,moved=false;
- fab.addEventListener('pointerdown',function(e){sx=e.clientX;sy=e.clientY;var r=fab.getBoundingClientRect();ox=r.left;oy=r.top;moved=false;fab.setPointerCapture(e.pointerId)});
+ fab.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}});fab.addEventListener('pointerdown',function(e){sx=e.clientX;sy=e.clientY;var r=fab.getBoundingClientRect();ox=r.left;oy=r.top;moved=false;fab.setPointerCapture(e.pointerId)});
  fab.addEventListener('pointermove',function(e){if(!fab.hasPointerCapture(e.pointerId))return;var dx=e.clientX-sx,dy=e.clientY-sy;if(Math.abs(dx)+Math.abs(dy)>10)moved=true;if(moved){fab.style.left=Math.max(0,Math.min(innerWidth-52,ox+dx))+'px';fab.style.top=Math.max(0,Math.min(innerHeight-52,oy+dy))+'px';fab.style.right='auto';fab.style.bottom='auto'}});
  fab.addEventListener('pointerup',function(){if(moved){try{localStorage.setItem('irisFab:'+APP,JSON.stringify({l:fab.style.left,t:fab.style.top}))}catch(e){}}else open()});
  sheet.addEventListener('click',function(e){if(e.target===sheet)close()});
@@ -24,9 +24,9 @@ function close(){if(sheet)sheet.hidden=true}
 function silent(){if(!sframe){sframe=document.createElement('iframe');sframe.id='irisSilent';sframe.style.cssText='position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none';sframe.src=BASE+'?embed=1&silent=1';document.body.appendChild(sframe)}return sframe}
 addEventListener('message',function(e){if(e.origin!==ORIGIN)return;var d=e.data;if(!d||typeof d!=='object')return;
  var f=(frame&&e.source===frame.contentWindow)?frame:(sframe&&e.source===sframe.contentWindow)?sframe:null;
- if(d.type==='iris.ready'&&f){ready[f.id]=true;(waiters[f.id]||[]).splice(0).forEach(function(fn){fn()})}
+ if(!f)return;if(d.type==='iris.ready'&&f){ready[f.id]=true;(waiters[f.id]||[]).splice(0).forEach(function(fn){fn()})}
  else if(d.type==='iris.close')close();
- else if(d.type==='iris.action'&&acts[d.name]){try{acts[d.name].fn(d.args||{})}catch(err){console.error(err)}}
+ else if(d.type==='iris.action'&&f===frame&&!sheet.hidden&&Object.prototype.hasOwnProperty.call(acts,d.name)){try{acts[d.name].fn(d.args||{})}catch(err){console.error(err)}}
  else if((d.type==='iris.reply'||d.type==='iris.error')&&pend[d.id]){var p=pend[d.id];delete pend[d.id];d.type==='iris.reply'?p.ok(d.text):p.no(new Error(d.error))}});
 function start(){if(document.body&&!(sc&&sc.dataset.button==='off'))build()}
 window.IrisBridge={
