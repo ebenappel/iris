@@ -1,4 +1,4 @@
-const C='iris-v3.2.0',base=self.registration.scope;
+const C='iris-v3.3.0',base=self.registration.scope;
 const shell=['./','./index.html','./manifest.json','./iris-bridge.js','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./fileworks/'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(C);await c.addAll(shell.slice(0,5));await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==C&&/^iris-v\d/.test(k))await caches.delete(k);await clients.claim()})()));

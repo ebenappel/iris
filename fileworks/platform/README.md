@@ -1,3 +1,3 @@
-[Install FileWorks](https://ebenappel.github.io/wattlewrite/install/) | [Release files](https://github.com/ebenappel/iris/releases/tag/wattle-1.0.0/)
+[FileWorks 3.6.0 | Installation hub](https://ebenappel.github.io/wattlesuite/install/)
 
-Native source snapshot. The HTML in the parent directory is the web build. The Android wrapper also injects device.js with the app name. Signing material is not distributed.
+Source snapshot. The Android shell includes the app HTML with the device bridge injected. Portable Windows copies use a local browser and optional unsigned launcher. Production Setup requires a verified publisher certificate. No signing keys included.

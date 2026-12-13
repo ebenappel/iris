@@ -17,7 +17,7 @@ class Iris:Form{
  void Restore(){Show();WindowState=FormWindowState.Normal;Activate();input.Focus();}
  protected override void WndProc(ref Message m){if(m.Msg==0x312)Restore();base.WndProc(ref m);}
  Button Add(string label,Action action){Button b=new Button{Text=label,Size=new Size(204,52),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(49,56,89),ForeColor=Color.White};b.Click+=(s,e)=>action();Controls[0].Controls.Add(b);return b;}
- Iris(){Text="Iris 3.2.0";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);BackColor=Color.FromArgb(16,20,42);ForeColor=Color.White;Font=new Font("Segoe UI",11);ClientSize=new Size(490,660);StartPosition=FormStartPosition.CenterScreen;
+ Iris(){Text="Iris 3.3.0";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);BackColor=Color.FromArgb(16,20,42);ForeColor=Color.White;Font=new Font("Segoe UI",11);ClientSize=new Size(490,660);StartPosition=FormStartPosition.CenterScreen;
  var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),AutoScroll=true};Controls.Add(flow);
  flow.Controls.Add(new Label{Text="Iris  /  Desktop",Font=new Font("Segoe UI",20,FontStyle.Bold),Size=new Size(420,55)});
  state.Size=new Size(420,65);state.Text="Voice off. Ctrl + Alt + I brings Iris back. Close to minimise to the tray.";state.ForeColor=Color.Aquamarine;flow.Controls.Add(state);

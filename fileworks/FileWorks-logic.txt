@@ -3,7 +3,7 @@ window.__fwStorageVolatile=false;
 catch(e){window.__fwStorageVolatile=true;const m=new Map();
 try{Object.defineProperty(window,'localStorage',{value:{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()}});}catch(e){}}})();
 function escapeTitle(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-</script><script>if(!Uint8Array.prototype.toHex)Object.defineProperty(Uint8Array.prototype,'toHex',{value:function(){let s='';for(const b of this)s+=b.toString(16).padStart(2,'0');return s}});for(const C of [Map,WeakMap])if(!C.prototype.getOrInsertComputed)Object.defineProperty(C.prototype,'getOrInsertComputed',{value:function(k,f){if(this.has(k))return this.get(k);const v=f(k);this.set(k,v);return v}});const VERSION='3.5.0';
+</script><script>if(!Uint8Array.prototype.toHex)Object.defineProperty(Uint8Array.prototype,'toHex',{value:function(){let s='';for(const b of this)s+=b.toString(16).padStart(2,'0');return s}});for(const C of [Map,WeakMap])if(!C.prototype.getOrInsertComputed)Object.defineProperty(C.prototype,'getOrInsertComputed',{value:function(k,f){if(this.has(k))return this.get(k);const v=f(k);this.set(k,v);return v}});const VERSION='3.6.0';
 
 const $=s=>document.querySelector(s);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
@@ -6702,7 +6702,7 @@ function menu(){
  const search=el('input');search.placeholder='Find a tool';search.setAttribute('aria-label','Find a tool');const list=box();a.append(search,list);
  const sel=q('#toolsSel');for(const o of sel.options)if(o.value&&!o.disabled)list.append(go(o.text,()=>{sel.value=o.value;sel.dispatchEvent(new Event('change',{bubbles:true}))}));
  search.oninput=()=>{for(const b of list.children)b.hidden=!b.textContent.toLowerCase().includes(search.value.toLowerCase())};
- a.append(hint('FileWorks 3.5.0 · English OCR is built in. Online help and additional languages need internet.'))
+ a.append(hint('FileWorks 3.6.0 · English OCR is built in. Online help and additional languages need internet.'))
 }
 const last=render;
 render=function(...args){
@@ -6753,7 +6753,7 @@ async function pack(){
  for(const v of await store(s=>s.getAll()))await add('Version',v.name,v.time,v.data);
  for(const o of await fwOriginals('readonly',s=>s.getAll()))await add('Original',o.orig||o.name,o.saved,o.blob);
  if(!list.length)throw Error('No files are available in this browser yet.');
- z.file('FileWorks-recovery.json',JSON.stringify({version:1,list}));z.file('Read me.txt','FileWorks 3.5.0: Recovery Centre > Open pack. Contains private files. Keep this archive in a safe location.');
+ z.file('FileWorks-recovery.json',JSON.stringify({version:1,list}));z.file('Read me.txt','FileWorks 3.6.0: Recovery Centre > Open pack. Contains private files. Keep this archive in a safe location.');
  const blob=await z.generateAsync({type:'blob'});await readPack(blob,true);download(blob,'FileWorks-Recovery-'+new Date().toISOString().slice(0,10)+'.zip')
 }
 async function readPack(blob,verify=false){
