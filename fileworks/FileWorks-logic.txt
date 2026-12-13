@@ -3,7 +3,7 @@ window.__fwStorageVolatile=false;
 catch(e){window.__fwStorageVolatile=true;const m=new Map();
 try{Object.defineProperty(window,'localStorage',{value:{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()}});}catch(e){}}})();
 function escapeTitle(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-</script><script>if(!Uint8Array.prototype.toHex)Object.defineProperty(Uint8Array.prototype,'toHex',{value:function(){let s='';for(const b of this)s+=b.toString(16).padStart(2,'0');return s}});for(const C of [Map,WeakMap])if(!C.prototype.getOrInsertComputed)Object.defineProperty(C.prototype,'getOrInsertComputed',{value:function(k,f){if(this.has(k))return this.get(k);const v=f(k);this.set(k,v);return v}});const VERSION='3.4.0';
+</script><script>if(!Uint8Array.prototype.toHex)Object.defineProperty(Uint8Array.prototype,'toHex',{value:function(){let s='';for(const b of this)s+=b.toString(16).padStart(2,'0');return s}});for(const C of [Map,WeakMap])if(!C.prototype.getOrInsertComputed)Object.defineProperty(C.prototype,'getOrInsertComputed',{value:function(k,f){if(this.has(k))return this.get(k);const v=f(k);this.set(k,v);return v}});const VERSION='3.5.0';
 
 const $=s=>document.querySelector(s);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
@@ -6702,7 +6702,7 @@ function menu(){
  const search=el('input');search.placeholder='Find a tool';search.setAttribute('aria-label','Find a tool');const list=box();a.append(search,list);
  const sel=q('#toolsSel');for(const o of sel.options)if(o.value&&!o.disabled)list.append(go(o.text,()=>{sel.value=o.value;sel.dispatchEvent(new Event('change',{bubbles:true}))}));
  search.oninput=()=>{for(const b of list.children)b.hidden=!b.textContent.toLowerCase().includes(search.value.toLowerCase())};
- a.append(hint('FileWorks 3.4.0 · English OCR is built in. Online help and additional languages need internet.'))
+ a.append(hint('FileWorks 3.5.0 · English OCR is built in. Online help and additional languages need internet.'))
 }
 const last=render;
 render=function(...args){
@@ -6753,7 +6753,7 @@ async function pack(){
  for(const v of await store(s=>s.getAll()))await add('Version',v.name,v.time,v.data);
  for(const o of await fwOriginals('readonly',s=>s.getAll()))await add('Original',o.orig||o.name,o.saved,o.blob);
  if(!list.length)throw Error('No files are available in this browser yet.');
- z.file('FileWorks-recovery.json',JSON.stringify({version:1,list}));z.file('Read me.txt','FileWorks 3.4.0: Recovery Centre > Open pack. Contains private files. Keep this archive in a safe location.');
+ z.file('FileWorks-recovery.json',JSON.stringify({version:1,list}));z.file('Read me.txt','FileWorks 3.5.0: Recovery Centre > Open pack. Contains private files. Keep this archive in a safe location.');
  const blob=await z.generateAsync({type:'blob'});await readPack(blob,true);download(blob,'FileWorks-Recovery-'+new Date().toISOString().slice(0,10)+'.zip')
 }
 async function readPack(blob,verify=false){
@@ -6882,37 +6882,3 @@ html.still3 *{animation:none!important;transition:none!important;scroll-behavior
 @media(max-width:550px){.pad3 .grid3{grid-template-columns:1fr 1fr}.pad3 .grid3 button{padding:12px}.pad3 .grid3 small{display:none}.pad3{padding-top:0}.fw23 .diff3{grid-template-columns:1fr}.diff3>div{max-height:29dvh}}
 @media(min-width:741px) and (max-width:1100px){body:not(.landing) #hdr .wide{display:none!important}}
 
-(()=>{
- if(window.IrisWrite)return;
- const fixes={teh:'the',recieve:'receive',recieved:'received',adress:'address',dont:"don't",doesnt:"doesn't",didnt:"didn't",cant:"can't",isnt:"isn't",wont:"won't",im:"I'm",ive:"I've",idk:"I don't know",youre:"you're",theyre:"they're",wierd:'weird',seperate:'separate',definately:'definitely',alot:'a lot',untill:'until',becuase:'because',tommorow:'tomorrow',occured:'occurred',acommodation:'accommodation',thier:'their',freind:'friend',calender:'calendar',recomend:'recommend',sucess:'success',enviroment:'environment',grammer:'grammar',langauge:'language',tounge:'tongue',intresting:'interesting',color:'colour',colors:'colours',favorite:'favourite',favorites:'favourites',center:'centre',organize:'organise',organized:'organised',realize:'realise',behavior:'behaviour',traveling:'travelling',license:'licence',analyze:'analyse'};
- function check(t,simple=false){
- const changes=[];
- function rule(re,fn,name){t=t.replace(re,(...args)=>{const v=fn(...args);if(v!==args[0]&&changes.length<60)changes.push(name+': '+args[0].trim().slice(0,40)+' → '+v.trim().slice(0,40));return v})}
- rule(/\b[a-zA-Z]+\b/g,w=>{let v=fixes[w.toLowerCase()];if(typeof v!=='string'||w===w.toUpperCase())return w;return /^[A-Z]/.test(w)?v.charAt(0).toUpperCase()+v.slice(1):v},'Spelling / Australian English');
- rule(/\b(the|a|is|of|this|to|you|in|and|it|for|on|my)[ \t]+\1\b/gi,(w,a)=>a,'Repeated word');
- rule(/\b(he|she|it) (are|have|do)\b/gi,(w,a,b)=>a+' '+({are:'is',have:'has',do:'does'})[b.toLowerCase()],'Agreement');
- rule(/\b(they|we|you) (is|has|was)\b/gi,(w,a,b)=>a+' '+({is:'are',has:'have',was:'were'})[b.toLowerCase()],'Agreement');
- rule(/\bi\b/g,()=>'I','Capital');
- rule(/(\S)[ \t]{2,}(?=\S)/g,(w,a)=>a+' ','Spacing');
- rule(/[ \t]+([,.!?;:])/g,(w,a)=>a,'Punctuation');
- rule(/([a-z])([,!?])(?=[a-zA-Z])/g,(w,a,b)=>a+b+' ','Spacing');
- if(simple)for(const [a,b]of [['in order to','to'],['at this point in time','now'],['due to the fact that','because'],['in the event that','if'],['a large number of','many'],['make a decision','decide'],['prior to','before'],['utilise','use']])rule(new RegExp('\\b'+a+'\\b','gi'),()=>b,'Clarity');
- rule(/(^|[.!?]\s+|\n)([a-z])/g,(w,a,b)=>a+b.toUpperCase(),'Sentence');
- return {text:t,changes}
- }
- const host=document.createElement('div');document.body.append(host);const r=host.attachShadow({mode:'open'});
- r.innerHTML='<style>*{box-sizing:border-box;font:16px/1.45 system-ui;color:#f6f7ff}button{background:#303b61;border:1px solid #7287a9;min-height:46px;padding:8px 13px;border-radius:15px;cursor:pointer}#pen{position:fixed;right:10px;bottom:calc(88px + env(safe-area-inset-bottom));background:#9af1db;color:#121c32;font-weight:bold;z-index:2147482900}dialog{background:#121b32;border:1px solid #7782a4;border-radius:20px;padding:16px;width:min(96vw,610px);max-height:90dvh;overflow:auto}dialog::backdrop{background:#040818aa}strong{font-size:21px;font-weight:bold}header,footer{display:flex;gap:7px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}textarea{display:block;width:100%;min-height:115px;margin:8px 0;border:1px solid #8693ba;padding:10px;background:#1e2946;border-radius:12px}#use{background:#8ce3ce;color:#111b2f;font-weight:bold}p,summary{font-size:14px;color:#cddaf5;overflow-wrap:anywhere}summary{padding:12px 0;cursor:pointer}pre{font:14px/1.6 system-ui;white-space:pre-wrap;max-height:130px;overflow:auto}</style><button id="pen" hidden>Write</button><dialog><header><strong>Writing check</strong><button id="close">Close</button></header><p>Local suggestions · Australian English. Review before applying. Avoid code, names and private details.</p><label>Original<textarea id="original" spellcheck="true" lang="en-AU"></textarea></label><footer><button id="check">Check</button><button id="simple">Simplify</button><button id="undo">Reset</button></footer><details><summary id="count"></summary><pre></pre></details><label>Suggested edit<textarea id="result" spellcheck="true" lang="en-AU"></textarea></label><footer><button id="use">Apply</button><button id="copy">Copy</button></footer><p id="msg" role="status"></p></dialog>';
- const q=x=>r.querySelector(x),d=q('dialog'),pen=q('#pen'),before=q('#original'),after=q('#result'),msg=q('#msg');let target,last,prev;
- const ok=t=>t&&t.isConnected&&!t.readOnly&&!t.disabled&&(t.tagName==='TEXTAREA'||(t.tagName==='INPUT'&&t.type==='text'))&&!/key|token|pass|secret|credential|auth|private|api|client.?id|sync|topic/i.test([t.id,t.name,t.placeholder,t.autocomplete,t.getAttribute('aria-label')].join(' '));
- function scan(simple){const {text,changes}=check(before.value,simple);after.value=text;q('pre').textContent=changes.join('\n');const cnt=(text.match(/\S+/g)||[]).length;q('#count').textContent=cnt+' words · '+changes.length+(changes.length>=60?'+':'')+' suggestions · '+text.split(/[.!?\n]/).filter(s=>s.trim().split(/\s+/).length>25).length+' long sentences';msg.textContent=''}
- function show(t,initial){target=ok(t)?t:null;prev=target?.value||'';before.value=initial??prev;q('#use').hidden=!target;scan(false);pen.hidden=true;if(!d.open)d.showModal()}
- addEventListener('focusin',e=>{if(d.open)return;last=ok(e.target)?e.target:null;pen.hidden=!last});
- addEventListener('focusout',()=>setTimeout(()=>{if(!d.open&&!ok(document.activeElement))pen.hidden=true},220));
- pen.onpointerdown=e=>e.preventDefault();pen.onclick=()=>show(last);
- q('#close').onclick=()=>d.close();q('#check').onclick=()=>scan(false);q('#simple').onclick=()=>scan(true);q('#undo').onclick=()=>{after.value=before.value;msg.textContent='Reset to original.'};
- q('#use').onclick=()=>{if(!ok(target)||target.value!==prev){msg.textContent='The original changed. Copy instead.';return}target.value=after.value;target.dispatchEvent(new Event('input',{bubbles:true}));target.dispatchEvent(new Event('change',{bubbles:true}));d.close();target.focus()};
- q('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(after.value);msg.textContent='Copied'}catch{after.select();msg.textContent='Choose Copy from the selection menu.'}};
- addEventListener('keydown',e=>{if(e.altKey&&e.shiftKey&&e.code==='KeyW'){e.preventDefault();show(last)}});
- window.IrisWrite={check,open:(s)=>show(typeof s==='string'?null:last,s)};
- if(location.hash==='#write')show(null,'');
-})();
