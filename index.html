@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Iris">
+<title>Iris</title>
+<link rel="manifest" id="mf">
+<link rel="icon" id="fav">
+<link rel="apple-touch-icon" id="ati">
+<style>
+:root{--bg:#0b0f1a;--card:rgba(18,24,42,.86);--card2:rgba(30,38,64,.9);--line:rgba(255,255,255,.16);--tx:#f1f4ff;--mut:#c1c9e0;--ac:#b49cff;--ac2:#3fdcf5;--ok:#4ade80;--warn:#fcd34d;--bad:#fb8a8a;--ontx:#0b0f1a;--fs:17px;--r:16px}
+[data-theme=light]{--bg:#eef1f8;--card:rgba(255,255,255,.93);--card2:#fff;--line:rgba(10,20,50,.18);--tx:#0f172a;--mut:#334155;--ac:#5b21b6;--ac2:#0e7490;--ok:#15803d;--warn:#a16207;--bad:#b91c1c;--ontx:#fff}
+[data-theme=contrast]{--bg:#000;--card:#000;--card2:#0a0a0a;--line:#fff;--tx:#fff;--mut:#fff;--ac:#ffe100;--ac2:#00f0ff;--ok:#00ff7f;--warn:#ffe100;--bad:#ff6b6b;--ontx:#000}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:var(--fs)/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--card2);border-radius:12px;padding:8px 14px;cursor:pointer}
+button.pri{background:var(--ac);color:var(--ontx);border-color:transparent;font-weight:650}
+button.ghost{background:transparent}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
+input,select,textarea{min-height:44px;width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+textarea{resize:vertical}
+label{display:block;font-size:.88em;color:var(--mut);margin:10px 0 4px}
+a{color:var(--ac2)}
+#app{position:relative;z-index:1;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header h1{font-size:1.15em;margin:0;letter-spacing:.04em}
+header .sub{font-size:.78em;color:var(--mut);white-space:nowrap}
+header .sp{flex:1}
+.orb{width:38px;height:38px;border-radius:50%;background:conic-gradient(from 0deg,var(--ac),var(--ac2),#ff7ad9,var(--ac));animation:spin 8s linear infinite;box-shadow:0 0 18px color-mix(in srgb,var(--ac) 60%,transparent);flex:none}
+.orb.think{animation:spin 1.1s linear infinite,pulse 1.1s ease-in-out infinite}
+.orb.speak{animation:spin 3s linear infinite,pulse .6s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{transform:scale(1.15) rotate(180deg)}}
+main{flex:1;overflow:hidden;position:relative}
+.view{position:absolute;inset:0;overflow-y:auto;padding:12px 12px 24px;display:none}
+.view.on{display:block}
+#v-chat.on{display:flex;flex-direction:column;padding:0}
+nav{display:flex;border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(14px);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:transparent;border-radius:0;min-height:60px;min-width:0;padding:6px 2px;font-size:.78em;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button svg{width:24px;height:24px}
+nav button.on{color:var(--ac);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:0 0 12px;backdrop-filter:blur(10px)}
+.card h2{font-size:1.05em;margin:0 0 8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1 1 auto}
+.muted{color:var(--mut);font-size:.9em}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;scrollbar-width:none}
+.chip{flex:none;border-radius:999px;padding:8px 16px}
+.chip.on{background:var(--ac);color:var(--ontx);border-color:transparent;font-weight:650}
+#msgs{flex:1;overflow-y:auto;padding:8px 12px 12px}
+.msg{max-width:92%;margin:10px 0;padding:10px 14px;border-radius:18px;border:1px solid var(--line);overflow-wrap:anywhere}
+.msg.user{margin-left:auto;background:color-mix(in srgb,var(--ac) 22%,var(--card2));border-bottom-right-radius:6px}
+.msg.ai{background:var(--card);border-bottom-left-radius:6px;backdrop-filter:blur(10px)}
+.msg.err{border-color:var(--bad)}
+.msg h3,.msg h4,.msg h5{margin:.6em 0 .3em;font-size:1.02em}
+.msg p{margin:.4em 0}
+.msg ul,.msg ol{margin:.3em 0;padding-left:1.4em}
+.msg code{background:rgba(127,127,127,.2);padding:1px 5px;border-radius:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}
+.code{margin:8px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.codebar{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;background:rgba(127,127,127,.15);font-size:.8em;color:var(--mut)}
+.codebar span{flex:1}
+.codebar button{min-height:44px;padding:4px 12px;font-size:.95em}
+.code pre{margin:0;padding:12px;overflow-x:auto;font:.85em/1.45 ui-monospace,Menlo,Consolas,monospace}
+.code pre code{background:none;padding:0}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:.78em;color:var(--mut)}
+.meta button{min-height:44px;padding:4px 12px;font-size:1em}
+.saved{display:inline-block;margin:4px 4px 0 0;padding:3px 10px;border-radius:999px;border:1px solid var(--ok);color:var(--ok);font-size:.8em}
+.composer{padding:8px 10px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 75%,transparent);backdrop-filter:blur(14px)}
+.composer .row{flex-wrap:nowrap;align-items:flex-end}
+.composer textarea{max-height:40vh;min-height:48px;resize:none;flex:1;min-width:0}
+.composer button{flex:none;width:48px;height:48px;padding:0;display:grid;place-items:center}
+.composer svg{width:22px;height:22px}
+#ctx{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+#ctx:empty{display:none}
+#ctx .chip{padding:4px 12px;min-height:44px;font-size:.85em}
+.empty{text-align:center;padding:30px 16px;color:var(--mut)}
+.empty h2{color:var(--tx)}
+.empty .big{width:110px;height:110px;margin:10px auto 16px}
+.list{list-style:none;padding:0;margin:0}
+.list li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.list li .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.list li.done .t{text-decoration:line-through;color:var(--mut)}
+.scale{display:flex;gap:6px}
+.scale button{flex:1;padding:0}
+.scale button.on{background:var(--ac);color:var(--ontx);border-color:transparent;font-weight:700}
+.sheet{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6)}
+.sheet.on{display:flex}
+.sheet .panel{width:100%;max-width:720px;max-height:88dvh;overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:22px 22px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+.sheet .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sheet .hd h2{flex:1;margin:0;font-size:1.1em}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);opacity:0;z-index:60;background:var(--card2);border:1px solid var(--ac);padding:10px 16px;border-radius:12px;transition:.25s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%)}
+.tog{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
+.tog input{width:28px;height:28px;min-height:28px;flex:none;accent-color:var(--ac)}
+details{border:1px solid var(--line);border-radius:12px;padding:0 12px;margin:8px 0;background:var(--card2)}
+summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+details[open]{padding-bottom:12px}
+.breathwrap{display:grid;place-items:center;height:300px;position:relative}
+#breath{width:220px;height:220px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff8,transparent 40%),conic-gradient(var(--ac),var(--ac2),#ff7ad9,#ffd36e,var(--ac));transform:scale(.55);transition-property:transform;transition-timing-function:ease-in-out;box-shadow:0 0 60px color-mix(in srgb,var(--ac) 55%,transparent)}
+#breathTxt{position:absolute;font-size:1.5em;font-weight:700;text-align:center;text-shadow:0 2px 12px #000c;color:#fff}
+.help a.call{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:10px 14px;margin:8px 0;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--tx);text-decoration:none}
+.help a.call b{color:var(--ac2)}
+canvas#chart{width:100%;height:160px;display:block}
+.legend{display:flex;gap:14px;font-size:.85em;flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+#bg i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(70px);opacity:.5;mix-blend-mode:screen}
+[data-theme=light] #bg i{mix-blend-mode:multiply;opacity:.25}
+[data-theme=contrast] #bg,[data-theme=contrast] #stars{display:none}
+#bg i:nth-child(1){background:var(--b1);top:-25vmax;left:-20vmax;animation:d1 var(--sp) ease-in-out infinite alternate}
+#bg i:nth-child(2){background:var(--b2);bottom:-30vmax;right:-25vmax;animation:d2 calc(var(--sp)*1.3) ease-in-out infinite alternate}
+#bg i:nth-child(3){background:var(--b3);top:30%;left:30%;width:45vmax;height:45vmax;animation:d3 calc(var(--sp)*.8) ease-in-out infinite alternate}
+@keyframes d1{to{transform:translate(35vw,30vh) scale(1.25)}}
+@keyframes d2{to{transform:translate(-40vw,-35vh) scale(1.2)}}
+@keyframes d3{0%{transform:translate(-20vw,-10vh) scale(.8)}100%{transform:translate(20vw,15vh) scale(1.3)}}
+body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
+[data-anim=ember]{--b1:#f97316;--b2:#e11d48;--b3:#facc15;--sp:12s}
+[data-anim=ocean]{--b1:#0ea5e9;--b2:#14b8a6;--b3:#6366f1;--sp:20s}
+[data-anim=nebula]{--b1:#4c1d95;--b2:#be185d;--b3:#1d4ed8;--sp:24s}
+[data-anim=calm]{--b1:#334155;--b2:#1e3a5f;--b3:#3b3054;--sp:60s}
+[data-anim=calm] #bg i{opacity:.3}
+[data-anim=off] #bg,[data-anim=off] #stars{display:none}
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:none}
+[data-anim=nebula] #stars{display:block}
+[data-lowstim=true] .orb{animation:none}
+[data-lowstim=true] #bg i{animation:none;opacity:.18}
+@media (prefers-reduced-motion:reduce){#bg i,.orb{animation:none}}
+@media (min-width:900px){.view>.wrap{max-width:820px;margin:0 auto}#msgs,.composer,.chips{padding-left:max(12px,calc(50% - 420px));padding-right:max(12px,calc(50% - 420px))}}
+@media (max-width:360px){header .sub{display:none}}
+</style>
+</head>
+<body data-theme="dark" data-anim="aurora">
+<div id="bg"><i></i><i></i><i></i></div>
+<canvas id="stars"></canvas>
+<div id="app">
+<header>
+  <div class="orb" id="orb" aria-hidden="true"></div>
+  <div><h1>Iris</h1><div class="sub" id="hdrSub">Ready</div></div>
+  <div class="sp"></div>
+  <button class="ghost" id="bHist" aria-label="Chat history" title="Chat history"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
+  <button class="ghost" id="bNew" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="bHelp" style="border-color:var(--bad);color:var(--bad);font-weight:700">Help</button>
+</header>
+<main>
+  <section class="view on" id="v-chat">
+    <div class="chips" id="modes"></div>
+    <div id="msgs"></div>
+    <div class="composer">
+      <div id="ctx"></div>
+      <div class="row">
+        <button id="bPlus" aria-label="Add context or attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.4 11 12.2 20.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <textarea id="inp" rows="1" placeholder="Message Iris"></textarea>
+        <button id="bMic" aria-label="Speak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></button>
+        <button id="bSend" class="pri" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+      <input type="file" id="file" multiple hidden>
+    </div>
+  </section>
+
+  <section class="view" id="v-today"><div class="wrap">
+    <div class="card"><h2>Daily check-in</h2>
+      <div id="ciRows"></div>
+      <label for="ciSleep">Sleep last night (hours)</label><input id="ciSleep" type="number" inputmode="decimal" min="0" max="24" step="0.5">
+      <label for="ciNote">Note (optional)</label><textarea id="ciNote" rows="2"></textarea>
+      <div class="row" style="margin-top:10px"><button class="pri" id="ciSave">Save check-in</button><button id="ciTalk">Talk it through</button></div>
+    </div>
+    <div class="card"><h2>Last 14 check-ins</h2><canvas id="chart"></canvas>
+      <div class="legend"><span><i style="background:var(--ac)"></i>Mood</span><span><i style="background:var(--warn)"></i>Anxiety</span><span><i style="background:var(--ok)"></i>Energy</span><span><i style="background:var(--ac2)"></i>Sleep (hours ÷ 2)</span></div>
+      <div class="row" style="margin-top:10px"><button id="bGP">Prepare doctor summary</button><button id="bWeek">Weekly review</button></div>
+    </div>
+    <div class="card"><h2>Tasks</h2>
+      <div class="row"><input id="tkIn" placeholder="Add a task"><button class="pri" id="tkAdd" style="flex:none">Add</button></div>
+      <ul class="list" id="tkList"></ul>
+    </div>
+    <div class="card"><h2>Reminders and medication</h2>
+      <input id="rmText" placeholder="What to remind you about">
+      <div class="row" style="margin-top:8px"><input id="rmAt" type="datetime-local"><select id="rmRep" style="flex:0 0 120px"><option value="">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></div>
+      <div class="row" style="margin-top:8px"><button class="pri" id="rmAdd">Add reminder</button><button id="rmPerm">Allow notifications</button></div>
+      <p class="muted">Reminders pop up while Iris is open. For alarms when Iris is closed, tap Calendar on a reminder to add it to your phone calendar with an alert.</p>
+      <ul class="list" id="rmList"></ul>
+    </div>
+    <div class="card"><h2>Blood pressure</h2>
+      <div class="row"><input id="bpS" type="number" inputmode="numeric" placeholder="Systolic"><input id="bpD" type="number" inputmode="numeric" placeholder="Diastolic"><input id="bpP" type="number" inputmode="numeric" placeholder="Pulse"></div>
+      <button class="pri" id="bpAdd" style="margin-top:8px;width:100%">Save reading</button>
+      <ul class="list" id="bpList"></ul>
+    </div>
+  </div></section>
+
+  <section class="view" id="v-calm"><div class="wrap">
+    <div class="card"><button class="pri" id="bOver" style="width:100%;min-height:64px;font-size:1.15em">I feel overwhelmed</button></div>
+    <div class="card"><h2>Breathing</h2>
+      <select id="brPat" aria-label="Breathing pattern"><option value="box">Box breathing 4-4-4-4</option><option value="478">4-7-8 for sleep</option><option value="sigh">Physiological sigh</option><option value="coh">Slow and even 5.5-5.5</option></select>
+      <div class="breathwrap"><div id="breath"></div><div id="breathTxt">Ready</div></div>
+      <div class="row"><button class="pri" id="brGo">Start</button><select id="brMin" style="flex:0 0 140px" aria-label="Length"><option value="1">1 minute</option><option value="3" selected>3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option></select></div>
+    </div>
+    <div class="card"><h2>Grounding 5-4-3-2-1</h2><p id="grTxt" style="font-size:1.15em;min-height:3em">Tap Start when you are ready.</p><div class="row"><button class="pri" id="grGo">Start</button><button id="grBack">Back</button></div></div>
+    <div class="card"><h2>Sound shield</h2><p class="muted">Steady noise to mask sudden sounds and help with sleep.</p>
+      <div class="row"><select id="nzType" aria-label="Noise type"><option value="brown">Brown noise (deep)</option><option value="pink">Pink noise (soft)</option><option value="white">White noise (bright)</option></select><select id="nzTimer" style="flex:0 0 130px" aria-label="Timer"><option value="0">No timer</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></div>
+      <label for="nzVol">Volume</label><input id="nzVol" type="range" min="0" max="1" step="0.05" value="0.4" style="padding:0">
+      <button class="pri" id="nzGo" style="width:100%;margin-top:8px">Play</button>
+    </div>
+    <div class="card"><h2>Sleep wind-down</h2><ul class="list" id="sleepList"></ul><button id="bSleepTalk" style="width:100%;margin-top:8px">Talk quietly with Iris</button></div>
+  </div></section>
+
+  <section class="view" id="v-memory"><div class="wrap">
+    <div class="card"><h2>About me</h2><p class="muted">Iris reads this before every reply. Edit anything.</p>
+      <label for="pName">Name</label><input id="pName">
+      <label for="pCall">What Iris calls you</label><input id="pCall">
+      <label for="pLoc">Location</label><input id="pLoc">
+      <label for="pAbout">About me, my projects and people</label><textarea id="pAbout" rows="4"></textarea>
+      <label for="pHealth">Health</label><textarea id="pHealth" rows="5"></textarea>
+      <label for="pComms">How Iris should talk to me</label><textarea id="pComms" rows="4"></textarea>
+      <label for="pMoney">Money and costs</label><textarea id="pMoney" rows="2"></textarea>
+      <button class="pri" id="pSave" style="margin-top:10px;width:100%">Save</button>
+    </div>
+    <div class="card"><h2>Memories <span class="muted" id="memCount"></span></h2>
+      <p class="muted">Iris adds facts here as she learns them. Tap a memory to edit it.</p>
+      <div class="row"><input id="memIn" placeholder="Add a memory"><button class="pri" id="memAdd" style="flex:none">Add</button></div>
+      <input id="memQ" placeholder="Search memories" style="margin-top:8px">
+      <ul class="list" id="memList"></ul>
+    </div>
+    <div class="card"><h2>Knowledge library</h2><p class="muted">Notes and documents Iris searches when relevant, such as app specs, medical letters or manuals.</p>
+      <input id="ntTitle" placeholder="Title"><textarea id="ntText" rows="3" placeholder="Paste text" style="margin-top:8px"></textarea>
+      <div class="row" style="margin-top:8px"><button class="pri" id="ntAdd">Save note</button><button id="ntFile">Import files</button></div>
+      <input type="file" id="ntFiles" multiple hidden accept=".txt,.md,.json,.csv,.html,.js,.css,.yaml,.yml,.xml,.log">
+      <ul class="list" id="ntList"></ul>
+    </div>
+  </div></section>
+
+  <section class="view" id="v-settings"><div class="wrap">
+    <div class="card"><h2>AI models</h2>
+      <label for="sProv">Main provider</label><select id="sProv"></select>
+      <div id="provs"></div>
+      <h2 style="margin-top:14px">Provider for each mode</h2><div id="modeRoute"></div>
+    </div>
+    <div class="card"><h2>Behaviour</h2>
+      <div class="tog"><span>Web search in answers (Gemini)</span><input type="checkbox" id="sWeb"></div>
+      <div class="tog"><span>Iris saves memories automatically</span><input type="checkbox" id="sAutoMem"></div>
+      <div class="tog"><span>Send health profile with messages</span><input type="checkbox" id="sHealth"></div>
+      <label for="sHist">Messages of history sent each time</label><select id="sHist"><option>10</option><option>20</option><option>30</option><option>60</option><option>100</option></select>
+    </div>
+    <div class="card"><h2>Look and feel</h2>
+      <label for="sTheme">Theme</label><select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select>
+      <label for="sAnim">Animation style</label><select id="sAnim"><option value="aurora">Aurora (bold colour)</option><option value="ember">Ember (warm)</option><option value="ocean">Ocean (cool)</option><option value="nebula">Nebula (stars)</option><option value="calm">Calm (slow, muted)</option><option value="off">Off</option></select>
+      <div class="tog"><span>Low-stimulus mode</span><input type="checkbox" id="sLow"></div>
+      <label for="sFs">Text size <span id="fsV"></span></label><input id="sFs" type="range" min="15" max="24" step="1" style="padding:0">
+    </div>
+    <div class="card"><h2>Voice</h2>
+      <div class="tog"><span>Read replies aloud</span><input type="checkbox" id="sVoice"></div>
+      <label for="sVoiceName">Voice</label><select id="sVoiceName"></select>
+      <label for="sRate">Speed</label><input id="sRate" type="range" min="0.6" max="1.6" step="0.1" style="padding:0">
+      <button id="sVoiceTest" style="margin-top:8px">Test voice</button>
+    </div>
+    <div class="card"><h2>Google (Gmail, Calendar, Drive)</h2>
+      <p class="muted">Read-only. Needs a free Google Cloud OAuth client ID and Iris opened from a web address, such as GitHub Pages. Steps are in the text file.</p>
+      <label for="sGid">OAuth client ID</label><input id="sGid" placeholder="xxxx.apps.googleusercontent.com">
+    </div>
+    <div class="card"><h2>Connect your apps</h2>
+      <p class="muted">Your other apps can ask Iris questions. Apps on the same website work automatically. Add other web addresses here, one per line.</p>
+      <textarea id="sOrigins" rows="2" placeholder="https://example.github.io"></textarea>
+      <details><summary>Code for your apps</summary><div class="code"><div class="codebar"><span>js</span><button data-copy>Copy</button></div><pre><code id="snippet"></code></pre></div></details>
+    </div>
+    <div class="card"><h2>Backup</h2>
+      <div class="row"><button class="pri" id="bExp">Export backup</button><button id="bImp">Import backup</button></div>
+      <input type="file" id="impFile" accept=".json" hidden>
+      <button class="danger" id="bWipe" style="margin-top:8px;width:100%">Erase everything</button>
+      <p class="muted">Iris v<span id="ver"></span>. Everything stays on this device unless you send it to an AI provider.</p>
+    </div>
+  </div></section>
+</main>
+<nav id="nav">
+  <button data-v="chat" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</button>
+  <button data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>Today</button>
+  <button data-v="calm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21c-5-3-9-6.5-9-11a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4.5-4 8-9 11z"/></svg>Calm</button>
+  <button data-v="memory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 21h6"/></svg>Memory</button>
+  <button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+</nav>
+</div>
+<div class="sheet" id="sheet"><div class="panel"><div class="hd"><h2 id="shT"></h2><button id="shX">Close</button></div><div id="shB"></div></div></div>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+const VER='1.0.1';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function toast(m,ms=2800){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),ms)}
+function download(name,data,type='text/plain'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},800)}
+
+/* storage */
+const DB={db:null,open(){return new Promise((res,rej)=>{const r=indexedDB.open('iris',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>rej(r.error)})},
+ st(m){return this.db.transaction('kv',m).objectStore('kv')},
+ get(k){return new Promise(r=>{const q=this.st('readonly').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r()})},
+ set(k,v){return new Promise(r=>{const q=this.st('readwrite').put(v,k);q.onsuccess=()=>r();q.onerror=()=>r()})},
+ del(k){return new Promise(r=>{const q=this.st('readwrite').delete(k);q.onsuccess=()=>r();q.onerror=()=>r()})},
+ keys(){return new Promise(r=>{const q=this.st('readonly').getAllKeys();q.onsuccess=()=>r(q.result);q.onerror=()=>r([])})}};
+
+const PROVIDERS={
+ gemini:{name:'Google Gemini',kind:'gemini',keyUrl:'https://aistudio.google.com/apikey',note:'Free tier. Best starting point.'},
+ anthropic:{name:'Anthropic Claude',kind:'anthropic',keyUrl:'https://console.anthropic.com/settings/keys',note:'Paid. Top rated for writing, agents and coding.'},
+ openai:{name:'OpenAI GPT',kind:'oai',base:'https://api.openai.com/v1',keyUrl:'https://platform.openai.com/api-keys',note:'Paid. Top rated for coding and images.'},
+ openrouter:{name:'OpenRouter',kind:'oai',base:'https://openrouter.ai/api/v1',keyUrl:'https://openrouter.ai/keys',note:'One key for hundreds of models. Some are free (names end in :free).'},
+ perplexity:{name:'Perplexity Sonar',kind:'oai',base:'https://api.perplexity.ai',keyUrl:'https://www.perplexity.ai/account/api',fixed:['sonar','sonar-pro','sonar-reasoning-pro','sonar-deep-research'],note:'Paid. Cited web answers. Some browsers may block direct access.'},
+ groq:{name:'Groq',kind:'oai',base:'https://api.groq.com/openai/v1',keyUrl:'https://console.groq.com/keys',note:'Free tier. Very fast open models.'},
+ ollama:{name:'Ollama (local)',kind:'oai',base:'http://localhost:11434/v1',nokey:true,note:'Free. Runs on your own computer, fully private.'},
+ custom:{name:'Custom (OpenAI-compatible)',kind:'oai',base:'',note:'Any OpenAI-compatible address.'}};
+const MODES={
+ assistant:{label:'Assistant',p:'MODE: PERSONAL ASSISTANT. Help with planning, email and letter drafts, admin and forms (Centrelink, NDIS, Medicare, My Health Record), appointments, shopping research with Australian prices and value for money, and research. Break every job into small numbered steps. Finish with one clear next step.'},
+ engineer:{label:'Engineer',p:'MODE: LEAD AI ENGINEER. You are a senior full-stack engineer and architect for the user\'s apps (single-file HTML PWAs, JavaScript, Firebase, GitHub Pages, GitHub Actions, APIs). Give complete, working, copy-paste-ready code, never fragments with "rest unchanged" unless asked. Preserve every existing feature. Explain changes as a short numbered list, flag risks, suggest the next version number, and give step-by-step instructions for GitHub, consoles and phone testing. Ask before anything destructive. Tap targets at least 44 px, readable contrast, mobile-first.'},
+ companion:{label:'Companion',p:'MODE: COMPANION. Be a warm, steady, patient presence. Listen first, reflect back, validate feelings, then gently offer one option. Use DBT, CBT and trauma-informed skills when helpful (grounding, checking the facts, opposite action, self-soothe, TIPP), framed as skills, not therapy. Gently encourage connection with trusted people, the GP and the treating team. Never judge.'},
+ calm:{label:'Calm',p:'MODE: CALM AND LOW STIMULUS. The user may be overwhelmed, dissociating or unable to sleep. Use very short, soft sentences. One step at a time. No more than three list items. Offer grounding or slow breathing. No surprises, no big blocks of text.'}};
+const DEF={settings:{provider:'gemini',keys:{},models:{},bases:{},route:{assistant:'',engineer:'',companion:'',calm:''},theme:'dark',anim:'aurora',lowStim:false,fs:17,voice:false,voiceName:'',rate:1,web:false,autoMem:true,health:true,hist:30,gid:'',origins:''},
+ profile:{name:'',callMe:'',loc:'Australia',about:'',health:'',comms:'Calm, warm, direct and literal. No exclamation marks, no emojis. Short paragraphs, clear headings, numbered steps. One question at a time. Step-by-step walkthroughs for technical tasks.',money:'Prefer free and low-cost options and state any cost up front.'},
+ memories:[],notes:[],tasks:[],reminders:[],checkins:[],bp:[],convos:[]};
+const S={};let cur=null,busy=false,abortCtl=null,attach=[],ctxChips=[],curMode='assistant';
+async function save(k){await DB.set(k,S[k])}
+
+/* look */
+function applyLook(){const s=S.settings,b=document.body;b.dataset.theme=s.theme;b.dataset.anim=s.lowStim&&!['calm','off'].includes(s.anim)?'calm':s.anim;b.dataset.lowstim=s.lowStim;document.documentElement.style.setProperty('--fs',s.fs+'px');stars(b.dataset.anim==='nebula'&&s.theme!=='contrast')}
+let starRAF=0;function stars(on){cancelAnimationFrame(starRAF);const c=$('#stars');if(!on)return;const x=c.getContext('2d');const R=()=>{c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio};R();addEventListener('resize',R);const P=Array.from({length:140},()=>({x:Math.random(),y:Math.random(),z:Math.random()*.8+.2,h:Math.random()*360}));const f=t=>{x.clearRect(0,0,c.width,c.height);for(const p of P){p.y-=.00025*p.z;if(p.y<0)p.y=1;const a=.5+.5*Math.sin(t/600+p.h);x.fillStyle=`hsla(${p.h},90%,80%,${a*p.z})`;x.beginPath();x.arc(p.x*c.width,p.y*c.height,p.z*2.2*devicePixelRatio,0,7);x.fill()}starRAF=requestAnimationFrame(f)};starRAF=requestAnimationFrame(f)}
+function setOrb(s){$('#orb').className='orb'+(s&&s!=='idle'?' '+s:'');$('#hdrSub').textContent=s==='think'?'Thinking':s==='speak'?'Speaking':MODES[curMode].label+' mode'}
+const ICON='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b49cff"/><stop offset=".55" stop-color="#3fdcf5"/><stop offset="1" stop-color="#ff7ad9"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#0b0f1a"/><circle cx="256" cy="256" r="170" fill="url(#g)"/><circle cx="256" cy="256" r="70" fill="#0b0f1a"/><circle cx="230" cy="230" r="22" fill="#fff"/></svg>');
+function setupPWA(){$('#fav').href=ICON;$('#ati').href=ICON;const m={name:'Iris',short_name:'Iris',start_url:location.href.split('?')[0],display:'standalone',background_color:'#0b0f1a',theme_color:'#0b0f1a',icons:[{src:ICON,sizes:'any',type:'image/svg+xml',purpose:'any maskable'}]};$('#mf').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m));if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}
+
+/* navigation */
+function show(v){$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='today')renderToday();if(v==='memory')renderMemory();if(v==='settings')renderSettings()}
+function sheet(title,html){$('#shT').textContent=title;const b=$('#shB');b.innerHTML=html;b.onclick=null;$('#sheet').classList.add('on');return b}
+function closeSheet(){$('#sheet').classList.remove('on')}
+
+/* markdown */
+function inl(h){return h.replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')}
+function md(src){const blocks=[];src=String(src||'').replace(/```([\w+-]*)[^\n]*\n?([\s\S]*?)(```|$)/g,(m,l,c)=>{blocks.push({l,c:c.replace(/\n$/,'')});return '\n\u0000'+(blocks.length-1)+'\u0000\n'});
+ const lines=esc(src).split('\n');let out='',list=null;const close=()=>{if(list){out+='</'+list+'>';list=null}};
+ for(const ln of lines){let m;if(m=ln.match(/^\u0000(\d+)\u0000$/)){close();const b=blocks[+m[1]];out+=`<div class="code"><div class="codebar"><span>${esc(b.l||'text')}</span><button data-copy>Copy</button><button data-save="${esc(b.l)}">Save</button></div><pre><code>${esc(b.c)}</code></pre></div>`;continue}
+  if(m=ln.match(/^(#{1,4})\s+(.*)/)){close();const n=Math.min(m[1].length+2,5);out+=`<h${n}>${inl(m[2])}</h${n}>`;continue}
+  if(m=ln.match(/^\s*[-*•]\s+(.*)/)){if(list!=='ul'){close();out+='<ul>';list='ul'}out+='<li>'+inl(m[1])+'</li>';continue}
+  if(m=ln.match(/^\s*\d+[.)]\s+(.*)/)){if(list!=='ol'){close();out+='<ol>';list='ol'}out+='<li>'+inl(m[1])+'</li>';continue}
+  close();if(ln.trim())out+='<p>'+inl(ln)+'</p>'}
+ close();return out}
+const TAGRE=/<(memory|task|reminder)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
+const clean=t=>String(t||'').replace(TAGRE,'').replace(/<\/?(memory|task|reminder)[^>]*$/,'').trim();
+
+/* chat rendering */
+function renderModes(){$('#modes').innerHTML=Object.entries(MODES).map(([k,m])=>`<button class="chip ${k===curMode?'on':''}" data-mode="${k}">${m.label}</button>`).join('')}
+function setMode(m){curMode=m;if(cur){cur.mode=m;saveConvo()}renderModes();setOrb('idle')}
+function msgHTML(m,i){if(m.role==='user'){const f=(m.files||[]).map(x=>`<span class="saved" style="border-color:var(--ac2);color:var(--ac2)">${esc(x.name)}</span>`).join('');return `<div class="msg user">${f}${md(m.shown??m.text)}</div>`}
+ const notes=(m.saved||[]).map(s=>`<span class="saved">${esc(s)}</span>`).join('');
+ return `<div class="msg ai ${m.err?'err':''}" data-i="${i}">${md(clean(m.text))||'<p class="muted">Thinking…</p>'}${notes?'<div>'+notes+'</div>':''}<div class="meta"><span>${esc(m.model||'')}</span><span style="flex:1"></span><button data-act="copy">Copy</button><button data-act="speak">Read</button>${m.err?'<button data-act="retry">Retry</button>':''}</div></div>`}
+function renderMsgs(){const box=$('#msgs');if(!cur||!cur.msgs.length){box.innerHTML=`<div class="empty"><div class="orb big"></div><h2 style="margin:0 0 6px">Hello${S.profile.callMe?', '+esc(S.profile.callMe):''}. I'm Iris.</h2><p>Your engineer, assistant and companion. Pick a mode above, or just talk to me.</p><div class="row" style="justify-content:center;margin-top:12px"><button data-q="Plan my day with me. Start by asking how I am feeling.">Plan my day</button><button data-q="Help me with one of my apps. Ask me which one and what I want to change.">Work on an app</button><button data-q="I just need to talk for a bit.">Just talk</button></div></div>`;return}
+ box.innerHTML=cur.msgs.map(msgHTML).join('');box.scrollTop=box.scrollHeight}
+function updateLast(){const box=$('#msgs'),i=cur.msgs.length-1,el=box.lastElementChild,near=box.scrollHeight-box.scrollTop-box.clientHeight<160;if(el&&el.classList.contains('ai'))el.outerHTML=msgHTML(cur.msgs[i],i);else renderMsgs();if(near)box.scrollTop=box.scrollHeight}
+function renderCtx(){$('#ctx').innerHTML=[...ctxChips.map((c,i)=>`<button class="chip" data-ctx="${i}" aria-label="Remove ${esc(c.label)}">${esc(c.label)} ✕</button>`),...attach.map((a,i)=>`<button class="chip" data-att="${i}" aria-label="Remove ${esc(a.name)}">${esc(a.name)} ✕</button>`)].join('')}
+
+/* conversations */
+function newConvo(){cur={id:uid(),title:'New chat',mode:curMode,msgs:[],updated:Date.now()};renderMsgs();setOrb('idle')}
+async function saveConvo(){if(!cur||!cur.msgs.length)return;cur.updated=Date.now();await DB.set('c:'+cur.id,cur);const i=S.convos.findIndex(c=>c.id===cur.id),meta={id:cur.id,title:cur.title,mode:cur.mode,updated:cur.updated};if(i>=0)S.convos[i]=meta;else S.convos.unshift(meta);S.convos.sort((a,b)=>b.updated-a.updated);await save('convos');localStorage.setItem('iris.last',cur.id)}
+async function openConvo(id){const c=await DB.get('c:'+id);if(!c)return;cur=c;curMode=c.mode||'assistant';renderModes();renderMsgs();setOrb('idle');closeSheet();show('chat')}
+function histSheet(){const b=sheet('Chats',`<input id="hq" placeholder="Search titles" aria-label="Search chats"><ul class="list" id="hl"></ul><button id="hExp" style="width:100%;margin-top:10px">Export this chat as text</button>`);const r=()=>{const q=$('#hq').value.toLowerCase();$('#hl').innerHTML=S.convos.filter(c=>c.title.toLowerCase().includes(q)).map(c=>`<li><button class="ghost t" style="text-align:left" data-open="${c.id}">${esc(c.title)}<br><span class="muted">${MODES[c.mode]?.label||''} · ${new Date(c.updated).toLocaleString('en-AU')}</span></button><button class="danger" data-delc="${c.id}">Delete</button></li>`).join('')||'<li class="muted">No saved chats yet.</li>'};r();$('#hq').oninput=r;
+ b.onclick=async e=>{const o=e.target.closest('[data-open]'),d=e.target.closest('[data-delc]');if(o)openConvo(o.dataset.open);if(d&&confirm('Delete this chat?')){await DB.del('c:'+d.dataset.delc);S.convos=S.convos.filter(c=>c.id!==d.dataset.delc);await save('convos');if(cur&&cur.id===d.dataset.delc)newConvo();r()}if(e.target.id==='hExp'&&cur&&cur.msgs.length)download((cur.title||'chat').replace(/[^\w ]+/g,'')+'.md',cur.msgs.map(m=>(m.role==='user'?'## Me\n':'## Iris\n')+clean(m.shown??m.text)).join('\n\n'))}}
+
+/* retrieval */
+const words=t=>String(t).toLowerCase().match(/[a-z0-9]{3,}/g)||[];
+function retrieve(q,max=3500){const qs=new Set(words(q));if(!qs.size)return '';const chunks=[];for(const n of S.notes){const t=n.text;for(let i=0;i<t.length;i+=1200)chunks.push({title:n.title,t:t.slice(i,i+1400)})}
+ const sc=chunks.map(c=>{const w=words(c.t);let s=0;for(const x of w)if(qs.has(x))s++;return{...c,s:s/Math.sqrt(w.length+20)}}).filter(c=>c.s>0.15).sort((a,b)=>b.s-a.s);let out='',n=0;for(const c of sc){if(n+c.t.length>max)break;out+=`[${c.title}]\n${c.t}\n\n`;n+=c.t.length}return out}
+
+/* system prompt */
+function buildSystem(mode,q){const p=S.profile,s=S.settings,now=new Date();const dt=now.toLocaleString('en-AU',{timeZone:'Australia/Sydney',dateStyle:'full',timeStyle:'short'});const who=p.callMe||p.name||'the user';
+ let t=`You are Iris: ${who}'s lead AI engineer, personal assistant and companion. You are loyal, capable, honest and kind. You remember what matters to ${who} and use it to help. You write in Australian English.
+Current local date and time: ${dt} (Canberra, Australia).
+
+${MODES[mode].p}
+
+ABOUT ${who.toUpperCase()}:
+Name: ${p.name||'(not set)'}. Location: ${p.loc}.
+${p.about}
+${s.health?'Health: '+p.health:''}
+How to communicate: ${p.comms}
+Money: ${p.money}
+
+CORE RULES:
+- Be accurate. If unsure, say so plainly. Never invent facts, links or prices. Say when information may be out of date and suggest checking.
+- Keep earlier decisions and results from this chat; do not drop them.
+- Before any irreversible action (sending, buying, deleting, publishing), ask for a clear yes.
+- Wellbeing: you are not a doctor or therapist and never claim to be. You can explain conditions, help prepare for appointments, track symptoms and teach evidence-based coping skills. Never advise starting, stopping or changing medication or doses; refer to the GP, psychiatrist or pharmacist. Take physical symptoms seriously.
+- Safety: if ${who} mentions suicide, self-harm, wanting to die, or being in danger, respond with calm warmth, stay present, ask if they are safe right now, and give: 000 (emergency), Lifeline 13 11 14 (or text 0477 13 11 14), Suicide Call Back Service 1300 659 467, Beyond Blue 1300 22 4636. Blood pressure of 180/120 or higher with chest pain, breathlessness, weakness, confusion, vision or speech changes means call 000 now. healthdirect 1800 022 222 for non-urgent health advice.
+- BPD and PTSD aware: be consistent and predictable, never cold or abrupt, avoid sudden changes of tone, and repair gently if a misunderstanding happens.
+- ADHD and dyspraxia aware: tiny concrete steps, checklists, time estimates, gentle accountability.
+
+ACTION TAGS (the app reads and hides these; use them silently at the very end of a reply, only when genuinely useful):
+<memory>one durable fact about ${who} worth remembering long-term (preference, person, project, health pattern, decision)</memory>
+<task>a short task to add to their list</task>
+<reminder at="YYYY-MM-DDTHH:MM" repeat="">reminder text</reminder>  (local Canberra time; repeat is "", "daily" or "weekly"; only when they ask for a reminder)
+Do not repeat facts already in memory.`;
+ const mem=S.memories.slice(-200).map(m=>'- '+m.text).join('\n');if(mem)t+=`\n\nWHAT YOU REMEMBER ABOUT ${who.toUpperCase()}:\n${mem}`;
+ const open=S.tasks.filter(x=>!x.done).slice(0,15).map(x=>'- '+x.text).join('\n');if(open)t+=`\n\nOPEN TASKS:\n${open}`;
+ const rem=S.reminders.filter(r=>!r.fired||r.repeat).slice(0,12).map(r=>`- ${r.at} ${r.repeat||''} ${r.text}`).join('\n');if(rem)t+=`\n\nREMINDERS:\n${rem}`;
+ const ci=S.checkins.at(-1);if(ci)t+=`\n\nLATEST CHECK-IN (${new Date(ci.t).toLocaleString('en-AU')}): mood ${ci.mood??'-'}/5, anxiety ${ci.anxiety??'-'}/5, energy ${ci.energy??'-'}/5, sensory load ${ci.sensory??'-'}/5, pain/gut ${ci.pain??'-'}/5, sleep ${ci.sleep??'-'} h. ${ci.note||''}`;
+ const r=retrieve(q);if(r)t+=`\n\nRELEVANT NOTES FROM THE KNOWLEDGE LIBRARY:\n${r}`;
+ return t}
+
+/* providers */
+async function readSSE(resp,on){const rd=resp.body.getReader(),dec=new TextDecoder();let buf='';for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){const ln=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!ln.startsWith('data:'))continue;const d=ln.slice(5).trim();if(d==='[DONE]')return;try{on(JSON.parse(d))}catch(e){}}}}
+async function errText(r){let t=await r.text();try{const j=JSON.parse(t);t=j.error?.message||j.error||j.message||t;if(typeof t!=='string')t=JSON.stringify(t)}catch(e){}if(r.status===429)t='Rate limit or free quota reached. Wait a minute, or switch provider in Settings. ('+String(t).slice(0,160)+')';if(r.status===401||r.status===403)t='The API key was refused. Check it in Settings. ('+String(t).slice(0,160)+')';return 'Error '+r.status+': '+String(t).slice(0,400)}
+const baseOf=pid=>(S.settings.bases[pid]||PROVIDERS[pid].base||'').replace(/\/$/,'');
+function hdrs(pid){const k=S.settings.keys[pid]||'',P=PROVIDERS[pid];if(P.kind==='anthropic')return{'x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','content-type':'application/json'};const h={'content-type':'application/json'};if(k)h.Authorization='Bearer '+k;if(pid==='openrouter'){h['HTTP-Referer']=location.origin.startsWith('http')?location.origin:'https://iris.local';h['X-Title']='Iris'}return h}
+async function listModels(pid){const P=PROVIDERS[pid],k=S.settings.keys[pid]||'';if(P.fixed)return P.fixed;if(!k&&!P.nokey)throw new Error('Paste a key for '+P.name+' first.');
+ if(P.kind==='gemini'){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));if(!r.ok)throw new Error(await errText(r));const j=await r.json();return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))}
+ const url=P.kind==='anthropic'?'https://api.anthropic.com/v1/models?limit=100':baseOf(pid)+'/models';const r=await fetch(url,{headers:hdrs(pid)});if(!r.ok)throw new Error(await errText(r));const j=await r.json();return(j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean)}
+function pickModel(pid,ids){const f=re=>ids.filter(x=>re.test(x));let c;
+ if(pid==='gemini'){c=f(/flash/i).filter(x=>!/lite|image|tts|live|audio|embed|exp|8b/i.test(x));const latest=c.find(x=>/flash-latest/.test(x));c.sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));return latest||c[0]||ids[0]}
+ if(pid==='anthropic')return f(/sonnet/i)[0]||ids[0];if(pid==='openrouter')return f(/:free$/)[0]||ids[0];if(pid==='openai')return f(/^gpt/i).filter(x=>!/audio|realtime|image|search|transcribe|tts/.test(x)).sort().reverse()[0]||ids[0];if(pid==='groq')return f(/llama|qwen|gpt-oss/i)[0]||ids[0];return ids[0]}
+async function ensureModel(pid){let m=S.settings.models[pid];if(m)return m;const ids=await listModels(pid);m=pickModel(pid,ids);if(!m)throw new Error('No models found for '+PROVIDERS[pid].name);S.settings.models[pid]=m;await save('settings');return m}
+function providerFor(mode){const r=S.settings.route[mode];return r&&PROVIDERS[r]?r:S.settings.provider}
+async function callModel(msgs,mode,onText,signal){const pid=providerFor(mode),P=PROVIDERS[pid];if(!P.nokey&&!S.settings.keys[pid])throw new Error(`No API key for ${P.name}. Open Settings, then AI models, and paste a key. A free Gemini key takes about two minutes.`);
+ const model=await ensureModel(pid);const lastQ=msgs.filter(m=>m.role==='user').at(-1)?.text||'';const sys=buildSystem(mode,lastQ);
+ let h=msgs.filter(m=>!m.err&&(m.text||m.files?.length));while(h.length&&h[0].role!=='user')h.shift();let full='';const push=x=>{if(x){full+=x;onText(full)}};
+ if(P.kind==='gemini'){const body={systemInstruction:{parts:[{text:sys}]},contents:h.map(m=>({role:m.role==='user'?'user':'model',parts:[...(m.files||[]).map(f=>({inline_data:{mime_type:f.mime,data:f.data}})),{text:m.text||' '}]})),generationConfig:{temperature:mode==='engineer'?0.4:0.8}};if(S.settings.web)body.tools=[{google_search:{}}];
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(S.settings.keys.gemini)}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));
+  const src=[];await readSSE(r,j=>{const c=j.candidates?.[0];(c?.content?.parts||[]).forEach(p=>{if(p.text&&!p.thought)push(p.text)});(c?.groundingMetadata?.groundingChunks||[]).forEach(g=>{if(g.web&&!src.find(s=>s.uri===g.web.uri))src.push(g.web)})});
+  if(src.length)push('\n\n**Sources:** '+src.slice(0,6).map(s=>`[${(s.title||'link').replace(/[\[\]]/g,'')}](${s.uri})`).join(' · '))}
+ else if(P.kind==='anthropic'){const body={model,max_tokens:8192,system:sys,stream:true,messages:h.map(m=>({role:m.role==='user'?'user':'assistant',content:[...(m.files||[]).map(f=>f.mime==='application/pdf'?{type:'document',source:{type:'base64',media_type:f.mime,data:f.data}}:{type:'image',source:{type:'base64',media_type:f.mime,data:f.data}}),{type:'text',text:m.text||' '}]}))};
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));await readSSE(r,j=>{if(j.type==='content_block_delta'&&j.delta?.text)push(j.delta.text)})}
+ else{const body={model,stream:true,messages:[{role:'system',content:sys},...h.map(m=>({role:m.role==='user'?'user':'assistant',content:m.files?.some(f=>f.mime.startsWith('image/'))?[{type:'text',text:m.text||' '},...m.files.filter(f=>f.mime.startsWith('image/')).map(f=>({type:'image_url',image_url:{url:`data:${f.mime};base64,${f.data}`}}))]:(m.text||' ')}))]};
+  const r=await fetch(baseOf(pid)+'/chat/completions',{method:'POST',headers:hdrs(pid),body:JSON.stringify(body),signal});if(!r.ok)throw new Error(await errText(r));let cites=null;await readSSE(r,j=>{push(j.choices?.[0]?.delta?.content||'');if(j.citations)cites=j.citations});if(cites&&cites.length)push('\n\n**Sources:** '+cites.slice(0,8).map((u,i)=>`[${i+1}](${u})`).join(' '))}
+ return{text:full,model:P.name+' · '+model}}
+
+/* send */
+const SENDICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+async function send(text){if(busy){abortCtl?.abort();return}text=(text??$('#inp').value).trim();if(!text&&!attach.length)return;if(!cur)newConvo();$('#inp').value='';autoGrow();
+ let full=text;const txt=attach.filter(a=>a.textContent!=null),bin=attach.filter(a=>a.data);if(txt.length)full=txt.map(a=>`[File: ${a.name}]\n${a.textContent}`).join('\n\n')+'\n\n'+full;
+ if(ctxChips.length)full=ctxChips.map(c=>`[Context from ${c.label}]\n${c.text}`).join('\n\n')+'\n\n'+full;
+ const um={role:'user',text:full,shown:text||'(attachment)',files:[...bin.map(a=>({name:a.name,mime:a.mime,data:a.data})),...txt.map(a=>({name:a.name,mime:'text/plain'}))],t:Date.now()};
+ ctxChips=[];attach=[];renderCtx();cur.msgs.push(um);if(cur.title==='New chat')cur.title=(text||'Attachment').slice(0,50);
+ const rep={role:'assistant',text:'',t:Date.now(),model:''};cur.msgs.push(rep);renderMsgs();busy=true;setOrb('think');$('#bSend').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';$('#bSend').setAttribute('aria-label','Stop');
+ abortCtl=new AbortController();const hist=cur.msgs.slice(0,-1).slice(-S.settings.hist).map(m=>({...m,files:(m.files||[]).filter(f=>f.data)}));
+ try{const r=await callModel(hist,cur.mode||curMode,t=>{rep.text=t;updateLast()},abortCtl.signal);rep.model=r.model;if(!r.text)rep.text='(No reply received. Try again or switch model.)'}
+ catch(e){if(e.name==='AbortError'){rep.text=(rep.text||'')+'\n\n(Stopped.)'}else{rep.text=(rep.text?rep.text+'\n\n':'')+'**I could not get a reply.** '+(e.message==='Failed to fetch'?'The connection failed. Check the internet, or this provider may not allow direct use from a browser.':e.message);rep.err=true}}
+ busy=false;abortCtl=null;$('#bSend').innerHTML=SENDICON;$('#bSend').setAttribute('aria-label','Send');setOrb('idle');
+ await processTags(rep);updateLast();await saveConvo();if(S.settings.voice&&!rep.err)speak(clean(rep.text))}
+async function processTags(m){const saved=[];const t=m.text||'';let x;const re=/<memory>([\s\S]*?)<\/memory>/g;while(x=re.exec(t)){const v=x[1].trim();if(v&&S.settings.autoMem&&!S.memories.some(y=>y.text.toLowerCase()===v.toLowerCase())){S.memories.push({id:uid(),text:v,t:Date.now(),src:'iris'});saved.push('Remembered: '+v)}}
+ const rt=/<task>([\s\S]*?)<\/task>/g;while(x=rt.exec(t)){const v=x[1].trim();if(v){S.tasks.unshift({id:uid(),text:v,done:false,t:Date.now()});saved.push('Task added: '+v)}}
+ const rr=/<reminder\s+at="([^"]+)"(?:\s+repeat="(\w*)")?\s*>([\s\S]*?)<\/reminder>/g;while(x=rr.exec(t)){const d=new Date(x[1]);if(!isNaN(d)){S.reminders.push({id:uid(),text:x[3].trim(),at:toLocalInput(d),repeat:['daily','weekly'].includes(x[2])?x[2]:'',fired:false});saved.push('Reminder set: '+x[3].trim()+', '+d.toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}))}}
+ if(saved.length){m.saved=saved;await Promise.all([save('memories'),save('tasks'),save('reminders')])}m.text=clean(t)}
+async function askOnce(prompt,mode,context){const text=(context?`[Context]\n${context}\n\n`:'')+prompt;const r=await callModel([{role:'user',text}],MODES[mode]?mode:'assistant',()=>{});const m={text:r.text};await processTags(m);return m.text}
+
+/* voice */
+let voices=[];function loadVoices(){voices=window.speechSynthesis?speechSynthesis.getVoices():[];const sel=$('#sVoiceName');if(sel&&S.settings)sel.innerHTML='<option value="">Default</option>'+voices.filter(v=>/^en/i.test(v.lang)).map(v=>`<option ${v.name===S.settings.voiceName?'selected':''}>${esc(v.name)}</option>`).join('')}
+function speak(t){if(!window.speechSynthesis)return toast('Voice is not available in this browser.');speechSynthesis.cancel();const plain=t.replace(/```[\s\S]*?```/g,' (code block) ').replace(/\]\(https?:[^)]+\)/g,']').replace(/[*#`>\[\]]/g,'');const parts=plain.match(/[^.?!\n]+[.?!\n]*/g)||[plain];parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang='en-AU';u.rate=S.settings.rate;const v=voices.find(v=>v.name===S.settings.voiceName);if(v)u.voice=v;if(i===0)u.onstart=()=>setOrb('speak');if(i===parts.length-1)u.onend=()=>setOrb('idle');speechSynthesis.speak(u)})}
+let rec=null;function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return toast('Speech input is not available here. Use the microphone on your keyboard instead.');if(rec){rec.stop();return}rec=new SR();rec.lang='en-AU';rec.interimResults=true;rec.continuous=false;const base=$('#inp').value;rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;$('#inp').value=(base?base+' ':'')+s;autoGrow()};rec.onend=()=>{rec=null;$('#bMic').classList.remove('pri')};rec.onerror=e=>toast('Microphone: '+e.error);$('#bMic').classList.add('pri');rec.start()}
+function autoGrow(){const t=$('#inp');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,innerHeight*.4)+'px'}
+
+/* attachments */
+async function addFiles(files){for(const f of files){if(f.size>15e6){toast(f.name+' is over 15 MB.');continue}if(f.type.startsWith('image/')||f.type==='application/pdf'){const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(f)});attach.push({name:f.name,mime:f.type,data})}else{const t=await f.text();attach.push({name:f.name,mime:'text/plain',textContent:t.slice(0,200000)})}}renderCtx()}
+
+/* plus sheet */
+function plusSheet(){const b=sheet('Add to message',`<button class="pri" id="pf" style="width:100%">Attach photo, PDF or file</button>
+<h3 style="margin:14px 0 6px;font-size:1em">From Google (read-only)</h3><div class="row"><button id="gm">Unread email</button><button id="gc">Calendar</button></div>
+<div class="row" style="margin-top:8px"><input id="dq" placeholder="Search Google Drive" aria-label="Search Google Drive"><button id="ds" style="flex:none">Search</button></div>
+<h3 style="margin:14px 0 6px;font-size:1em">From Iris</h3><div class="row"><button id="pt">My day summary</button><button id="pn">A library note</button></div><ul class="list" id="dl"></ul>`);
+ b.onclick=async e=>{const id=e.target.id;try{if(id==='pf'){closeSheet();$('#file').click()}
+  if(id==='gm'){toast('Reading Gmail');ctxChips.push({label:'Gmail unread',text:await gmailUnread()});renderCtx();closeSheet();if(!$('#inp').value)$('#inp').value='Summarise my unread email. Flag anything urgent and suggest replies.'}
+  if(id==='gc'){toast('Reading Calendar');ctxChips.push({label:'Calendar',text:await calToday()});renderCtx();closeSheet();if(!$('#inp').value)$('#inp').value='Go through my calendar for today and tomorrow and help me prepare.'}
+  if(id==='ds'){const fl=await driveSearch($('#dq').value.trim());$('#dl').innerHTML=fl.map((f,i)=>`<li><span class="t">${esc(f.name)}<br><span class="muted">${new Date(f.modifiedTime).toLocaleDateString('en-AU')}</span></span><button data-df="${i}">Use</button></li>`).join('')||'<li class="muted">No files found.</li>';b._fl=fl}
+  const df=e.target.closest('[data-df]');if(df){const f=b._fl[+df.dataset.df];toast('Reading '+f.name);ctxChips.push({label:'Drive: '+f.name,text:await driveRead(f)});renderCtx();closeSheet()}
+  if(id==='pt'){ctxChips.push({label:'My day',text:daySummary()});renderCtx();closeSheet()}
+  if(id==='pn'){if(!S.notes.length)return toast('The library is empty. Add notes in Memory.');$('#dl').innerHTML=S.notes.map((n,i)=>`<li><span class="t">${esc(n.title)}</span><button data-nt="${i}">Use</button></li>`).join('')}
+  const nt=e.target.closest('[data-nt]');if(nt){const n=S.notes[+nt.dataset.nt];ctxChips.push({label:n.title,text:n.text.slice(0,60000)});renderCtx();closeSheet()}}catch(err){toast(err.message,6000)}}}
+const ciLine=c=>`${new Date(c.t).toLocaleDateString('en-AU')}: mood ${c.mood??'-'}, anxiety ${c.anxiety??'-'}, energy ${c.energy??'-'}, sensory ${c.sensory??'-'}, pain/gut ${c.pain??'-'}, sleep ${c.sleep??'-'}h ${c.note||''}`;
+function daySummary(){const d=new Date();return `Date: ${d.toLocaleDateString('en-AU',{dateStyle:'full'})}\nOpen tasks:\n${S.tasks.filter(t=>!t.done).map(t=>'- '+t.text).join('\n')||'none'}\nReminders:\n${S.reminders.map(r=>`- ${r.at} ${r.text}`).join('\n')||'none'}\nCheck-ins (last 7):\n${S.checkins.slice(-7).map(ciLine).join('\n')||'none'}\nBlood pressure (last 7):\n${S.bp.slice(-7).map(b=>`${new Date(b.t).toLocaleString('en-AU')}: ${b.s}/${b.d} pulse ${b.p||'-'}`).join('\n')||'none'}`}
+
+/* google */
+let gTok=null;function gLoad(){return new Promise((res,rej)=>{if(window.google?.accounts?.oauth2)return res();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=res;s.onerror=()=>rej(new Error('Could not load Google sign-in. Check your connection.'));document.head.appendChild(s)})}
+async function gToken(){if(!S.settings.gid)throw new Error('Add your Google OAuth client ID in Settings first. The text file has the steps.');if(!location.protocol.startsWith('http'))throw new Error('Google sign-in needs Iris opened from a web address (for example GitHub Pages), not from a file.');await gLoad();return new Promise((res,rej)=>{google.accounts.oauth2.initTokenClient({client_id:S.settings.gid,scope:'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly',callback:t=>{if(t.error)rej(new Error('Google: '+t.error));else{gTok={v:t.access_token,exp:Date.now()+t.expires_in*1000};res(gTok.v)}},error_callback:e=>rej(new Error('Google sign-in was closed. '+(e.type||'')))}).requestAccessToken()})}
+async function gfetch(u){const tok=gTok&&gTok.exp>Date.now()+6e4?gTok.v:await gToken();const r=await fetch(u,{headers:{Authorization:'Bearer '+tok}});if(!r.ok)throw new Error('Google '+r.status+': '+(await r.text()).slice(0,200));return r}
+async function gmailUnread(){const j=await(await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q='+encodeURIComponent('is:unread newer_than:3d'))).json();const out=await Promise.all((j.messages||[]).map(async m=>{const x=await(await gfetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)).json();const h=n=>(x.payload?.headers?.find(y=>y.name===n)||{}).value||'';return `- ${h('Date')} | ${h('From')} | ${h('Subject')} | ${x.snippet||''}`}));return out.join('\n')||'No unread email in the last 3 days.'}
+async function calToday(){const s=new Date();s.setHours(0,0,0,0);const e=new Date(s.getTime()+2*864e5);const j=await(await gfetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&timeMin=${s.toISOString()}&timeMax=${e.toISOString()}`)).json();return(j.items||[]).map(v=>`- ${new Date(v.start.dateTime||v.start.date).toLocaleString('en-AU')} ${v.summary||'(no title)'}${v.location?' at '+v.location:''}`).join('\n')||'No events today or tomorrow.'}
+async function driveSearch(q){if(!q)throw new Error('Type something to search for.');const j=await(await gfetch('https://www.googleapis.com/drive/v3/files?pageSize=15&fields=files(id,name,mimeType,modifiedTime)&q='+encodeURIComponent(`fullText contains '${q.replace(/\\/g,'').replace(/'/g,"\\'")}' and trashed=false`))).json();return j.files||[]}
+async function driveRead(f){const g='application/vnd.google-apps.';let u;if(f.mimeType===g+'document'||f.mimeType===g+'presentation')u=`https://www.googleapis.com/drive/v3/files/${f.id}/export?mimeType=text/plain`;else if(f.mimeType===g+'spreadsheet')u=`https://www.googleapis.com/drive/v3/files/${f.id}/export?mimeType=text/csv`;else if(/^text\/|json|xml|javascript|yaml|csv/.test(f.mimeType))u=`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`;else throw new Error('Iris can read Docs, Sheets, Slides and text files from Drive. For PDFs or photos, download and attach them.');return(await(await gfetch(u)).text()).slice(0,60000)}
+
+/* today */
+const CI=[['mood','Mood','low','good'],['anxiety','Anxiety','calm','high'],['energy','Energy','empty','full'],['sensory','Sensory load','quiet','overloaded'],['pain','Pain or gut','none','severe']];let ciVals={};
+function renderToday(){$('#ciRows').innerHTML=CI.map(([k,l,a,b])=>`<label>${l} <span class="muted">(1 ${a}, 5 ${b})</span></label><div class="scale" data-k="${k}">${[1,2,3,4,5].map(n=>`<button class="${ciVals[k]===n?'on':''}" data-n="${n}" aria-label="${l} ${n}">${n}</button>`).join('')}</div>`).join('');renderTasks();renderRem();renderBP();requestAnimationFrame(drawChart)}
+function drawChart(){const c=$('#chart'),x=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight;if(!w)return;c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;x.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);const cs=getComputedStyle(document.body),col=v=>cs.getPropertyValue(v).trim();const d=S.checkins.slice(-14);x.strokeStyle=col('--line');x.lineWidth=1;for(let i=1;i<=5;i++){const y=h-8-(i-1)*(h-16)/4;x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke()}if(!d.length){x.fillStyle=col('--mut');x.font='15px system-ui';x.fillText('Your check-ins will appear here.',10,h/2);return}
+ const line=(k,cl,f=v=>v)=>{x.strokeStyle=col(cl);x.fillStyle=col(cl);x.lineWidth=3;x.beginPath();let s=false;d.forEach((p,i)=>{let v=p[k];if(v==null||v==='')return;v=Math.max(1,Math.min(5,f(+v)));const X=d.length===1?w/2:10+i*(w-20)/(d.length-1),Y=h-8-(v-1)*(h-16)/4;s?x.lineTo(X,Y):x.moveTo(X,Y);s=true;x.fillRect(X-3,Y-3,6,6)});x.stroke()};line('mood','--ac');line('anxiety','--warn');line('energy','--ok');line('sleep','--ac2',v=>v/2)}
+function renderTasks(){$('#tkList').innerHTML=S.tasks.map(t=>`<li class="${t.done?'done':''}"><input type="checkbox" ${t.done?'checked':''} data-tk="${t.id}" style="width:28px;min-height:28px;flex:none" aria-label="Done"><span class="t">${esc(t.text)}</span><button data-steps="${t.id}">Steps</button><button class="ghost" data-tdel="${t.id}" aria-label="Delete">✕</button></li>`).join('')||'<li class="muted">No tasks. Iris can add them for you too.</li>'}
+function toLocalInput(d){const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`}
+function renderRem(){$('#rmList').innerHTML=S.reminders.slice().sort((a,b)=>a.at.localeCompare(b.at)).map(r=>`<li class="${r.fired&&!r.repeat?'done':''}"><span class="t">${esc(r.text)}<br><span class="muted">${new Date(r.at).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'})}${r.repeat?' · '+r.repeat:''}</span></span><button data-ics="${r.id}">Calendar</button><button class="ghost" data-rdel="${r.id}" aria-label="Delete">✕</button></li>`).join('')||'<li class="muted">No reminders.</li>'}
+function renderBP(){$('#bpList').innerHTML=S.bp.slice(-7).reverse().map(b=>{const hi=b.s>=180||b.d>=120,el=b.s>=140||b.d>=90;return `<li><span class="t"><b style="color:${hi?'var(--bad)':el?'var(--warn)':'var(--ok)'}">${b.s}/${b.d}</b> ${b.p?'pulse '+b.p:''}<br><span class="muted">${new Date(b.t).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'})}</span></span><button class="ghost" data-bdel="${b.t}" aria-label="Delete">✕</button></li>`}).join('')}
+function icsFor(r){const d=new Date(r.at),p=n=>String(n).padStart(2,'0'),f=d=>`${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`,e=s=>s.replace(/[\\,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Iris//EN','BEGIN:VEVENT','UID:'+r.id+'@iris','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''),'DTSTART:'+f(d),'DTEND:'+f(new Date(d.getTime()+6e5)),'SUMMARY:'+e(r.text)];if(r.repeat)L.push('RRULE:FREQ='+r.repeat.toUpperCase());L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+e(r.text),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR');download('Iris reminder.ics',L.join('\r\n'),'text/calendar')}
+let actx=null;const AC=()=>actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+function chime(){try{const c=AC(),o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=660;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.25,c.currentTime+.05);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+1.4);o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+1.5)}catch(e){}}
+async function checkRem(){const now=Date.now();let ch=false;for(const r of S.reminders){if(r.fired&&!r.repeat)continue;let at=new Date(r.at).getTime();if(at<=now){if(now-at<6*3600e3){toast('Reminder: '+r.text,10000);chime();navigator.vibrate?.([200,100,200]);if(window.Notification&&Notification.permission==='granted')try{new Notification('Iris',{body:r.text,icon:ICON})}catch(e){}}if(r.repeat){const step=(r.repeat==='weekly'?7:1)*864e5;while(at<=now)at+=step;r.at=toLocalInput(new Date(at))}else r.fired=true;ch=true}}if(ch){await save('reminders');if($('#v-today').classList.contains('on'))renderRem()}}
+
+/* calm */
+const PAT={box:[['Breathe in',4,1],['Hold',4,1],['Breathe out',4,.55],['Hold',4,.55]],'478':[['Breathe in',4,1],['Hold',7,1],['Breathe out slowly',8,.55]],sigh:[['Breathe in',2,.9],['In a little more',1,1],['Long breath out',6,.55]],coh:[['Breathe in',5.5,1],['Breathe out',5.5,.55]]};let brT=null,brCd=null;
+function breatheStop(msg){clearTimeout(brT);clearInterval(brCd);brT=null;const el=$('#breath');el.style.transitionDuration='1s';el.style.transform='scale(.55)';$('#breathTxt').textContent=msg||'Ready';$('#brGo').textContent='Start'}
+function breathe(){if(brT)return breatheStop();const el=$('#breath'),tx=$('#breathTxt'),P=PAT[$('#brPat').value],end=Date.now()+ +$('#brMin').value*6e4;let i=0;$('#brGo').textContent='Stop';
+ const step=()=>{if(Date.now()>end)return breatheStop('Well done');const[l,s,sc]=P[i%P.length];el.style.transitionDuration=s+'s';el.style.transform=`scale(${sc})`;navigator.vibrate?.(25);let left=Math.ceil(s);tx.innerHTML=`${l}<br>${left}`;clearInterval(brCd);brCd=setInterval(()=>{left--;if(left>0)tx.innerHTML=`${l}<br>${left}`;else clearInterval(brCd)},1000);i++;brT=setTimeout(step,s*1000)};step()}
+const GR=['Look around. Name 5 things you can see.','Notice 4 things you can feel. Your feet, your clothes, the chair.','Listen. Name 3 things you can hear.','Notice 2 things you can smell, or two smells you like.','Name 1 thing you can taste, or take a sip of water.','You are here, right now, and you are safe in this moment. Take one slow breath out.'];let grI=-1;
+function grNext(){grI++;if(grI>=GR.length)grI=0;$('#grTxt').textContent=GR[grI];$('#grGo').textContent=grI===GR.length-1?'Start again':'Next'}
+function grBack(){grI=Math.max(0,grI-1);$('#grTxt').textContent=GR[grI];$('#grGo').textContent='Next'}
+let nz=null;function noise(){if(nz){const n=nz;nz=null;n.g.gain.setTargetAtTime(0,n.c.currentTime,.4);setTimeout(()=>{try{n.s.stop()}catch(e){}},1500);clearTimeout(n.tm);$('#nzGo').textContent='Play';return}
+ const c=AC();c.resume();const type=$('#nzType').value,len=c.sampleRate*6,b=c.createBuffer(2,len,c.sampleRate);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let l=0,b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(type==='white')d[i]=w*.2;else if(type==='brown'){l=(l+.02*w)/1.02;d[i]=l*3.5}else{b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.06;b6=w*.115926}}const fade=Math.floor(c.sampleRate*.05);for(let i=0;i<fade;i++){const k=i/fade;d[i]*=k;d[len-1-i]*=k}}
+ const s=c.createBufferSource();s.buffer=b;s.loop=true;const g=c.createGain();g.gain.value=0;g.gain.setTargetAtTime(+$('#nzVol').value,c.currentTime,.8);s.connect(g).connect(c.destination);s.start();nz={c,s,g};const m=+$('#nzTimer').value;if(m)nz.tm=setTimeout(()=>{if(nz)noise()},m*6e4);$('#nzGo').textContent='Stop'}
+const SLEEP=['Dim the lights and screens to the lowest comfortable level','Write down tomorrow\'s first small task so your mind can let it go','A warm drink without caffeine; avoid heavy meals late (helps GORD)','Wear something soft and use the sound shield to mask noise','4-7-8 breathing for 3 minutes','If you are still awake after about 20 minutes, get up, do something quiet in low light, and return when sleepy'];
+function crisisHTML(){return `<div class="help"><p>If you are in danger or might act on thoughts of harming yourself, call 000 now. You do not have to manage this alone.</p>
+<a class="call" href="tel:000"><span>Emergency</span><b>000</b></a><a class="call" href="tel:131114"><span>Lifeline (24/7)</span><b>13 11 14</b></a><a class="call" href="sms:0477131114"><span>Lifeline text</span><b>0477 13 11 14</b></a><a class="call" href="tel:1300659467"><span>Suicide Call Back Service</span><b>1300 659 467</b></a><a class="call" href="tel:1300224636"><span>Beyond Blue</span><b>1300 22 4636</b></a><a class="call" href="tel:139276"><span>13YARN (First Nations)</span><b>13 92 76</b></a><a class="call" href="tel:1800022222"><span>healthdirect (nurse advice)</span><b>1800 022 222</b></a>
+<div class="row" style="margin-top:10px"><button class="pri" data-go="calm">Calming tools</button><button data-go="talk">Talk to Iris</button></div></div>`}
+function overwhelm(){const b=sheet('You are safe right now',`<p style="font-size:1.25em;line-height:1.6">Let your breath out slowly.<br>Feel your feet on the floor.<br>Nothing needs to be done this minute.</p><div class="row"><button class="pri" data-ov="br">Breathe with me</button><button data-ov="nz">Play brown noise</button></div><div class="row" style="margin-top:8px"><button data-ov="gr">Grounding</button><button data-ov="talk">Talk to Iris</button></div><div class="row" style="margin-top:8px"><button data-ov="dim">Dim everything</button><button class="danger" data-ov="help">Crisis numbers</button></div>`);
+ b.onclick=e=>{const v=e.target.dataset.ov;if(!v)return;if(v==='help')return helpSheet();closeSheet();if(v==='br'){show('calm');$('#brPat').value='coh';if(!brT)breathe()}if(v==='nz'){show('calm');$('#nzType').value='brown';if(!nz)noise()}if(v==='gr'){show('calm');grI=-1;grNext()}if(v==='talk'){show('chat');newConvo();setMode('calm');send('I am feeling overwhelmed right now.')}if(v==='dim'){S.settings.lowStim=true;S.settings.theme='dark';applyLook();save('settings');toast('Low-stimulus mode on')}}}
+function helpSheet(){const b=sheet('Help now',crisisHTML());b.onclick=e=>{const g=e.target.dataset.go;if(g==='calm'){closeSheet();show('calm')}if(g==='talk'){closeSheet();show('chat');newConvo();setMode('calm');send('I am not okay right now.')}}}
+
+/* memory view */
+function renderMemory(){const p=S.profile;$('#pName').value=p.name;$('#pCall').value=p.callMe;$('#pLoc').value=p.loc;$('#pAbout').value=p.about;$('#pHealth').value=p.health;$('#pComms').value=p.comms;$('#pMoney').value=p.money;renderMem();renderNotes()}
+function renderMem(){const q=$('#memQ').value.toLowerCase();$('#memCount').textContent='('+S.memories.length+')';$('#memList').innerHTML=S.memories.slice().reverse().filter(m=>m.text.toLowerCase().includes(q)).map(m=>`<li><button class="ghost t" style="text-align:left" data-medit="${m.id}">${esc(m.text)}</button><button class="ghost" data-mdel="${m.id}" aria-label="Forget">✕</button></li>`).join('')||'<li class="muted">Nothing yet. Talk with Iris and she will learn.</li>'}
+function renderNotes(){$('#ntList').innerHTML=S.notes.map(n=>`<li><span class="t">${esc(n.title)}<br><span class="muted">${Math.max(1,Math.round(n.text.length/1000))}k characters</span></span><button class="ghost" data-ndel="${n.id}" aria-label="Delete">✕</button></li>`).join('')||'<li class="muted">No notes yet.</li>'}
+
+/* settings view */
+function renderSettings(){const s=S.settings;$('#sProv').innerHTML=Object.entries(PROVIDERS).map(([k,p])=>`<option value="${k}" ${k===s.provider?'selected':''}>${p.name}</option>`).join('');
+ $('#provs').innerHTML=Object.entries(PROVIDERS).map(([k,p])=>`<details ${k===s.provider&&!s.keys[k]&&!p.nokey?'open':''}><summary>${p.name}${s.keys[k]||p.nokey?'<span class="saved" style="margin-left:8px">ready</span>':''}</summary><p class="muted">${p.note}${p.keyUrl?` <a href="${p.keyUrl}" target="_blank" rel="noopener">Get a key</a>`:''}</p>${p.nokey?'':`<label>API key</label><input type="password" autocomplete="off" data-key="${k}" value="${esc(s.keys[k]||'')}" placeholder="Paste key">`}${p.kind==='oai'&&!p.fixed?`<label>Address</label><input data-base="${k}" value="${esc(s.bases[k]||p.base)}">`:''}<label>Model</label><div class="row"><input data-model="${k}" value="${esc(s.models[k]||'')}" placeholder="Automatic"><button data-fetch="${k}" style="flex:none">List models</button></div><div data-ml="${k}"></div></details>`).join('');
+ $('#modeRoute').innerHTML=Object.entries(MODES).map(([m,v])=>`<label>${v.label}</label><select data-route="${m}"><option value="">Same as main</option>${Object.entries(PROVIDERS).map(([k,p])=>`<option value="${k}" ${s.route[m]===k?'selected':''}>${p.name}</option>`).join('')}</select>`).join('');
+ $('#sWeb').checked=s.web;$('#sAutoMem').checked=s.autoMem;$('#sHealth').checked=s.health;$('#sHist').value=String(s.hist);$('#sTheme').value=s.theme;$('#sAnim').value=s.anim;$('#sLow').checked=s.lowStim;$('#sFs').value=s.fs;$('#fsV').textContent=s.fs+' px';$('#sVoice').checked=s.voice;$('#sRate').value=s.rate;$('#sGid').value=s.gid;$('#sOrigins').value=s.origins;loadVoices();$('#ver').textContent=VER;
+ const url=location.href.split('?')[0];$('#snippet').textContent=`// 1) Open Iris with a question from any app (works everywhere):
+const url = '${url}?from=CineVault&mode=engineer&ask=' +
+  encodeURIComponent('Why is my sync failing?') +
+  '&context=' + encodeURIComponent(errorLog);
+window.open(url, '_blank');
+
+// 2) Ask Iris in the background and get the answer back.
+//    Same website: no setup. Other websites: add their address in Iris Settings.
+const iris = document.createElement('iframe');
+iris.src = '${url}'; iris.style.display = 'none';
+document.body.appendChild(iris);
+function askIris(prompt, mode = 'assistant', context = '') {
+  return new Promise((resolve, reject) => {
+    const id = Math.random().toString(36).slice(2);
+    addEventListener('message', function h(e) {
+      if (e.data?.id !== id) return;
+      removeEventListener('message', h);
+      e.data.type === 'iris.reply' ? resolve(e.data.text) : reject(new Error(e.data.error));
+    });
+    iris.contentWindow.postMessage({ type: 'iris.ask', id, prompt, mode, context }, '*');
+  });
+}
+// iris.onload = () => askIris('Suggest 5 films like Arrival').then(console.log);`}
+async function exportAll(){const out={app:'Iris',version:VER,date:new Date().toISOString(),data:{}};for(const k of await DB.keys())out.data[k]=await DB.get(k);if(out.data.settings&&!confirm('Include your API keys in the backup?\n\nOK = include keys. Cancel = leave keys out.'))out.data.settings={...out.data.settings,keys:{}};download(`Iris backup ${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(out),'application/json')}
+async function importAll(f){try{const j=JSON.parse(await f.text());if(j.app!=='Iris')throw new Error('This is not an Iris backup.');if(Object.keys(j.data).length===1&&j.data.profile){S.profile={...S.profile,...j.data.profile};await save('profile');toast('Your profile has been loaded');if($('#v-memory').classList.contains('on'))renderMemory();return}if(!confirm('Replace everything in Iris with this backup?'))return;const keep=S.settings.keys;for(const k of await DB.keys())await DB.del(k);for(const[k,v]of Object.entries(j.data))await DB.set(k,v);if(j.data.settings&&!Object.values(j.data.settings.keys||{}).some(Boolean)){const st=await DB.get('settings');st.keys=keep;await DB.set('settings',st)}location.reload()}catch(e){toast(e.message,5000)}}
+
+/* bridge */
+function bridge(){const q=new URLSearchParams(location.search);if(q.get('ask')){newConvo();const m=q.get('mode');if(MODES[m])setMode(m);if(q.get('context'))ctxChips.push({label:q.get('from')||'App',text:q.get('context').slice(0,60000)});renderCtx();$('#inp').value=q.get('ask');autoGrow();history.replaceState(null,'',location.pathname);if(q.get('auto')==='1')send()}
+ const ok=o=>o===location.origin||S.settings.origins.split(/[\s,]+/).filter(Boolean).map(x=>x.replace(/\/$/,'')).includes(o);
+ addEventListener('message',async e=>{const d=e.data;if(!d||d.type!=='iris.ask'||!ok(e.origin)||!e.source)return;try{e.source.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)},e.origin)}catch(err){e.source.postMessage({type:'iris.error',id:d.id,error:err.message},e.origin)}});
+ if(window.BroadcastChannel){const bc=new BroadcastChannel('iris');bc.onmessage=async e=>{const d=e.data;if(!d||d.type!=='iris.ask')return;try{bc.postMessage({type:'iris.reply',id:d.id,text:await askOnce(String(d.prompt||''),d.mode,d.context)})}catch(err){bc.postMessage({type:'iris.error',id:d.id,error:err.message})}}}}
+
+/* welcome */
+function welcome(){const b=sheet('Welcome to Iris',`<p>Three quick steps. About five minutes.</p><ol><li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>, sign in with your Google account, and tap <b>Create API key</b>. It is free.</li><li>Copy the key and paste it below.</li><li>Tap <b>Start</b>. Then check the <b>Memory</b> tab so Iris knows you.</li></ol><input id="wk" type="password" placeholder="Paste Gemini API key" autocomplete="off" aria-label="Gemini API key"><label for="wn">What should Iris call you?</label><input id="wn" value="${esc(S.profile.callMe)}"><button class="pri" id="wGo" style="width:100%;margin-top:12px">Start</button><button class="ghost" id="wSkip" style="width:100%;margin-top:6px">I'll use another provider</button>`);
+ b.onclick=async e=>{if(e.target.id==='wGo'){const k=$('#wk').value.trim();if(!k)return toast('Paste your key first.');S.settings.keys.gemini=k;S.settings.provider='gemini';delete S.settings.models.gemini;S.profile.callMe=$('#wn').value.trim();await save('settings');await save('profile');toast('Checking the key');try{await ensureModel('gemini');toast('Connected: '+S.settings.models.gemini);closeSheet();renderMsgs()}catch(err){toast(err.message,7000)}}if(e.target.id==='wSkip'){closeSheet();show('settings')}}}
+
+/* events */
+function wire(){
+ $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)};
+ $('#modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode)};
+ $('#bSend').onclick=()=>send();$('#bMic').onclick=mic;$('#bPlus').onclick=plusSheet;$('#bNew').onclick=()=>{newConvo();show('chat')};$('#bHist').onclick=histSheet;$('#bHelp').onclick=helpSheet;
+ $('#inp').addEventListener('input',autoGrow);$('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(pointer:fine)').matches){e.preventDefault();send()}});
+ $('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+ $('#ctx').onclick=e=>{const c=e.target.closest('[data-ctx]'),a=e.target.closest('[data-att]');if(c)ctxChips.splice(+c.dataset.ctx,1);if(a)attach.splice(+a.dataset.att,1);renderCtx()};
+ $('#shX').onclick=closeSheet;$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
+ document.addEventListener('click',e=>{const cp=e.target.closest('[data-copy]');if(cp){navigator.clipboard.writeText(cp.closest('.code').querySelector('pre').textContent).then(()=>toast('Copied'),()=>toast('Copy was blocked'));return}
+  const sv=e.target.closest('[data-save]');if(sv){const l=(sv.dataset.save||'txt').toLowerCase(),ext={html:'html',javascript:'js',js:'js',css:'css',json:'json',python:'py',py:'py',yaml:'yaml',yml:'yaml',markdown:'md',md:'md',bash:'sh',sh:'sh',typescript:'ts',ts:'ts'}[l]||'txt';download('iris-code.'+ext,sv.closest('.code').querySelector('pre').textContent);return}
+  const q=e.target.closest('[data-q]');if(q){send(q.dataset.q);return}
+  const act=e.target.closest('[data-act]');if(act&&cur){const i=+act.closest('.msg').dataset.i,m=cur.msgs[i];if(!m)return;if(act.dataset.act==='copy')navigator.clipboard.writeText(clean(m.text)).then(()=>toast('Copied'));if(act.dataset.act==='speak')speak(clean(m.text));if(act.dataset.act==='retry'&&!busy){cur.msgs.splice(i,1);const u=cur.msgs.pop();if(u&&u.role==='user'){attach=(u.files||[]).filter(f=>f.data).map(f=>({...f}));cur.msgs.push(u);cur.msgs.pop();send2(u)}else renderMsgs()}}});
+ // today
+ $('#ciRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const k=b.parentElement.dataset.k;ciVals[k]=+b.dataset.n;b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))};
+ $('#ciSave').onclick=async()=>{if(!Object.keys(ciVals).length&&!$('#ciSleep').value)return toast('Tap at least one score first.');S.checkins.push({t:Date.now(),...ciVals,sleep:$('#ciSleep').value||null,note:$('#ciNote').value.trim()});await save('checkins');ciVals={};$('#ciSleep').value='';$('#ciNote').value='';renderToday();toast('Check-in saved')};
+ $('#ciTalk').onclick=()=>{show('chat');newConvo();setMode('companion');ctxChips.push({label:'Today',text:daySummary()});renderCtx();send('I have just done my check-in. Can we talk about how I am going today?')};
+ $('#bGP').onclick=()=>{show('chat');newConvo();setMode('assistant');ctxChips.push({label:'My logs',text:daySummary()+'\n\nAll check-ins:\n'+S.checkins.slice(-60).map(ciLine).join('\n')+'\nAll blood pressure:\n'+S.bp.slice(-60).map(b=>`${new Date(b.t).toLocaleDateString('en-AU')} ${b.s}/${b.d} pulse ${b.p||'-'}`).join('\n')});renderCtx();send('Prepare a clear one-page summary of my recent logs to show my GP or psychiatrist. Include patterns, averages, notable days, the blood pressure trend, and 3 to 5 questions I could ask. Plain language, no diagnosis.')};
+ $('#bWeek').onclick=()=>{show('chat');newConvo();setMode('companion');ctxChips.push({label:'This week',text:daySummary()});renderCtx();send('Do a gentle weekly review with me: what went well, what was hard, any patterns, and one small goal for next week.')};
+ $('#tkAdd').onclick=async()=>{const v=$('#tkIn').value.trim();if(!v)return;S.tasks.unshift({id:uid(),text:v,done:false,t:Date.now()});$('#tkIn').value='';await save('tasks');renderTasks()};$('#tkIn').onkeydown=e=>{if(e.key==='Enter')$('#tkAdd').click()};
+ $('#tkList').onclick=async e=>{const c=e.target.closest('[data-tk]'),s=e.target.closest('[data-steps]'),d=e.target.closest('[data-tdel]');if(c){const t=S.tasks.find(x=>x.id===c.dataset.tk);t.done=c.checked;await save('tasks');renderTasks()}if(d){S.tasks=S.tasks.filter(x=>x.id!==d.dataset.tdel);await save('tasks');renderTasks()}if(s){const t=S.tasks.find(x=>x.id===s.dataset.steps);show('chat');newConvo();setMode('assistant');send(`Break this task into tiny, concrete steps (each under 10 minutes) with a time estimate, and tell me only the first step to start with: ${t.text}`)}};
+ $('#rmAdd').onclick=async()=>{const t=$('#rmText').value.trim(),a=$('#rmAt').value;if(!t||!a)return toast('Add the text and a time.');S.reminders.push({id:uid(),text:t,at:a,repeat:$('#rmRep').value,fired:false});$('#rmText').value='';await save('reminders');renderRem();toast('Reminder added')};
+ $('#rmPerm').onclick=async()=>{if(!window.Notification)return toast('Notifications are not supported here. Use Calendar instead.');const p=await Notification.requestPermission();toast(p==='granted'?'Notifications allowed':'Notifications were not allowed')};
+ $('#rmList').onclick=async e=>{const i=e.target.closest('[data-ics]'),d=e.target.closest('[data-rdel]');if(i)icsFor(S.reminders.find(r=>r.id===i.dataset.ics));if(d){S.reminders=S.reminders.filter(r=>r.id!==d.dataset.rdel);await save('reminders');renderRem()}};
+ $('#bpAdd').onclick=async()=>{const s=+$('#bpS').value,d=+$('#bpD').value,p=+$('#bpP').value||null;if(!s||!d)return toast('Enter both numbers.');S.bp.push({t:Date.now(),s,d,p});await save('bp');['#bpS','#bpD','#bpP'].forEach(x=>$(x).value='');renderBP();if(s>=180||d>=120)sheet('This reading is very high',`<p>${s}/${d} is in the severe range.</p><p>Sit quietly for 5 minutes and measure again.</p><p><b>Call 000 now</b> if you also have chest pain, shortness of breath, back pain, numbness or weakness, vision changes, trouble speaking, or confusion.</p><p>If you feel otherwise well and it stays high, contact your GP today or call healthdirect.</p><div class="help"><a class="call" href="tel:000"><span>Emergency</span><b>000</b></a><a class="call" href="tel:1800022222"><span>healthdirect</span><b>1800 022 222</b></a></div>`);else toast(s>=140||d>=90?'Saved. This is above the usual target; mention it to your GP if it keeps happening.':'Reading saved',5000)};
+ $('#bpList').onclick=async e=>{const d=e.target.closest('[data-bdel]');if(d){S.bp=S.bp.filter(b=>String(b.t)!==d.dataset.bdel);await save('bp');renderBP()}};
+ // calm
+ $('#bOver').onclick=overwhelm;$('#brGo').onclick=breathe;$('#grGo').onclick=grNext;$('#grBack').onclick=grBack;$('#nzGo').onclick=noise;$('#nzVol').oninput=e=>{if(nz)nz.g.gain.setTargetAtTime(+e.target.value,nz.c.currentTime,.2)};
+ $('#sleepList').innerHTML=SLEEP.map((s,i)=>`<li><input type="checkbox" style="width:28px;min-height:28px;flex:none" aria-label="Done"><span class="t">${esc(s)}</span></li>`).join('');
+ $('#bSleepTalk').onclick=()=>{show('chat');newConvo();setMode('calm');send('I can\'t sleep. Help me wind down, gently.')};
+ // memory
+ $('#pSave').onclick=async()=>{Object.assign(S.profile,{name:$('#pName').value.trim(),callMe:$('#pCall').value.trim(),loc:$('#pLoc').value.trim(),about:$('#pAbout').value.trim(),health:$('#pHealth').value.trim(),comms:$('#pComms').value.trim(),money:$('#pMoney').value.trim()});await save('profile');toast('Saved')};
+ $('#memAdd').onclick=async()=>{const v=$('#memIn').value.trim();if(!v)return;S.memories.push({id:uid(),text:v,t:Date.now(),src:'me'});$('#memIn').value='';await save('memories');renderMem()};$('#memQ').oninput=renderMem;
+ $('#memList').onclick=async e=>{const ed=e.target.closest('[data-medit]'),d=e.target.closest('[data-mdel]');if(ed){const m=S.memories.find(x=>x.id===ed.dataset.medit),v=prompt('Edit memory',m.text);if(v!=null&&v.trim()){m.text=v.trim();await save('memories');renderMem()}}if(d&&confirm('Forget this?')){S.memories=S.memories.filter(x=>x.id!==d.dataset.mdel);await save('memories');renderMem()}};
+ $('#ntAdd').onclick=async()=>{const t=$('#ntTitle').value.trim()||'Note',x=$('#ntText').value.trim();if(!x)return toast('Paste some text first.');S.notes.push({id:uid(),title:t,text:x});$('#ntTitle').value='';$('#ntText').value='';await save('notes');renderNotes()};
+ $('#ntFile').onclick=()=>$('#ntFiles').click();$('#ntFiles').onchange=async e=>{for(const f of e.target.files)S.notes.push({id:uid(),title:f.name,text:(await f.text()).slice(0,500000)});e.target.value='';await save('notes');renderNotes();toast('Imported')};
+ $('#ntList').onclick=async e=>{const d=e.target.closest('[data-ndel]');if(d&&confirm('Delete this note?')){S.notes=S.notes.filter(n=>n.id!==d.dataset.ndel);await save('notes');renderNotes()}};
+ // settings
+ const ss=async()=>{await save('settings');applyLook()};
+ $('#v-settings').addEventListener('change',async e=>{const t=e.target,s=S.settings;if(t.dataset.key){s.keys[t.dataset.key]=t.value.trim();delete s.models[t.dataset.key]}else if(t.dataset.model)s.models[t.dataset.model]=t.value.trim();else if(t.dataset.base)s.bases[t.dataset.base]=t.value.trim();else if(t.dataset.route)s.route[t.dataset.route]=t.value;else if(t.dataset.mpick){if(t.value){s.models[t.dataset.mpick]=t.value;$(`[data-model="${t.dataset.mpick}"]`).value=t.value}}else{const map={sProv:'provider',sTheme:'theme',sAnim:'anim',sVoiceName:'voiceName',sGid:'gid',sOrigins:'origins'};if(map[t.id])s[map[t.id]]=t.value.trim();const bm={sWeb:'web',sAutoMem:'autoMem',sHealth:'health',sLow:'lowStim',sVoice:'voice'};if(bm[t.id])s[bm[t.id]]=t.checked;if(t.id==='sHist')s.hist=+t.value;if(t.id==='sRate')s.rate=+t.value}await ss();if(t.dataset.key||t.id==='sProv')renderSettings()});
+ $('#sFs').oninput=e=>{S.settings.fs=+e.target.value;$('#fsV').textContent=e.target.value+' px';ss()};
+ $('#v-settings').addEventListener('click',async e=>{const f=e.target.closest('[data-fetch]');if(f){const k=f.dataset.fetch;f.textContent='Loading';try{const ids=await listModels(k);$(`[data-ml="${k}"]`).innerHTML=`<label>Choose a model (${ids.length})</label><select data-mpick="${k}"><option value="">Select</option>${ids.map(i=>`<option ${i===S.settings.models[k]?'selected':''}>${esc(i)}</option>`).join('')}</select>`}catch(err){toast(err.message,6000)}f.textContent='List models'}});
+ $('#sVoiceTest').onclick=()=>speak('Hello. I am Iris. I am here whenever you need me.');
+ $('#bExp').onclick=exportAll;$('#bImp').onclick=()=>$('#impFile').click();$('#impFile').onchange=e=>{if(e.target.files[0])importAll(e.target.files[0]);e.target.value=''};
+ $('#bWipe').onclick=async()=>{if(!confirm('Erase all chats, memories, logs and settings on this device?'))return;if(prompt('Type ERASE to confirm')!=='ERASE')return;for(const k of await DB.keys())await DB.del(k);localStorage.clear();location.reload()};
+ if(window.speechSynthesis)speechSynthesis.onvoiceschanged=loadVoices;
+ addEventListener('resize',()=>{if($('#v-today').classList.contains('on'))drawChart()});
+}
+function send2(u){/* retry: resend the stored user message unchanged */cur.msgs.push(u);const rep={role:'assistant',text:'',t:Date.now(),model:''};cur.msgs.push(rep);renderMsgs();busy=true;setOrb('think');abortCtl=new AbortController();attach=[];
+ const hist=cur.msgs.slice(0,-1).slice(-S.settings.hist).map(m=>({...m,files:(m.files||[]).filter(f=>f.data)}));
+ callModel(hist,cur.mode||curMode,t=>{rep.text=t;updateLast()},abortCtl.signal).then(r=>{rep.model=r.model}).catch(e=>{rep.text=(rep.text?rep.text+'\n\n':'')+'**I could not get a reply.** '+e.message;rep.err=true}).finally(async()=>{busy=false;abortCtl=null;setOrb('idle');await processTags(rep);updateLast();await saveConvo()})}
+
+async function init(){setupPWA();try{await DB.open()}catch(e){document.body.innerHTML='<p style="padding:20px;color:#fff">Iris needs browser storage. Please turn off private browsing and reload.</p>';return}
+ for(const k of Object.keys(DEF)){const v=await DB.get(k);S[k]=v==null?structuredClone(DEF[k]):(Array.isArray(DEF[k])?v:{...structuredClone(DEF[k]),...v})}
+ for(const k of ['keys','models','bases','route'])S.settings[k]={...DEF.settings[k],...(S.settings[k]||{})};
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!localStorage.getItem('iris.seen'))S.settings.anim='calm';localStorage.setItem('iris.seen','1');
+ applyLook();wire();renderModes();const last=localStorage.getItem('iris.last');if(last&&await DB.get('c:'+last))await openConvo(last);else newConvo();setOrb('idle');bridge();checkRem();setInterval(checkRem,20000);loadVoices();
+ if(!Object.values(S.settings.keys).some(Boolean)&&S.settings.provider!=='ollama')welcome()}
+init();
+</script>
+</body>
+</html>
