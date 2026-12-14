@@ -1,0 +1,228 @@
+name: Release Wattle Apps (Iris & FileWorks)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        required: false
+        default: 'wattle-2.0.0'
+      title:
+        description: 'Release title'
+        required: false
+        default: 'Iris 4.0.0 and FileWorks 4.0.0'
+  push:
+    tags:
+      - 'v*'
+      - 'wattle-*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Iris 4.0.0 + FileWorks 4.0.0
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Verify JS syntax
+        run: |
+          node --check sw.js
+          node --check platform/device.js
+          node --check fileworks/platform/device.js
+
+      - name: Install Mono compiler for Windows portable launchers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mono-mcs zip
+
+      - name: Locate or install Android SDK build-tools 35
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK_ROOT/build-tools/35.0.0" ] || [ ! -f "$SDK_ROOT/platforms/android-35/android.jar" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          fi
+          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "BT=$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$SDK_ROOT/platforms/android-35/android.jar" >> "$GITHUB_ENV"
+
+      - name: Prepare Android signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          mkdir -p build/sign
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > build/sign/release.jks
+            echo "SIGN_MODE=release" >> "$GITHUB_ENV"
+            echo "KS_PATH=$PWD/build/sign/release.jks" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASS / ANDROID_KEY_ALIAS / ANDROID_KEY_PASS secrets are not configured. Generating an ephemeral CI keystore fallback; add those secrets for consistent production APK updates."
+            keytool -genkeypair -v \
+              -keystore build/sign/ci-fallback.jks \
+              -storepass ci-fallback-pass \
+              -keypass ci-fallback-pass \
+              -alias wattle \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=Wattle Suite CI, O=Wattle Suite, C=AU"
+            echo "SIGN_MODE=fallback" >> "$GITHUB_ENV"
+            echo "KS_PATH=$PWD/build/sign/ci-fallback.jks" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=wattle" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build & sign Iris-4.0.0.apk
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          WORK="build/iris_apk"
+          mkdir -p "$WORK/assets" "$WORK/gen" "$WORK/classes" "$WORK/dex" dist
+
+          python3 - <<'PY'
+          from pathlib import Path
+          html = Path("index.html").read_text("utf-8")
+          dev = Path("platform/device.js").read_text("utf-8").replace("__APP__", "Iris")
+          inject = f"<script>\n{dev}\n</script>\n</body>"
+          assert "</body>" in html, "Missing </body> in index.html"
+          Path("build/iris_apk/assets/index.html").write_text(html.replace("</body>", inject, 1), "utf-8")
+          PY
+
+          cp icon-192.png "$WORK/assets/icon-192.png"
+          cp icon-192.png "$WORK/assets/icon.png"
+          cp icon-512.png "$WORK/assets/icon-512.png"
+          cp manifest.json "$WORK/assets/manifest.json"
+
+          "$BT/aapt2" compile --dir platform/res -o "$WORK/res.zip"
+          "$BT/aapt2" link -o "$WORK/base.apk" -I "$ANDROID_JAR" \
+            --manifest platform/AndroidManifest.xml \
+            -A "$WORK/assets" "$WORK/res.zip" --java "$WORK/gen"
+
+          javac -source 17 -target 17 -cp "$ANDROID_JAR" -d "$WORK/classes" \
+            platform/src/*.java "$WORK/gen/au/iris/iris/R.java"
+
+          "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$WORK/dex" \
+            $(find "$WORK/classes" -name '*.class')
+
+          (cd "$WORK/dex" && zip -q ../base.apk classes.dex)
+          "$BT/zipalign" -f -p 4 "$WORK/base.apk" "$WORK/aligned.apk"
+
+          if [ "$SIGN_MODE" = "release" ]; then
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
+              --out dist/Iris-4.0.0.apk "$WORK/aligned.apk"
+          else
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass pass:ci-fallback-pass --key-pass pass:ci-fallback-pass \
+              --out dist/Iris-4.0.0.apk "$WORK/aligned.apk"
+          fi
+          "$BT/apksigner" verify --verbose dist/Iris-4.0.0.apk
+
+      - name: Build & sign FileWorks-4.0.0.apk
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          WORK="build/fw_apk"
+          mkdir -p "$WORK/assets" "$WORK/gen" "$WORK/classes" "$WORK/dex" dist
+
+          python3 - <<'PY'
+          from pathlib import Path
+          html = Path("fileworks/index.html").read_text("utf-8")
+          dev = Path("fileworks/platform/device.js").read_text("utf-8").replace("__APP__", "FileWorks")
+          inject = f"<script>\n{dev}\n</script>\n</body>"
+          assert "</body>" in html, "Missing </body> in fileworks/index.html"
+          Path("build/fw_apk/assets/index.html").write_text(html.replace("</body>", inject, 1), "utf-8")
+          PY
+
+          cp icon-192.png "$WORK/assets/icon-192.png"
+          cp icon-192.png "$WORK/assets/icon.png"
+          cp icon-512.png "$WORK/assets/icon-512.png"
+          cp manifest.json "$WORK/assets/manifest.json"
+
+          "$BT/aapt2" compile --dir fileworks/platform/res -o "$WORK/res.zip"
+          "$BT/aapt2" link -o "$WORK/base.apk" -I "$ANDROID_JAR" \
+            --manifest fileworks/platform/AndroidManifest.xml \
+            -A "$WORK/assets" "$WORK/res.zip" --java "$WORK/gen"
+
+          javac -source 17 -target 17 -cp "$ANDROID_JAR" -d "$WORK/classes" \
+            fileworks/platform/src/*.java "$WORK/gen/au/iris/fileworks/R.java"
+
+          "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$WORK/dex" \
+            $(find "$WORK/classes" -name '*.class')
+
+          (cd "$WORK/dex" && zip -q ../base.apk classes.dex)
+          "$BT/zipalign" -f -p 4 "$WORK/base.apk" "$WORK/aligned.apk"
+
+          if [ "$SIGN_MODE" = "release" ]; then
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
+              --out dist/FileWorks-4.0.0.apk "$WORK/aligned.apk"
+          else
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass pass:ci-fallback-pass --key-pass pass:ci-fallback-pass \
+              --out dist/FileWorks-4.0.0.apk "$WORK/aligned.apk"
+          fi
+          "$BT/apksigner" verify --verbose dist/FileWorks-4.0.0.apk
+
+      - name: Build Android & Windows portable ZIP packages
+        run: |
+          # Android ZIPs
+          mkdir -p build/iris_azip build/fw_azip
+          cp dist/Iris-4.0.0.apk platform/README.md build/iris_azip/
+          (cd build/iris_azip && zip -q -r ../../dist/Iris-4.0.0-Android.zip .)
+
+          cp dist/FileWorks-4.0.0.apk fileworks/platform/README.md build/fw_azip/
+          (cd build/fw_azip && zip -q -r ../../dist/FileWorks-4.0.0-Android.zip .)
+
+          # Windows portable ZIPs
+          mkdir -p build/iris_wzip build/fw_wzip
+          mcs -target:winexe -out:build/iris_wzip/Iris.exe platform/Launch.cs
+          cp index.html manifest.json icon-192.png icon-512.png icon-maskable-512.png \
+             platform/Shortcut.ps1 platform/README.md build/iris_wzip/
+          (cd build/iris_wzip && zip -q -r ../../dist/Iris-4.0.0-Windows.zip .)
+
+          mcs -target:winexe -out:build/fw_wzip/FileWorks.exe fileworks/platform/Launch.cs
+          cp fileworks/index.html build/fw_wzip/index.html
+          cp icon-192.png icon-512.png fileworks/platform/Shortcut.ps1 fileworks/platform/README.md build/fw_wzip/
+          (cd build/fw_wzip && zip -q -r ../../dist/FileWorks-4.0.0-Windows.zip .)
+
+          (cd dist && sha256sum Iris-4.0.0.apk Iris-4.0.0-Android.zip Iris-4.0.0-Windows.zip \
+            FileWorks-4.0.0.apk FileWorks-4.0.0-Android.zip FileWorks-4.0.0-Windows.zip > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ inputs.tag || 'wattle-2.0.0' }}"
+          fi
+          TITLE="${{ inputs.title || 'Iris 4.0.0 and FileWorks 4.0.0' }}"
+
+          NOTES="Automated release build for **${TITLE}**."
+          if [ "$SIGN_MODE" != "release" ]; then
+            NOTES="${NOTES}\n\nNote: Android APKs in this build were signed with an ephemeral CI keystore because production keystore secrets were not configured."
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --latest
+          else
+            gh release create "$TAG" dist/* \
+              --title "$TITLE" \
+              --notes "$(printf '%b' "$NOTES")" \
+              --latest
+          fi
