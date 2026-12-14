@@ -2,10 +2,10 @@
 
 ## Overview
 Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two zero-build, single-file PWAs in the **Wattle Suite** plus a cross-app embed bridge and native wrapper source snapshots:
-- **Iris (`index.html`, v3.3.0)**: Personal AI engineer, assistant, and wellbeing companion (multi-provider streaming AI chat, check-ins, blood pressure log, tasks, reminders + `ntfy.sh` alerts, shopping predictor, Calm toolkit, knowledge/app-repo retrieval, local file converter hub, and embedded WattleWrite + `Plan my day`).
+- **Iris (`index.html`, v4.0.0)**: Personal AI assistant, natural-language action router, engineer, and wellbeing companion (multi-provider streaming AI chat with HTTP 429 exponential backoff, corner Wattle App Switcher, Open-Meteo weather briefings, Wattle Google Bridge Gmail/Calendar/Drive integration, check-ins, blood pressure log, tasks, reminders + `ntfy.sh` alerts, shopping predictor, Calm toolkit, knowledge/app-repo retrieval, local file converter hub, and embedded WattleWrite + `Plan my day`).
 - **FileWorks (`fileworks/index.html`, v3.6.0)**: Offline-capable document, PDF, spreadsheet, Word, image, OCR, archive, and digital signature suite (with embedded WattleWrite + `Batch organiser`).
 - **Iris Bridge (`iris-bridge.js`)**: Drop-in Shadow DOM FAB + iframe `postMessage` bridge embedded by sibling `https://ebenappel.github.io` apps (e.g., CineVault).
-- **Native wrapper snapshots (`platform/`, `fileworks/platform/`)**: Android WebView Java shells (`au.iris.listen`, `au.iris.fileworks`) and Windows C#/NSIS/PowerShell launchers.
+- **Native wrapper snapshots (`platform/`, `fileworks/platform/`)**: Android WebView Java shells (`au.iris.iris`, `au.iris.fileworks`) and Windows C#/NSIS/PowerShell launchers.
 
 ### Related Repositories
 - `ebenappel/iris-data` (**private**): Encrypted GitHub sync backend for Iris (`core.enc`, `notes.enc`, `chats.enc`). Hardcoded in `index.html`; Iris aborts sync if repo name differs or `private !== true`.
@@ -17,11 +17,11 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
 - **No build system or package manager**: Zero `package.json`, `Makefile`, `build.gradle`, or CI workflows. Served directly by GitHub Pages from `main` `/`.
 - **Web apps**: Vanilla HTML5, CSS3, ES2020+ JS (`'use strict'`), IndexedDB, `localStorage`, Web Crypto API (PBKDF2-SHA256 250k iters + AES-256-GCM + gzip `CompressionStream`), Web Speech & Web Audio APIs, Service Worker (`sw.js`).
 - **Key files and line boundaries** *(avoid reading entire single-file HTMLs blindly!)*:
-  - `index.html` (~1.7 MB, 52,155 lines):
-    - Core Iris HTML/CSS: lines `1–329`
-    - Vendored libs (PapaParse, marked, Turndown, DOMPurify): lines `330–1392`
-    - Core Iris JS: lines `1393–1965`
-    - Embedded WattleWrite (`IrisWrite`) bundle: lines `1967–52152`
+  - `index.html` (~1.8 MB, ~51.7k lines):
+    - Core Iris HTML/CSS: lines `1–460`
+    - Vendored libs (PapaParse, marked, Turndown, DOMPurify): lines `461–1537`
+    - Core Iris JS: lines `1538–2280`
+    - Embedded WattleWrite (`IrisWrite`) bundle: lines `2282–51729`
   - `fileworks/index.html` (~15.4 MB, 78,390 lines):
     - Core FileWorks HTML/CSS: lines `1–225`
     - Vendored libs (marked, DOMPurify, PapaParse, SheetJS, mammoth, PDF.js, pdf-lib, docx, JSZip, CodeMirror, Tesseract.js + ~8 MB English traineddata, exifr, GIF3, node-forge): lines `226–20703`
@@ -29,8 +29,8 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
     - Licences: lines `27588–28203`
     - Embedded WattleWrite bundle: lines `28204–78389`
   - `fileworks/FileWorks-logic.txt`: Verbatim extract of `fileworks/index.html` lines `20705–27587` so Iris's `syncApps()` (4 MB file cap) can index FileWorks source.
-  - `iris-bridge.js`, `sw.js` (`const C = 'iris-v3.3.0'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
-  - `platform/` (Iris Android `au.iris.listen`, `versionCode 30300`, adds Vosk offline wake-word `Listen.java`, `Voice.java`, `Transfer.java`, and Windows WinForms tray companion `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 30600`).
+  - `iris-bridge.js`, `sw.js` (`const C = 'iris-v4.0.0'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
+  - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 30600`).
 
 ## Commands
 There is no install, build, lint, format, or automated test runner.
