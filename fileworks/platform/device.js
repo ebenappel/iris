@@ -1,6 +1,8 @@
 (()=>{
 const app='__APP__';
 const queue=window.mobileQueue=[];
+window.mobileApp=app;
+window.mobileNative=(cmd,extra)=>queue.push(Object.assign({native:cmd},extra||{}));
 window.mobileSave=async(url,name)=>{
 try{
  const blob=await (await fetch(url)).blob();if(blob.size>16000000)throw Error('Use the web app for exports over 16 MB.');
