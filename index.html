@@ -140,7 +140,7 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
 @keyframes irisGlow{0%,100%{box-shadow:0 0 0 0 rgba(61,220,151,.7)}50%{box-shadow:0 0 0 12px rgba(61,220,151,0)}}
 .chip{min-height:44px;padding:8px 14px;border-radius:22px}
 @media (prefers-reduced-motion:reduce){.orb.listen{animation:none}}
-#work{overflow-wrap:anywhere}#work .row{margin-top:12px}#work select{width:auto;flex:1;min-width:96px}#work textarea{font:16px/1.45 monospace}#work button,#work select,input[type=checkbox]{min-height:44px}#work input::file-selector-button{min-height:44px}#work [hidden]{display:none}#work #outcome{color:var(--ac2)}#modes{min-width:0;flex:1;padding-left:6px}#filesBtn{margin:8px 0 8px 10px;flex:none;color:var(--ontx);background:var(--ac2)}@media(max-width:370px){header{gap:3px;padding:6px}header button{padding:6px;min-width:44px}nav button{font-size:12px}}@media(max-width:335px){#orb{display:none}} </style>
+#work{overflow-wrap:anywhere}#work .row{margin-top:12px}#work select{width:auto;flex:1;min-width:96px}#work textarea{font:16px/1.45 monospace}#work button,#work select,input[type=checkbox]{min-height:44px}#work input::file-selector-button{min-height:44px}#work [hidden]{display:none}#work #outcome{color:var(--ac2)}#modes{min-width:0;flex:1;padding-left:6px}#filesBtn{margin:8px 0 8px 10px;flex:none;color:var(--ontx);background:var(--ac2)}#statusBanner{display:flex;align-items:center;gap:8px;padding:6px 12px;background:color-mix(in srgb,var(--warn) 18%,var(--card2));border-bottom:1px solid var(--warn);color:var(--tx);font-size:.9em}#statusBanner[hidden]{display:none}#statusBanner span{flex:1;min-width:0;overflow-wrap:anywhere}#statusBanner button{flex:none;min-width:44px;min-height:44px;padding:4px 10px}#dbBtns button{min-height:44px;min-width:44px}#dbOutWrap pre{max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word}@media(max-width:370px){header{gap:3px;padding:6px}header button{padding:6px;min-width:44px}nav button{font-size:12px}}@media(max-width:335px){#orb{display:none}} </style>
 </head>
 <body data-theme="dark" data-anim="aurora">
 <div id="bg"><i></i><i></i><i></i></div>
@@ -154,6 +154,7 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
   <button class="ghost" id="bNew" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="ghost" id="bHF" aria-label="Hi Iris hands-free" aria-pressed="false" style="min-width:44px;min-height:44px"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M2 8v6M22 8v6"/></svg></button><button class="ghost" id="bClose" aria-label="Close Iris" style="min-width:44px;min-height:44px">&#10005;</button><button id="bHelp" style="border-color:var(--bad);color:var(--bad);font-weight:700">Help</button>
 </header>
+<div id="statusBanner" role="status" aria-live="polite" hidden><span id="statusBannerTxt"></span><button type="button" class="ghost" id="statusBannerClose" aria-label="Dismiss status">✕</button></div>
 <main>
   <section class="view on" id="v-chat">
     <div style="display:flex;align-items:center"><button class="chip" id="filesBtn">Files</button><div class="chips" id="modes"></div></div>
@@ -276,6 +277,14 @@ body{--b1:#7c3aed;--b2:#06b6d4;--b3:#ec4899;--sp:16s}
     <div class="card"><h2>Google (Gmail, Calendar, Drive)</h2>
       <p class="muted">Read-only. Needs a free Google Cloud OAuth client ID and Iris opened from a web address, such as GitHub Pages. Steps are in the text file.</p>
       <label for="sGid">OAuth client ID</label><input id="sGid" placeholder="xxxx.apps.googleusercontent.com">
+    </div>
+    <div class="card"><h2>Drive Butler Bridge</h2>
+      <p class="muted">Connect a Google Apps Script Web App to inspect and organise your Google Drive. Stored in this browser's localStorage only and never synced.</p>
+      <label for="dbUrl">Web App URL</label><input id="dbUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://script.google.com/macros/s/.../exec">
+      <label for="dbTok">Secret token</label><input id="dbTok" name="secret_token" type="password" autocomplete="off" placeholder="Paste secret token">
+      <div class="row" id="dbBtns" style="margin-top:10px"><button type="button" id="dbInv" data-db="inventory">Check Apps Folder</button><button type="button" id="dbDry" data-db="dryrun">Preview Tidy</button><button type="button" class="pri" id="dbOrg" data-db="organise">Tidy Drive Now</button></div>
+      <p class="muted" id="dbStat" role="status"></p>
+      <div class="code" id="dbOutWrap" hidden><div class="codebar"><span>json</span><button type="button" data-copy>Copy</button></div><pre><code id="dbOut"></code></pre></div>
     </div>
     <div class="card"><h2>Connect your apps</h2>
       <p class="muted">Your other apps can ask Iris questions. Apps on the same website work automatically. Add other web addresses here, one per line.</p>
@@ -1516,8 +1525,12 @@ async function readSSE(resp,on){const rd=resp.body.getReader(),dec=new TextDecod
 async function errText(r){let t=await r.text();try{const j=JSON.parse(t);t=j.error?.message||j.error||j.message||t;if(typeof t!=='string')t=JSON.stringify(t)}catch(e){}if(r.status===429)t='Rate limit or free quota reached. Wait a minute, or switch provider in Settings. ('+String(t).slice(0,160)+')';if(r.status===401||r.status===403)t='The API key was refused. Check it in Settings. ('+String(t).slice(0,160)+')';return 'Error '+r.status+': '+String(t).slice(0,400)}
 const baseOf=pid=>(S.settings.bases[pid]||PROVIDERS[pid].base||'').replace(/\/$/,'');
 function hdrs(pid){const k=S.settings.keys[pid]||'',P=PROVIDERS[pid];if(P.kind==='anthropic')return{'x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','content-type':'application/json'};const h={'content-type':'application/json'};if(k)h.Authorization='Bearer '+k;if(pid==='openrouter'){h['HTTP-Referer']=location.origin.startsWith('http')?location.origin:'https://iris.local';h['X-Title']='Iris'}return h}
+function setBanner(m){const b=$('#statusBanner'),t=$('#statusBannerTxt');if(!b||!t)return;if(m){t.textContent=m;b.hidden=false}else{t.textContent='';b.hidden=true}}
+function parseRetryAfter(v){if(!v)return null;const n=Number(v);if(Number.isFinite(n)&&n>=0)return Math.min(Math.max(250,Math.round(n*1000)),60000);const d=Date.parse(v);if(!Number.isNaN(d))return Math.min(Math.max(250,d-Date.now()),60000);return null}
+function sleepAbort(ms,signal){if(signal?.aborted)return Promise.reject(new DOMException('Aborted','AbortError'));return new Promise((res,rej)=>{const onAbort=()=>{clearTimeout(tm);rej(new DOMException('Aborted','AbortError'))};const tm=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);res()},ms);signal?.addEventListener('abort',onAbort,{once:true})})}
+async function geminiFetch(url,init={},maxRetries=3){let showed=false;try{for(let attempt=0;attempt<=maxRetries;attempt++){const r=await fetch(url,init);if(r.status!==429||attempt===maxRetries){if(showed)setBanner('');return r}const ra=parseRetryAfter(r.headers?.get?.('Retry-After')),base=1000*Math.pow(2,attempt),waitMs=ra!=null?Math.min(60000,ra+Math.round(Math.random()*250)):Math.min(30000,Math.round(base*(0.75+Math.random()*0.5))),secs=Math.max(1,Math.ceil(waitMs/1000));showed=true;setBanner(`Gemini rate limit reached (HTTP 429). Retrying in ${secs} s (retry ${attempt+1} of ${maxRetries}).`);await sleepAbort(waitMs,init.signal)}}catch(e){if(showed)setBanner('');throw e}}
 async function listModels(pid){const P=PROVIDERS[pid],k=S.settings.keys[pid]||'';if(P.fixed)return P.fixed;if(!k&&!P.nokey)throw new Error('Paste a key for '+P.name+' first.');
- if(P.kind==='gemini'){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));if(!r.ok)throw await fail(r);const j=await r.json();return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))}
+ if(P.kind==='gemini'){const r=await geminiFetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));if(!r.ok)throw await fail(r);const j=await r.json();return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))}
  const url=P.kind==='anthropic'?'https://api.anthropic.com/v1/models?limit=100':baseOf(pid)+'/models';const r=await fetch(url,{headers:hdrs(pid)});if(!r.ok)throw await fail(r);const j=await r.json();return(j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean)}
 function pickModel(pid,ids){const f=re=>ids.filter(x=>re.test(x));let c;
  if(pid==='gemini'){c=f(/flash/i).filter(x=>!/lite|image|tts|live|audio|embed|exp|8b/i.test(x));const latest=c.find(x=>/flash-latest/.test(x));c.sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));return latest||c[0]||ids[0]}
@@ -1528,7 +1541,7 @@ async function callOne(pid,msgs,mode,onText,signal,opts={}){const P=PROVIDERS[pi
  const model=opts.model||await ensureModel(pid);const lastQ=opts.q||msgs.filter(m=>m.role==='user').slice(-2).map(m=>m.text).join(' ').slice(0,3000);const sys=buildSystem(mode,lastQ);
  let h=msgs.filter(m=>!m.err&&(m.text||m.files?.length));while(h.length&&h[0].role!=='user')h.shift();let full='';const push=x=>{if(x){full+=x;onText(full)}};
  if(P.kind==='gemini'){const body={systemInstruction:{parts:[{text:sys}]},contents:h.map(m=>({role:m.role==='user'?'user':'model',parts:[...(m.files||[]).map(f=>({inline_data:{mime_type:f.mime,data:f.data}})),{text:m.text||' '}]})),generationConfig:{temperature:mode==='engineer'?0.4:0.8}};if(S.settings.web||opts.web)body.tools=[{google_search:{}}];
-  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(S.settings.keys.gemini)}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});if(!r.ok)throw await fail(r);
+  const r=await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(S.settings.keys.gemini)}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});if(!r.ok)throw await fail(r);
   const src=[];await readSSE(r,j=>{const c=j.candidates?.[0];(c?.content?.parts||[]).forEach(p=>{if(p.text&&!p.thought)push(p.text)});(c?.groundingMetadata?.groundingChunks||[]).forEach(g=>{if(g.web&&!src.find(s=>s.uri===g.web.uri))src.push(g.web)})});
   if(src.length)push('\n\n**Sources:** '+src.slice(0,6).map(s=>`[${(s.title||'link').replace(/[\[\]]/g,'')}](${s.uri})`).join(' · '))}
  else if(P.kind==='anthropic'){const body={model,max_tokens:8192,system:sys,stream:true,messages:h.map(m=>({role:m.role==='user'?'user':'assistant',content:[...(m.files||[]).map(f=>f.mime==='application/pdf'?{type:'document',source:{type:'base64',media_type:f.mime,data:f.data}}:{type:'image',source:{type:'base64',media_type:f.mime,data:f.data}}),{type:'text',text:m.text||' '}]}))};
@@ -1689,7 +1702,7 @@ function wire(){
  $('#ntList').onclick=async e=>{const d=e.target.closest('[data-ndel]');if(d&&confirm('Delete this note?')){S.notes=S.notes.filter(n=>n.id!==d.dataset.ndel);await save('notes');renderNotes()}};
  // settings
  const ss=async()=>{await save('settings');applyLook()};
- $('#v-settings').addEventListener('change',async e=>{const t=e.target,s=S.settings;if(t.dataset.key){s.keys[t.dataset.key]=t.value.trim();delete s.models[t.dataset.key]}else if(t.dataset.model)s.models[t.dataset.model]=t.value.trim();else if(t.dataset.base)s.bases[t.dataset.base]=t.value.trim();else if(t.dataset.route)s.route[t.dataset.route]=t.value;else if(t.dataset.mpick){if(t.value){s.models[t.dataset.mpick]=t.value;$(`[data-model="${t.dataset.mpick}"]`).value=t.value}}else{const map={sProv:'provider',sTheme:'theme',sAnim:'anim',sVoiceName:'voiceName',sGid:'gid',sOrigins:'origins'};if(map[t.id])s[map[t.id]]=t.value.trim();const bm={sWeb:'web',sAutoMem:'autoMem',sHealth:'health',sLow:'lowStim',sVoice:'voice'};if(bm[t.id])s[bm[t.id]]=t.checked;if(t.id==='sHist')s.hist=+t.value;if(t.id==='sRate')s.rate=+t.value}await ss();if(t.dataset.key||t.id==='sProv')renderSettings()});
+ $('#v-settings').addEventListener('change',async e=>{const t=e.target,s=S.settings;if(t.id==='dbUrl'||t.id==='dbTok')return;if(t.dataset.key){s.keys[t.dataset.key]=t.value.trim();delete s.models[t.dataset.key]}else if(t.dataset.model)s.models[t.dataset.model]=t.value.trim();else if(t.dataset.base)s.bases[t.dataset.base]=t.value.trim();else if(t.dataset.route)s.route[t.dataset.route]=t.value;else if(t.dataset.mpick){if(t.value){s.models[t.dataset.mpick]=t.value;$(`[data-model="${t.dataset.mpick}"]`).value=t.value}}else{const map={sProv:'provider',sTheme:'theme',sAnim:'anim',sVoiceName:'voiceName',sGid:'gid',sOrigins:'origins'};if(map[t.id])s[map[t.id]]=t.value.trim();const bm={sWeb:'web',sAutoMem:'autoMem',sHealth:'health',sLow:'lowStim',sVoice:'voice'};if(bm[t.id])s[bm[t.id]]=t.checked;if(t.id==='sHist')s.hist=+t.value;if(t.id==='sRate')s.rate=+t.value}await ss();if(t.dataset.key||t.id==='sProv')renderSettings()});
  $('#sFs').oninput=e=>{S.settings.fs=+e.target.value;$('#fsV').textContent=e.target.value+' px';ss()};
  $('#v-settings').addEventListener('click',async e=>{const f=e.target.closest('[data-fetch]');if(f){const k=f.dataset.fetch;f.textContent='Loading';try{const ids=await listModels(k);$(`[data-ml="${k}"]`).innerHTML=`<label>Choose a model (${ids.length})</label><select data-mpick="${k}"><option value="">Select</option>${ids.map(i=>`<option ${i===S.settings.models[k]?'selected':''}>${esc(i)}</option>`).join('')}</select>`}catch(err){toast(err.message,6000)}f.textContent='List models'}});
  $('#sVoiceTest').onclick=()=>speak('Hello. I am Iris. I am here whenever you need me.');
@@ -1831,13 +1844,47 @@ async function scanReceipts(){if(!confirm('Read up to 15 Gmail receipts and send
  const ans=await askOnce(`From these receipts and order emails, list the products I bought that are regular household, grocery, pharmacy or takeaway purchases. Reply with ONLY a JSON array like [{"item":"full cream milk 2L","shop":"Woolworths","date":"2026-11-30"}]. Skip anything that is not a product.\n\n${mails.join('\n---\n')}`,'assistant');let arr=[];try{arr=JSON.parse(ans.slice(ans.indexOf('['),ans.lastIndexOf(']')+1))}catch(e){}
  let n=0;for(const a of arr){if(a&&a.item&&logPurchase(a.item,a.date)){n++;const p=S.purchases.find(x=>x.id===normItem(a.item));if(p&&a.shop)p.shop=a.shop}}await save('purchases');note.textContent=n?`Learned ${n} purchases from ${mails.length} emails.`:'No new purchases found. Receipts may not list items.';renderShop()}
 
+/* ---- Drive Butler Bridge (localStorage only) ---- */
+const DB_URL_KEY='iris.driveButler.url',DB_TOK_KEY='iris.driveButler.token';
+function dbLoad(){const u=$('#dbUrl'),k=$('#dbTok');if(u)u.value=localStorage.getItem(DB_URL_KEY)||'';if(k)k.value=localStorage.getItem(DB_TOK_KEY)||''}
+function dbSave(key,val){try{if(val)localStorage.setItem(key,val);else localStorage.removeItem(key)}catch(e){toast('Could not save to localStorage.')}}
+async function runDriveButler(action){
+ const rawUrl=($('#dbUrl')?.value||localStorage.getItem(DB_URL_KEY)||'').trim(),token=($('#dbTok')?.value||localStorage.getItem(DB_TOK_KEY)||'').trim();
+ if(!rawUrl)return toast('Enter your Drive Butler Web App URL first.',5000);
+ let u;try{u=new URL(rawUrl);if(u.protocol!=='https:')throw 0}catch(e){return toast('Enter a valid https:// Web App URL.',5000)}
+ if(!token)return toast('Enter your Drive Butler secret token first.',5000);
+ if(action==='organise'&&!confirm('Run Tidy Drive Now (action=organise) via your Drive Butler Web App?'))return;
+ const btns=$$('#dbBtns button'),st=$('#dbStat'),wrap=$('#dbOutWrap'),out=$('#dbOut');
+ btns.forEach(b=>b.disabled=true);st.textContent='Running '+action+'…';
+ try{
+  const postUrl=new URL(u.href);postUrl.searchParams.set('action',action);
+  let r=await fetch(postUrl.href,{method:'POST',headers:{'content-type':'text/plain;charset=utf-8'},body:JSON.stringify({action,token})});
+  let txt=await r.text();
+  if(r.status===405||/Script function not found:\s*doPost/i.test(txt)){
+   const getUrl=new URL(u.href);getUrl.searchParams.set('action',action);getUrl.searchParams.set('token',token);
+   r=await fetch(getUrl.href,{method:'GET'});txt=await r.text();
+  }
+  let pretty=txt;try{pretty=JSON.stringify(JSON.parse(txt),null,2)}catch(e){}
+  out.textContent=pretty||'(empty response)';wrap.hidden=false;
+  st.textContent=r.ok?`Done (${action}, HTTP ${r.status}) · ${new Date().toLocaleTimeString('en-AU',{timeStyle:'short'})}`:`Request returned HTTP ${r.status} (${action}).`;
+  if(!r.ok)toast(`Drive Butler returned HTTP ${r.status}`,6000);
+ }catch(err){
+  const msg=err.message==='Failed to fetch'?'Could not reach the Web App URL. Check the address, deployment access and internet connection.':(err.message||'Network error');
+  out.textContent=JSON.stringify({ok:false,action,error:msg},null,2);wrap.hidden=false;st.textContent='Request failed: '+msg;toast(st.textContent,6000);
+ }finally{btns.forEach(b=>b.disabled=false)}
+}
+
 /* ---- settings panels ---- */
 function renderSettings2(){const s=S.settings,sy=s.sync;$('#syRepo').value=sy.repo;$('#syTok').value=sy.token;$('#syPass').value=sy.pass;$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((sy.repo||'').split('/')[0])+'&expires_in=none&contents=write';
  setSyncStatus(S._sm||(syncReady()?(sy.last?'Last synced '+new Date(sy.last).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):'Ready to sync'):'Not set up yet'));
  $('#nsOn').checked=!!s.ntfyOn;$('#nsNudge').checked=!!s.nudge;$('#nsTopic').value=s.ntfy||'';$('#apRepos').value=s.appRepos;$('#sDeep').checked=s.deep!==false;$('#sFailover').checked=s.failover!==false;
- $('#apStat').textContent=S.appk.length?`${S.appk.filter(a=>!a.outline).length} files from ${new Set(S.appk.map(a=>a.repo)).size} repositories. Last synced ${s.apLast?new Date(s.apLast).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):''}.`:'Not synced yet.'}
+ $('#apStat').textContent=S.appk.length?`${S.appk.filter(a=>!a.outline).length} files from ${new Set(S.appk.map(a=>a.repo)).size} repositories. Last synced ${s.apLast?new Date(s.apLast).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):''}.`:'Not synced yet.';
+ dbLoad()}
 function wire2(){
  $('#bHF').onclick=()=>hf.on?hfStop():hfStart();$('#bClose').onclick=()=>parent.postMessage({type:'iris.close'},'*');$('#hfTest').onclick=()=>{show('chat');hf.on?toast('Already listening'):hfStart()};
+ $('#statusBannerClose').onclick=()=>setBanner('');
+ $('#dbUrl').addEventListener('input',e=>dbSave(DB_URL_KEY,e.target.value.trim()));
+ $('#dbTok').addEventListener('input',e=>dbSave(DB_TOK_KEY,e.target.value.trim()));
  $('#shAdd').onclick=addShop;$('#shIn').onkeydown=e=>{if(e.key==='Enter')addShop()};
  $('#shList').onclick=async e=>{const c=e.target.closest('[data-sh]'),d=e.target.closest('[data-shdel]');if(c){const it=S.shop.find(x=>x.id===c.dataset.sh);it.done=c.checked;if(it.done)logPurchase(it.text);await save('shop');await save('purchases');renderShop()}if(d){S.shop=S.shop.filter(x=>x.id!==d.dataset.shdel);await save('shop');renderShop()}};
  $('#shDue').onclick=async e=>{const b=e.target.closest('[data-due]');if(!b)return;const p=S.purchases.find(x=>x.id===b.dataset.due);S.shop.push({id:uid(),text:p.name,done:false,t:Date.now()});await save('shop');renderShop()};
@@ -1848,7 +1895,7 @@ function wire2(){
  $('#shStores').onclick=e=>{const b=e.target.closest('[data-store]');if(!b)return;const[n,u]=STORES[+b.dataset.store],q=$('#shQ').value.trim()||(S.shop.find(x=>!x.done)||{}).text||'';window.open(u.endsWith('=')?u+encodeURIComponent(q):u,'_blank','noopener')};
  const V=$('#v-settings');
  V.addEventListener('change',async e=>{const t=e.target,s=S.settings;let ch=true;if(t.id==='syRepo')s.sync.repo=t.value.trim();else if(t.id==='syTok')s.sync.token=t.value.trim();else if(t.id==='syPass')s.sync.pass=t.value;else if(t.id==='nsOn')s.ntfyOn=t.checked;else if(t.id==='nsNudge')s.nudge=t.checked;else if(t.id==='apRepos')s.appRepos=t.value.trim();else if(t.id==='sDeep')s.deep=t.checked;else if(t.id==='sFailover')s.failover=t.checked;else ch=false;if(ch){await save('settings');if(t.id==='nsOn'||t.id==='nsNudge')ntfySoon();$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((s.sync.repo||'').split('/')[0])+'&expires_in=none&contents=write'}});
- V.addEventListener('click',async e=>{const id=e.target.id;try{
+ V.addEventListener('click',async e=>{const db=e.target.closest('[data-db]');if(db){await runDriveButler(db.dataset.db);return}const id=e.target.id;try{
   if(id==='syGo'){if(!syncReady())return toast('Enter the repository, token and passphrase first.',5000);await syncNow(false)}
   if(id==='syCopy'){if(!syncReady())return toast('Set up sync first.');if(!S.settings.sync.salt){S.settings.sync.salt=u8b64(crypto.getRandomValues(new Uint8Array(16)));await save('settings',true)}if(!confirm('The setup code contains your GitHub token and passphrase. Anyone with it can read your data. Copy it only to move to your own device. Copy now?'))return;await navigator.clipboard.writeText(setupCode());toast('Setup code copied. Paste it on your other device.',6000)}
   if(id==='syPaste'){const c=prompt('Paste your Iris setup code');if(c){await useCode(c);renderSettings()}}
