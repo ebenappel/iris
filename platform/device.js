@@ -2,8 +2,9 @@
 const app='__APP__';
 window.__IRIS_NATIVE__='android';
 const queue=window.mobileQueue=[];
+window.mobileApp=app;
 window.mobileOpenApp=(req)=>{if(req&&typeof req==='object')queue.push({openApp:req})};
-window.mobileNative=(action)=>{if(action)queue.push({nativeAction:String(action)})};
+window.mobileNative=(action,extra)=>{if(extra&&typeof extra==='object')queue.push(Object.assign({native:String(action)},extra));else if(action)queue.push({nativeAction:String(action)})};
 window.mobileSave=async(url,name)=>{
 try{
  const blob=await (await fetch(url)).blob();if(blob.size>16000000)throw Error('Use the web app for exports over 16 MB.');
