@@ -169,6 +169,15 @@ nav button.on{color:var(--ac);font-weight:700}
 #ctx{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;padding:0 4px}
 #ctx:empty{display:none}
 #ctx .chip{padding:4px 12px;min-height:44px;font-size:.84em}
+#bTpls{flex:none;min-height:44px;padding:0 14px;border-radius:999px;font-size:.85em;font-weight:600;background:color-mix(in srgb,var(--ac) 16%,var(--card));border-color:color-mix(in srgb,var(--ac) 45%,var(--line));color:var(--tx)}
+.tpl-cats{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tpl-cat{min-height:44px;min-width:44px;padding:6px 14px;border-radius:999px;font-size:.88em;background:var(--card);border:1px solid var(--line)}
+.tpl-cat.on{background:var(--ac);color:var(--ontx);border-color:transparent;font-weight:650}
+.tpl-item{padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);margin-bottom:10px}
+.tpl-item-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.tpl-item-hd b{font-size:.98em}
+.tpl-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tpl-acts button{min-height:44px;min-width:44px;flex:1}
 
 .list{list-style:none;padding:0;margin:0}
 .list li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -275,6 +284,7 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
       <button type="button" class="wattle-tile" data-swcmd="What's the weather in Greenway?"><span class="wattle-ic" style="background:rgba(56,189,248,.18);color:var(--ac2)">☀</span><span>Weather ACT</span></button>
       <button type="button" class="wattle-tile" data-swcmd="Check my unread emails"><span class="wattle-ic" style="background:rgba(167,139,250,.18);color:var(--ac)">✉</span><span>Unread Mail</span></button>
       <button type="button" class="wattle-tile" data-swcmd="What's on my calendar today?"><span class="wattle-ic" style="background:rgba(74,222,128,.18);color:var(--ok)">◷</span><span>Today's Agenda</span></button>
+      <button type="button" class="wattle-tile" id="swTpls"><span class="wattle-ic" style="background:rgba(250,204,21,.18);color:var(--wattle)">✦</span><span>Prompt Templates</span></button>
       <button type="button" class="wattle-tile" data-native="tools" id="swNativeTools"><span class="wattle-ic" style="background:rgba(148,163,184,.2);color:var(--tx)">⚙</span><span>Device Tools</span></button>
     </div>
   </div>
@@ -286,7 +296,7 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
   <section class="view on" id="v-chat">
     <div id="msgs"></div>
     <div class="composer-wrap">
-      <div class="composer-top"><div class="chips" id="modes"></div></div>
+      <div class="composer-top"><div class="chips" id="modes"></div><button type="button" id="bTpls" aria-label="Prompt Templates" title="Prompt Templates">Templates</button></div>
       <div class="composer">
         <div id="ctx"></div>
         <div class="row">
@@ -2275,13 +2285,129 @@ function autoGrow(){const t=$('#inp');t.style.height='auto';t.style.height=Math.
 /* attachments */
 async function addFiles(files){originals.push(...Array.from(files));for(const f of files){if(f.size>15e6){toast(f.name+' is over 15 MB.');continue}if(f.type.startsWith('image/')||f.type==='application/pdf'){const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(f)});attach.push({name:f.name,mime:f.type,data})}else{const t=await f.text();attach.push({name:f.name,mime:'text/plain',textContent:t.slice(0,200000)})}}renderCtx()}
 
+/* WATTLE_TEMPLATES v3.0.0 — offline AI Spaces & Iris prompt templates + shared wattle_profile */
+const WATTLE_TEMPLATES=(()=>{
+ const VERSION='3.0.0';
+ const ITEMS=[
+  {id:'iris-morning-brief',title:'Morning Briefing',category:'Briefings',apps:['iris'],mode:'assistant',tags:['morning','weather','calendar','gmail','briefing','canberra'],desc:'Combines today\'s ACT weather, calendar agenda, and priority unread mail.',aiPrompt:'Give me a calm morning briefing for {{FULL_NAME}} in {{ADDRESS}} on {{DATE_AU}}. Check my weather, today\'s calendar, and any urgent unread emails, and highlight the top 3 priorities.'},
+  {id:'iris-weather-errands',title:'Weather & Errands ACT',category:'Briefings',apps:['iris'],mode:'assistant',tags:['weather','greenway','canberra','rain','uv','errands'],desc:'Local Open-Meteo weather briefing tailored to your address.',aiPrompt:'What is the weather forecast for {{ADDRESS}} today ({{DATE_AU}}), and what is the best window for outdoor errands?'},
+  {id:'iris-gp-prep',title:'GP / Specialist Summary',category:'Briefings',apps:['iris'],mode:'assistant',tags:['gp','doctor','health','blood pressure','check-in','medical'],desc:'Prepares a clear one-page health summary and questions for your appointment.',aiPrompt:'Prepare a clear, plain-language appointment summary for {{FULL_NAME}} ({{DATE_AU}}) based on my recent check-ins, blood pressure logs, and open health notes, plus 4 practical questions to ask my doctor.'},
+  {id:'iris-email-reply',title:'Polite Email Reply',category:'Email Drafts',apps:['iris','wattlewrite'],mode:'assistant',tags:['gmail','email','reply','draft','signature'],desc:'Compiles a concise Australian English reply with your contact details.',aiPrompt:'Draft a polite, concise email reply in Australian English on behalf of {{FULL_NAME}} ({{EMAIL}}, {{PHONE}}) dated {{DATE_AU}}. Show me the confirmation preview before saving or sending. Topic / points to cover: '},
+  {id:'iris-email-consumer',title:'Consumer / Service Follow-up',category:'Email Drafts',apps:['iris','wattlewrite'],mode:'assistant',tags:['complaint','acl','refund','warranty','consumer','draft','email'],desc:'Structured Australian Consumer Law follow-up email with your profile details.',aiPrompt:'Draft a calm, firm follow-up email referencing Australian Consumer Law rights from {{FULL_NAME}} ({{ADDRESS}}, {{PHONE}}, {{EMAIL}}) on {{DATE_AU}}. Preview the draft first before saving. Issue details: '},
+  {id:'iris-email-booking',title:'Appointment / Booking Request',category:'Email Drafts',apps:['iris','wattlewrite'],mode:'assistant',tags:['appointment','booking','reschedule','email','draft'],desc:'Requests or reschedules an appointment with your phone and email ready.',aiPrompt:'Draft an email from {{FULL_NAME}} ({{PHONE}}, {{EMAIL}}) on {{DATE_AU}} to request or reschedule an appointment. Always show a confirmation preview first. Details: '},
+  {id:'iris-email-council',title:'Council / Strata / Utility Enquiry',category:'Email Drafts',apps:['iris','wattlewrite'],mode:'assistant',tags:['council','strata','utility','rates','address','email'],desc:'Formal enquiry pre-filled with your residential address and date.',aiPrompt:'Draft a clear, polite enquiry to the relevant office from {{FULL_NAME}} regarding {{ADDRESS}} on {{DATE_AU}} (contact: {{PHONE}} / {{EMAIL}}). Preview the Gmail draft first. Enquiry: '},
+  {id:'iris-digest-exec',title:'Multi-Doc Executive Digest',category:'Multi-Doc Digests',apps:['iris','fileworks'],mode:'assistant',tags:['digest','summary','pdf','drive','documents','multi-doc'],desc:'Synthesises attached files, Drive docs, or library notes into key points.',aiPrompt:'Create a structured multi-document digest for {{FULL_NAME}} ({{DATE_AU}}) across all attached files, Google Drive items, and library notes in this chat. Include: 1) Executive summary, 2) Key facts & figures, 3) Agreements or contradictions, and 4) Recommended next steps.'},
+  {id:'iris-digest-compare',title:'Compare Documents',category:'Multi-Doc Digests',apps:['iris','fileworks'],mode:'assistant',tags:['compare','diff','contracts','quotes','multi-doc'],desc:'Compares two or more attached or Drive documents side by side.',aiPrompt:'Compare the attached or linked documents for {{FULL_NAME}} ({{DATE_AU}}). List key differences, pricing or date mismatches, missing clauses, and which option looks stronger in plain Australian English.'},
+  {id:'iris-digest-actions',title:'Extract Actions & Dates',category:'Multi-Doc Digests',apps:['iris','fileworks'],mode:'assistant',tags:['actions','deadlines','tasks','calendar','extract','digest'],desc:'Pulls every deadline, task, and appointment out of your documents.',aiPrompt:'Extract every deadline, appointment, payment due date, and action item from the attached documents or notes (context date: {{DATE_AU}}). Group them chronologically and suggest which ones to add to Today or Google Calendar.'},
+  {id:'iris-plan-day',title:'Calm Day Plan',category:'Planning & Tasks',apps:['iris'],mode:'companion',tags:['plan','tasks','schedule','calm','overwhelmed'],desc:'Builds a realistic, low-stress plan around your energy and calendar.',aiPrompt:'Help {{FULL_NAME}} plan today ({{DATE_AU}}) calmly. Look at my open tasks, reminders, and recent energy level, then suggest a realistic 3-step plan with breaks.'},
+  {id:'iris-task-breakdown',title:'Tiny Steps Breakdown',category:'Planning & Tasks',apps:['iris'],mode:'assistant',tags:['steps','adhd','break down','task','focus'],desc:'Splits a daunting task into tiny <10-minute steps.',aiPrompt:'Break this task into tiny, concrete steps (each under 10 minutes) with time estimates, and give me only the very first step to start with: '},
+  {id:'iris-weekly-review',title:'Weekly Reflection & Wins',category:'Wellbeing & Reflection',apps:['iris'],mode:'companion',tags:['weekly','reflection','wins','check-in','wellbeing'],desc:'Gentle review of your week\'s check-ins, wins, and one small goal.',aiPrompt:'Do a gentle weekly review with {{FULL_NAME}} for the week ending {{DATE_AU}}. Highlight what went well, any sleep/mood/energy patterns, and one small, kind goal for next week.'},
+  {id:'iris-sensory-reset',title:'Sensory-Friendly Reset',category:'Wellbeing & Reflection',apps:['iris'],mode:'calm',tags:['calm','sensory','grounding','overwhelmed','rest'],desc:'Low-stimulus grounding and pacing support when everything feels loud.',aiPrompt:'I need a gentle sensory-friendly reset right now. Keep sentences short, calm, and low-stimulus, and guide {{FULL_NAME}} through one simple grounding step at a time.'}
+ ];
+ const dateAU=(d=new Date())=>d.toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric',timeZone:'Australia/Sydney'});
+ function getProfile(){
+  let raw={};try{raw=JSON.parse(lsGet('wattle_profile')||'{}')||{}}catch{raw={}}
+  return{
+   fullName:String(raw.fullName||raw.name||S.profile?.name||'').trim(),
+   address:String(raw.address||raw.loc||S.profile?.loc||'').trim(),
+   phone:String(raw.phone||'').trim(),
+   email:String(raw.email||'').trim()
+  };
+ }
+ function saveProfile(p){
+  const cleanP={fullName:String(p.fullName||'').trim(),address:String(p.address||'').trim(),phone:String(p.phone||'').trim(),email:String(p.email||'').trim()};
+  lsSet('wattle_profile',JSON.stringify(cleanP));
+  return cleanP;
+ }
+ function fill(text,extra={}){
+  const p={...getProfile(),...extra};
+  const map={
+   '{{FULL_NAME}}':p.fullName||'{{FULL_NAME}}',
+   '{{ADDRESS}}':p.address||'{{ADDRESS}}',
+   '{{PHONE}}':p.phone||'{{PHONE}}',
+   '{{EMAIL}}':p.email||'{{EMAIL}}',
+   '{{DATE_AU}}':dateAU()
+  };
+  return String(text||'').replace(/\{\{(FULL_NAME|ADDRESS|PHONE|EMAIL|DATE_AU)\}\}/g,m=>map[m]??m);
+ }
+ const forApp=(app='iris')=>ITEMS.filter(t=>!app||t.apps.includes(app));
+ const categories=(app='iris')=>['All',...new Set(forApp(app).map(t=>t.category))];
+ function search(q='',cat='All',app='iris'){
+  const k=String(q||'').trim().toLowerCase();
+  return forApp(app).filter(t=>(!cat||cat==='All'||t.category===cat)&&(!k||[t.title,t.desc,t.category,t.aiPrompt,...(t.tags||[])].join(' ').toLowerCase().includes(k)));
+ }
+ return{version:VERSION,items:ITEMS,forApp,categories,getProfile,saveProfile,fill,search,dateAU};
+})();
+window.WATTLE_TEMPLATES=WATTLE_TEMPLATES;
+
+function tplSheet(){
+ const prof=WATTLE_TEMPLATES.getProfile();
+ const cats=WATTLE_TEMPLATES.categories('iris');
+ let activeCat='All';
+ const b=sheet(`Prompt Templates · v${WATTLE_TEMPLATES.version}`,`
+  <input id="tplSearch" class="tpl-search" type="search" placeholder="Search templates (e.g. briefing, email, digest)…" aria-label="Search prompt templates">
+  <div class="tpl-cats" id="tplCats" role="tablist" aria-label="Template categories">${cats.map((c,i)=>`<button type="button" class="tpl-cat ${i===0?'on':''}" data-tcat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+  <details id="tplProfBox">
+   <summary>My Details (wattle_profile auto-fill)</summary>
+   <div style="padding-top:6px">
+    <p class="muted" style="margin:0 0 8px">Saved locally in <code>wattle_profile</code> (<code>localStorage</code>) to auto-fill <code>{{FULL_NAME}}</code>, <code>{{ADDRESS}}</code>, <code>{{PHONE}}</code>, <code>{{EMAIL}}</code>, and <code>{{DATE_AU}}</code>.</p>
+    <label for="wpName">Full name</label><input id="wpName" value="${esc(prof.fullName)}" placeholder="e.g. Alex Appel">
+    <label for="wpAddr">Address</label><input id="wpAddr" value="${esc(prof.address)}" placeholder="e.g. Greenway ACT">
+    <label for="wpPhone">Phone</label><input id="wpPhone" type="tel" value="${esc(prof.phone)}" placeholder="e.g. 0400 000 000">
+    <label for="wpEmail">Email</label><input id="wpEmail" type="email" value="${esc(prof.email)}" placeholder="e.g. alex@example.com">
+    <button type="button" class="pri" id="wpSave" style="width:100%;margin-top:10px">Save details</button>
+   </div>
+  </details>
+  <div id="tplList"></div>
+ `);
+ const render=()=>{
+  const q=$('#tplSearch')?.value||'';
+  const rows=WATTLE_TEMPLATES.search(q,activeCat,'iris');
+  $('#tplList').innerHTML=rows.map(t=>`<div class="tpl-item" data-tid="${esc(t.id)}">
+   <div class="tpl-item-hd"><b>${esc(t.title)}</b><span class="acard-badge">${esc(t.category)}</span></div>
+   <div class="muted" style="font-size:.88em">${esc(t.desc)}</div>
+   <div class="tpl-acts">
+    <button type="button" class="pri" data-tload="${esc(t.id)}">Load in composer</button>
+    <button type="button" data-trun="${esc(t.id)}">Run now</button>
+   </div>
+  </div>`).join('')||'<p class="muted">No matching templates found.</p>';
+ };
+ render();
+ $('#tplSearch').oninput=render;
+ b.onclick=e=>{
+  const catBtn=e.target.closest('[data-tcat]');
+  if(catBtn){activeCat=catBtn.dataset.tcat;b.querySelectorAll('.tpl-cat').forEach(x=>x.classList.toggle('on',x===catBtn));render();return}
+  if(e.target.id==='wpSave'){
+   WATTLE_TEMPLATES.saveProfile({fullName:$('#wpName').value,address:$('#wpAddr').value,phone:$('#wpPhone').value,email:$('#wpEmail').value});
+   toast('Details saved to wattle_profile');render();return;
+  }
+  const loadBtn=e.target.closest('[data-tload]'),runBtn=e.target.closest('[data-trun]');
+  const tid=(loadBtn||runBtn)?.dataset[loadBtn?'tload':'trun'];
+  if(!tid)return;
+  const tpl=WATTLE_TEMPLATES.forApp('iris').find(x=>x.id===tid);
+  if(!tpl)return;
+  const filled=WATTLE_TEMPLATES.fill(tpl.aiPrompt);
+  if(tpl.mode&&MODES[tpl.mode])setMode(tpl.mode);
+  closeSheet();
+  show('chat');
+  if(runBtn){
+   if(filled.endsWith(' ')){$('#inp').value=filled;autoGrow();$('#inp').focus();toast('Add your topic, then tap Send')}
+   else send(filled);
+  }else{
+   $('#inp').value=filled;autoGrow();$('#inp').focus();
+   toast('Template loaded in composer');
+  }
+ };
+}
+
 /* plus sheet (uses Wattle Google Bridge first, falls back to OAuth) */
 function plusSheet(){const b=sheet('Add to message',`<button type="button" class="pri" id="pf" style="width:100%">Attach photo, PDF or file</button>
 <h3 style="margin:14px 0 6px;font-size:1em">Google (Bridge or OAuth)</h3><div class="row"><button type="button" id="gm">Unread email</button><button type="button" id="gc">Calendar</button></div>
 <div class="row" style="margin-top:8px"><input id="dq" placeholder="Search Google Drive" aria-label="Search Google Drive"><button type="button" id="ds" style="flex:none">Search</button></div>
-<h3 style="margin:14px 0 6px;font-size:1em">From Iris</h3><div class="row"><button type="button" id="pt">My day summary</button><button type="button" id="pn">A library note</button><button type="button" id="pwx">Weather ACT</button></div><ul class="list" id="dl"></ul>`);
+<h3 style="margin:14px 0 6px;font-size:1em">From Iris</h3><div class="row"><button type="button" id="ptpl">Prompt Templates</button><button type="button" id="pt">My day summary</button><button type="button" id="pn">A library note</button><button type="button" id="pwx">Weather ACT</button></div><ul class="list" id="dl"></ul>`);
  b.onclick=async e=>{const id=e.target.id;try{
   if(id==='pf'){closeSheet();$('#file').click()}
+  if(id==='ptpl'){closeSheet();tplSheet()}
   if(id==='pwx'){closeSheet();send("What's the weather in Greenway?")}
   if(id==='gm'){toast('Reading Gmail');let txt='';if(bridgeReady()){const res=await bridgeCall('gmail.listRecent',{maxResults:12,query:'is:unread'});txt=extractItems(res,['messages','emails','items']).map(m=>`- ${m.date||''} | ${m.from||''} | ${m.subject||''} | ${m.snippet||''}`).join('\n')||'No unread email.'}else{txt=await gmailUnread()}ctxChips.push({label:'Gmail unread',text:txt});renderCtx();closeSheet();if(!$('#inp').value)$('#inp').value='Summarise my unread email. Flag anything urgent and suggest replies.'}
   if(id==='gc'){toast('Reading Calendar');let txt='';if(bridgeReady()){const s=new Date();s.setHours(0,0,0,0);const en=new Date(s.getTime()+3*864e5);const res=await bridgeCall('calendar.listEvents',{timeMin:s.toISOString(),timeMax:en.toISOString(),maxResults:15});txt=extractItems(res,['events','items']).map(v=>`- ${v.start?.dateTime||v.start?.date||v.start||''} ${v.summary||'(no title)'}${v.location?' at '+v.location:''}`).join('\n')||'No upcoming events.'}else{txt=await calToday()}ctxChips.push({label:'Calendar',text:txt});renderCtx();closeSheet();if(!$('#inp').value)$('#inp').value='Go through my calendar for today and tomorrow and help me prepare.'}
@@ -2495,10 +2621,12 @@ function wire(){
   const nat=e.target.closest('[data-native]');if(nat){toggleWattle(false);if(typeof window.mobileNative==='function')window.mobileNative(nat.dataset.native);else fileHub('edit',!!attach.length);return}
   if(e.target.closest('#swFiles')){toggleWattle(false);fileHub('edit',!!attach.length);return}
   if(e.target.closest('#swWritePad')){toggleWattle(false);if(window.IrisWrite?.open)window.IrisWrite.open('');else toast('Writing Pad unavailable');return}
+  if(e.target.closest('#swTpls')){toggleWattle(false);tplSheet();return}
  };
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){toggleWattle(false);closeSheet()}});
  $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)};
  $('#modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode)};
+ $('#bTpls').onclick=tplSheet;
  $('#bSend').onclick=()=>send();$('#bMic').onclick=mic;$('#bPlus').onclick=plusSheet;$('#bNew').onclick=()=>{newConvo();show('chat')};$('#bHist').onclick=histSheet;$('#bHelp').onclick=helpSheet;
  $('#inp').addEventListener('input',autoGrow);$('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(pointer:fine)').matches){e.preventDefault();send()}});
  $('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
