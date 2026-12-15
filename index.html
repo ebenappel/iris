@@ -235,6 +235,17 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
 @media (max-width:380px){.wattle-brand .sub{display:none}.wx-stats,.wx-days{grid-template-columns:repeat(2,minmax(0,1fr))}.wattle-grid{grid-template-columns:1fr}}
 #work{overflow-wrap:anywhere}#work .row{margin-top:12px}#work select{width:auto;flex:1;min-width:96px}#work textarea{font:16px/1.45 monospace}#work button,#work select{min-height:44px}#work input::file-selector-button{min-height:44px}#work [hidden]{display:none}#work #outcome{color:var(--ac2)}
 #wbBtns button{min-height:44px;min-width:44px}#wbOutWrap pre{max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.brief-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.brief-sec{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-top:8px}
+[data-theme="light"] .brief-sec{background:rgba(15,23,42,.03)}
+.brief-sec h3{margin:0 0 6px;font-size:.82rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ac2)}
+.brief-sec ul{margin:0;padding-left:18px;font-size:.9rem;line-height:1.45}
+.brief-sec li{margin:3px 0}
+.brief-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.brief-chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:inherit;font-size:.86rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.brief-chip:active{transform:scale(.98)}
+.pdf-pill{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 12px;border-radius:999px;background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.35);color:var(--fg);font-size:.84rem}
+.pdf-pill button{min-width:32px;min-height:32px;width:auto;height:auto;padding:2px 6px;border-radius:999px}
 </style>
 </head>
 <body data-theme="dark" data-anim="aurora">
@@ -301,16 +312,29 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
         <div id="ctx"></div>
         <div class="row">
           <button type="button" id="bPlus" aria-label="Add context, bridge data or attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" id="bPdf" aria-label="Attach PDF" title="Attach PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h2"/></svg></button>
           <textarea id="inp" rows="1" placeholder="Ask Iris or say a command…"></textarea>
           <button type="button" id="bMic" aria-label="Voice command" title="Speak command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></button>
           <button type="button" id="bSend" class="pri" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         </div>
         <input type="file" id="file" multiple hidden>
+        <input type="file" id="pdfFile" accept=".pdf,application/pdf" hidden>
       </div>
     </div>
   </section>
 
   <section class="view" id="v-today"><div class="wrap">
+    <div class="card" id="briefCard">
+      <div class="brief-hd"><h2 style="margin:0">Daily Briefing</h2><span class="acard-badge ok" id="briefStatus">Ready</span></div>
+      <div id="briefBody"><p class="muted">Synthesising your tasks, schedule, notes, and context…</p></div>
+      <div class="brief-chips" id="briefChips">
+        <button type="button" class="brief-chip" id="bBriefRefresh">Refresh briefing</button>
+        <button type="button" class="brief-chip" id="bBriefTop3">Focus on top 3</button>
+        <button type="button" class="brief-chip" id="bBriefChecklist">Turn into checklist</button>
+        <button type="button" class="brief-chip" id="bBriefSpeak">Read aloud</button>
+        <button type="button" class="brief-chip" id="bBriefPdf">Attach PDF</button>
+      </div>
+    </div>
     <div class="card"><h2>Daily check-in</h2>
       <div id="ciRows"></div>
       <label for="ciSleep">Sleep last night (hours)</label><input id="ciSleep" type="number" inputmode="decimal" min="0" max="24" step="0.5">
@@ -1878,7 +1902,7 @@ function msgHTML(m,i){if(m.role==='user'){const f=(m.files||[]).map(x=>`<span cl
 function renderMsgs(){const box=$('#msgs');if(!cur||!cur.msgs.length){box.innerHTML=`<div class="hero"><div class="orb big" aria-hidden="true"></div><h2>${esc(greetingText())} I'm Iris.</h2><p>Ask anything, open a Wattle or Google app, check Canberra weather, schedule appointments, or compile Gmail drafts.</p><div class="quick-grid"><button type="button" class="qcard" data-q="What's the weather in Greenway?"><b>Weather · Greenway ACT</b><span>Live Open-Meteo briefing</span></button><button type="button" class="qcard" data-q="Check my unread emails"><b>Unread Gmail</b><span>Priority summary &amp; replies</span></button><button type="button" class="qcard" data-q="What's on my calendar today?"><b>Today's Schedule</b><span>Calendar &amp; reminders</span></button><button type="button" class="qcard" data-q="Draft an email to "><b>Compile Gmail Draft</b><span>Always previews first</span></button><button type="button" class="qcard" data-q="Open WattleWrite"><b>Open WattleWrite</b><span>Launch writing workspace</span></button><button type="button" class="qcard" data-q="Plan my day with me. Start by asking how I am feeling."><b>Plan My Day</b><span>Calm step-by-step check-in</span></button></div></div>`;return}
  box.innerHTML=cur.msgs.map(msgHTML).join('');box.scrollTop=box.scrollHeight}
 function updateLast(){const box=$('#msgs'),i=cur.msgs.length-1,el=box.lastElementChild,near=box.scrollHeight-box.scrollTop-box.clientHeight<160;if(el&&el.classList.contains('ai'))el.outerHTML=msgHTML(cur.msgs[i],i);else renderMsgs();if(near)box.scrollTop=box.scrollHeight}
-function renderCtx(){$('#ctx').innerHTML=[...ctxChips.map((c,i)=>`<button type="button" class="chip" data-ctx="${i}" aria-label="Remove ${esc(c.label)}">${esc(c.label)} ✕</button>`),...attach.map((a,i)=>`<button type="button" class="chip" data-att="${i}" aria-label="Remove ${esc(a.name)}">${esc(a.name)} ✕</button>`)].join('')}
+function renderCtx(){$('#ctx').innerHTML=[...ctxChips.map((c,i)=>`<button type="button" class="chip" data-ctx="${i}" aria-label="Remove ${esc(c.label)}">${esc(c.label)} ✕</button>`),...attach.map((a,i)=>a.pages?`<span class="pdf-pill">${esc(a.name)} · ${a.pages}p <button type="button" class="ghost" data-att="${i}" aria-label="Remove ${esc(a.name)}">✕</button></span>`:`<button type="button" class="chip" data-att="${i}" aria-label="Remove ${esc(a.name)}">${esc(a.name)} ✕</button>`)].join('')}
 
 /* conversations */
 function newConvo(){originals=[];cur={id:uid(),title:'New chat',mode:curMode,msgs:[],updated:Date.now()};renderMsgs();setOrb('idle')}
@@ -1934,13 +1958,14 @@ const baseOf=pid=>(S.settings.bases[pid]||PROVIDERS[pid].base||'').replace(/\/$/
 function hdrs(pid){const k=getKey(pid),P=PROVIDERS[pid];if(P.kind==='anthropic')return{'x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','content-type':'application/json'};const h={'content-type':'application/json'};if(k)h.Authorization='Bearer '+k;if(pid==='openrouter'){h['HTTP-Referer']=location.origin.startsWith('http')?location.origin:'https://iris.local';h['X-Title']='Iris'}return h}
 function setBanner(m){const b=$('#statusBanner'),t=$('#statusBannerTxt');if(!b||!t)return;if(m){t.textContent=m;b.hidden=false}else{t.textContent='';b.hidden=true}}
 function parseRetryAfter(v){if(!v)return null;const n=Number(v);if(Number.isFinite(n)&&n>=0)return Math.min(Math.max(500,Math.round(n*1000)),60000);const d=Date.parse(v);if(!Number.isNaN(d))return Math.min(Math.max(500,d-Date.now()),60000);return null}
-function sleepWithCountdown(ms,attempt,maxRetries,signal){
+function sleepWithCountdown(ms,attempt,maxRetries,signal,status=429){
  if(signal?.aborted)return Promise.reject(new DOMException('Aborted','AbortError'));
  return new Promise((res,rej)=>{
   const end=Date.now()+ms;
+  const label=status===503?'Gemini is temporarily unavailable (503)':'Gemini is busy right now (rate limit 429)';
   const tick=()=>{
    const rem=Math.max(1,Math.ceil((end-Date.now())/1000));
-   setBanner(`Gemini is busy right now (rate limit 429). Waiting calmly ${rem} s before retry ${attempt} of ${maxRetries}…`);
+   setBanner(`${label}. Waiting calmly ${rem} s before retry ${attempt} of ${maxRetries}…`);
    setOrb('think',`Retrying in ${rem}s…`);
   };
   tick();
@@ -1951,18 +1976,18 @@ function sleepWithCountdown(ms,attempt,maxRetries,signal){
   signal?.addEventListener('abort',onAbort,{once:true});
  });
 }
-async function geminiFetch(url,init={},maxRetries=4){
+async function geminiFetch(url,init={},maxRetries=3){
  let showed=false;
  try{
   for(let attempt=0;attempt<=maxRetries;attempt++){
    const r=await fetch(url,init);
-   if(r.status!==429||attempt===maxRetries){if(showed){setBanner('');setOrb(busy?'think':'idle')}return r}
+   if((r.status!==429&&r.status!==503)||attempt===maxRetries){if(showed){setBanner('');setOrb(busy?'think':'idle')}return r}
    const ra=parseRetryAfter(r.headers?.get?.('Retry-After'));
    const expBase=1200*Math.pow(2,attempt);
    const jitter=Math.round(Math.random()*expBase*0.5);
    const waitMs=ra!=null?Math.min(60000,ra+Math.round(Math.random()*400)):Math.min(45000,expBase+jitter);
    showed=true;
-   await sleepWithCountdown(waitMs,attempt+1,maxRetries,init.signal);
+   await sleepWithCountdown(waitMs,attempt+1,maxRetries,init.signal,r.status);
   }
  }catch(e){if(showed)setBanner('');throw e}
 }
@@ -2243,6 +2268,143 @@ async function runIntent(intent,rawText){
  if(hf.on)setTimeout(()=>{if(!hf.paused)hfLoop()},600);
  return{handled:true};
 }
+
+/* Intuitive Briefings (offline-cached, local + Wattle Google Bridge synthesis) */
+const BRIEF_CACHE_KEY='iris-briefing-cache';
+let briefLastData=null,briefTop3Only=false;
+function getCachedBriefing(){try{const raw=localStorage.getItem(BRIEF_CACHE_KEY);return raw?JSON.parse(raw):null}catch(e){return null}}
+function saveCachedBriefing(b){try{localStorage.setItem(BRIEF_CACHE_KEY,JSON.stringify(b))}catch(e){}}
+function renderBriefing(b){
+ const body=$('#briefBody'),st=$('#briefStatus');if(!body||!st)return;
+ if(!b){body.innerHTML='<p class="muted">No briefing cached yet. Tap Refresh briefing when ready.</p>';st.textContent='Empty';st.className='acard-badge warn';return}
+ briefLastData=b;
+ const offline=!navigator.onLine||b.fromCache;
+ st.textContent=offline?'Cached · Offline':'Ready · '+new Date(b.t).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'});
+ st.className='acard-badge '+(offline?'warn':'ok');
+ const sec=(title,items)=>items.length?`<div class="brief-sec"><h3>${esc(title)}</h3><ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'';
+ const top=briefTop3Only?(b.priorities||[]).slice(0,3):(b.priorities||[]);
+ body.innerHTML=sec('Top Priorities',top)+(briefTop3Only?'':sec('Schedule & Deadlines',b.schedule||[])+sec('Quick Wins',b.quickWins||[])+sec('Context Notes',b.context||[]))||'<p class="muted">All clear for today. Add a task or note to populate your briefing.</p>';
+}
+async function buildDailyBriefing(forceRefresh=false){
+ const st=$('#briefStatus');
+ if(!forceRefresh&&!navigator.onLine){const c=getCachedBriefing();if(c){c.fromCache=true;renderBriefing(c);return c}}
+ if(st){st.textContent='Updating…';st.className='acard-badge warn'}
+ const openTasks=(S.tasks||[]).filter(t=>!t.done);
+ const priorities=openTasks.filter(t=>t.pri==='high'||/plan my day|urgent|today|important/i.test(t.text)).map(t=>t.text+(t.due?' (due '+t.due+')':'')).slice(0,6);
+ if(!priorities.length)priorities.push(...openTasks.slice(0,3).map(t=>t.text+(t.due?' (due '+t.due+')':'')));
+ const quickWins=openTasks.filter(t=>!priorities.some(p=>p.startsWith(t.text))).slice(0,4).map(t=>t.text);
+ const schedule=[];
+ const now=Date.now(),horizon=now+36*3600*1000;
+ (S.reminders||[]).filter(r=>!r.done&&(!r.at||r.at<=horizon)).slice(0,5).forEach(r=>{
+  const when=r.at?new Date(r.at).toLocaleString('en-AU',{weekday:'short',hour:'2-digit',minute:'2-digit'}):'Today';
+  schedule.push(`${when}: ${r.text}`);
+ });
+ openTasks.filter(t=>t.due).slice(0,4).forEach(t=>schedule.push(`Due ${t.due}: ${t.text}`));
+ const context=[];
+ const lastCi=(S.checkins||[])[0];
+ if(lastCi)context.push(`Latest check-in: Mood ${lastCi.mood}/5, Energy ${lastCi.energy}/5${lastCi.sleep?', Sleep '+lastCi.sleep+'h':''}`);
+ (S.notes||[]).slice(0,3).forEach(n=>context.push((n.title?n.title+': ':'')+(n.text||'').slice(0,110)));
+ const pdfs=attach.filter(a=>a.pages);
+ if(pdfs.length)context.push(`Attached PDFs: ${pdfs.map(p=>`${p.name} (${p.pages}p)`).join(', ')}`);
+ if(navigator.onLine&&typeof bridgeReady==='function'&&bridgeReady()){
+  try{
+   const end=new Date(horizon);
+   const cal=await bridgeCall('calendar.listEvents',{timeMin:new Date().toISOString(),timeMax:end.toISOString(),maxResults:6});
+   (cal.events||cal.items||[]).forEach(ev=>schedule.push(`Calendar: ${ev.summary||'Event'}${ev.start?.dateTime?' ('+new Date(ev.start.dateTime).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'})+')':''}`));
+  }catch(e){}
+  try{
+   const gm=await bridgeCall('gmail.listRecent',{maxResults:3,query:'is:unread'});
+   const cnt=(gm.messages||[]).length;
+   if(cnt)context.push(`Gmail: ${cnt} unread priority message${cnt===1?'':'s'} via Wattle Google Bridge`);
+  }catch(e){}
+ }
+ const data={t:Date.now(),fromCache:false,priorities,schedule,quickWins,context};
+ saveCachedBriefing(data);
+ renderBriefing(data);
+ return data;
+}
+function briefingAsText(b){
+ if(!b)return 'No briefing available.';
+ const parts=[];
+ if(b.priorities?.length)parts.push('Top Priorities: '+b.priorities.join('; '));
+ if(b.schedule?.length)parts.push('Schedule and Deadlines: '+b.schedule.join('; '));
+ if(b.quickWins?.length)parts.push('Quick Wins: '+b.quickWins.join('; '));
+ if(b.context?.length)parts.push('Context Notes: '+b.context.join('; '));
+ return parts.join('. ')||'All clear for today.';
+}
+
+/* Client-side PDF Attachment Reading (lazy PDF.js, no binary persistence) */
+let pdfJsPromise=null;
+function loadPdfJs(){
+ if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
+ if(pdfJsPromise)return pdfJsPromise;
+ pdfJsPromise=new Promise((res,rej)=>{
+  const s=document.createElement('script');
+  s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  s.onload=()=>{if(window.pdfjsLib){window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(window.pdfjsLib)}else rej(new Error('PDF.js failed to initialise'))};
+  s.onerror=()=>rej(new Error('Could not load PDF reader. Check your internet connection.'));
+  document.head.appendChild(s);
+ });
+ return pdfJsPromise;
+}
+async function handlePdfFiles(fileList){
+ const files=Array.from(fileList||[]).filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+ if(!files.length)return;
+ for(const f of files){
+  if(f.size>20*1024*1024){toast(`${f.name} is over 20 MB. Please choose a smaller PDF.`);continue}
+  try{
+   setBanner(`Reading ${f.name} locally…`);
+   const pdfjs=await loadPdfJs();
+   const buf=await f.arrayBuffer();
+   const doc=await pdfjs.getDocument({data:new Uint8Array(buf)}).promise;
+   const maxPages=Math.min(doc.numPages,40);
+   let out=[];
+   for(let p=1;p<=maxPages;p++){
+    const page=await doc.getPage(p);
+    const tc=await page.getTextContent();
+    const line=tc.items.map(it=>it.str).join(' ').replace(/\s+/g,' ').trim();
+    if(line)out.push(`[Page ${p}] ${line}`);
+    if(out.join('\n').length>45000)break;
+   }
+   let text=out.join('\n').slice(0,45000);
+   if(!text.trim()){
+    text=`[Scanned or image-only PDF: ${f.name}, ${doc.numPages} pages. No selectable text was found locally.]`;
+    toast(`${f.name} appears to be scanned/image-only; limited text extracted.`);
+   }
+   if(doc.numPages>maxPages)text+=`\n[Truncated at ${maxPages} of ${doc.numPages} pages for speed.]`;
+   attach.push({name:f.name,mime:'text/plain',pages:doc.numPages,textContent:text});
+   renderCtx();
+   toast(`Attached ${f.name} (${doc.numPages} pages)`);
+  }catch(e){toast(`Could not read ${f.name}: ${e.message}`)}
+  finally{setBanner('')}
+ }
+}
+
+function initBriefingAndPdf(){
+ const pdfIn=$('#pdfFile');
+ $('#bPdf')?.addEventListener('click',()=>pdfIn?.click());
+ $('#bBriefPdf')?.addEventListener('click',()=>{pdfIn?.click()});
+ pdfIn?.addEventListener('change',async e=>{await handlePdfFiles(e.target.files);e.target.value='';if($('#v-today')?.classList.contains('on'))buildDailyBriefing(false)});
+ $('#bBriefRefresh')?.addEventListener('click',()=>buildDailyBriefing(true));
+ $('#bBriefTop3')?.addEventListener('click',()=>{briefTop3Only=!briefTop3Only;$('#bBriefTop3').textContent=briefTop3Only?'Show full briefing':'Focus on top 3';renderBriefing(briefLastData||getCachedBriefing())});
+ $('#bBriefChecklist')?.addEventListener('click',async()=>{
+  const b=briefLastData||getCachedBriefing();if(!b)return toast('Refresh briefing first.');
+  const items=[...(b.priorities||[]).slice(0,3),...(b.quickWins||[]).slice(0,2)];
+  let added=0;
+  for(const txt of items){const cleanTxt=txt.replace(/\s*\(due [^)]+\)$/,'').trim();if(cleanTxt&&!(S.tasks||[]).some(t=>t.text.toLowerCase()===cleanTxt.toLowerCase())){S.tasks.unshift({id:uid(),text:cleanTxt,done:false,t:Date.now()});added++}}
+  if(added){await save('tasks');if(typeof renderTasks==='function')renderTasks();toast(`Added ${added} item${added===1?'':'s'} to Tasks.`)}else toast('All top briefing items are already in Tasks.');
+ });
+ $('#bBriefSpeak')?.addEventListener('click',()=>{
+  if(window.speechSynthesis?.speaking){window.speechSynthesis.cancel();return}
+  const b=briefLastData||getCachedBriefing();
+  if(typeof speak==='function')speak(briefingAsText(b));
+ });
+ window.addEventListener('online',()=>buildDailyBriefing(false));
+ window.addEventListener('offline',()=>{const c=getCachedBriefing();if(c){c.fromCache=true;renderBriefing(c)}});
+ const cached=getCachedBriefing();if(cached)renderBriefing(cached);
+ setTimeout(()=>buildDailyBriefing(false),250);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initBriefingAndPdf);else initBriefingAndPdf();
 
 /* send */
 const SENDICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
