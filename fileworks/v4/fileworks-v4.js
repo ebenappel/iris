@@ -188,44 +188,27 @@ function base64ToBytes(b64){
   return out;
 }
 
-/* ---------- Template Gallery Data (14 Australian English Templates across 6 categories) ---------- */
-const TEMPLATE_CATS=['All','Letters','Medical/NDIS','Resumes','Forms','Flyers','Checklists'];
-const TEMPLATES=[
-  {id:'tpl-blank',title:'Blank Document',cat:'Letters',accent:'#1a56db',bg:'#e8f1ff',sub:'Clean white page ready to write',
-   html:'<h1>Untitled Document</h1><p>Start typing or tap the microphone to dictate…</p>'},
-  {id:'tpl-formal-letter',title:'Formal Letter',cat:'Letters',accent:'#1d4ed8',bg:'#dbeafe',sub:'Australian formal correspondence',
-   html:'<p><strong>Your Name</strong><br>123 Collins Street, Melbourne VIC 3000<br>email@example.com.au</p><p>'+fmtDateAU(Date.now())+'</p><p><strong>Recipient Name</strong><br>Organisation Name</p><p>Dear Sir or Madam,</p><p>I am writing regarding [subject]. Please find the relevant details outlined below.</p><ul><li>Key point one</li><li>Key point two</li></ul><p>Thank you for your time and assistance.</p><p>Yours faithfully,<br><strong>Your Name</strong></p>'},
-  {id:'tpl-cover-letter',title:'Job Cover Letter',cat:'Letters',accent:'#2563eb',bg:'#e0e7ff',sub:'Application letter for AU roles',
-   html:'<h1>Cover Letter — [Role Title]</h1><p>'+fmtDateAU(Date.now())+'</p><p>Dear Hiring Manager,</p><p>I am excited to apply for the [Role Title] position at [Organisation]. With strong experience across [key skill 1] and [key skill 2], I would welcome the opportunity to contribute to your team.</p><p>Kind regards,<br><strong>Your Name</strong></p>'},
-  {id:'tpl-ndis-support',title:'NDIS Support Letter',cat:'Medical/NDIS',accent:'#0f766e',bg:'#ccfbf1',sub:'Participant plan review & evidence',
-   html:'<h1>NDIS Plan Review Support Letter</h1><p><strong>Participant Name:</strong> [Full Name]<br><strong>NDIS Number:</strong> [9-digit number]<br><strong>Date:</strong> '+fmtDateAU(Date.now())+'</p><h2>1. Current Functional Capacity</h2><p>Outline daily living supports, communication needs, and mobility considerations.</p><h2>2. Goals &amp; Reasonable and Necessary Supports</h2><ul><li>Core Supports: [Detail hours and frequency]</li><li>Capacity Building: [Allied health / therapy recommendations]</li></ul><h2>3. Sign-off</h2><p>Prepared by: [Name / Role / Provider Registration]</p>'},
-  {id:'tpl-med-summary',title:'Medical & Medication Summary',cat:'Medical/NDIS',accent:'#047857',bg:'#d1fae5',sub:'GP, specialists, allergies & meds',
-   html:'<h1>Personal Medical &amp; Medication Summary</h1><p><strong>Full Name:</strong> [Name] &nbsp;|&nbsp; <strong>DOB:</strong> [DD/MM/YYYY] &nbsp;|&nbsp; <strong>Medicare:</strong> [Number]</p><h2>Allergies &amp; Alerts</h2><p>List medication or food allergies clearly.</p><h2>Current Medications</h2><table><tr><th>Medication</th><th>Dose</th><th>Schedule</th></tr><tr><td>Example Med</td><td>10 mg</td><td>Morning with food</td></tr></table><h2>Care Team Contacts</h2><p>GP Clinic: [Name &amp; Phone] · Emergency Contact: [Name &amp; Phone]</p>'},
-  {id:'tpl-allied-note',title:'Allied Health Progress Note',cat:'Medical/NDIS',accent:'#0d9488',bg:'#e0f5f7',sub:'SOAP format clinical note',
-   html:'<h1>Allied Health Progress Note (SOAP)</h1><p><strong>Client:</strong> [Name] &nbsp;|&nbsp; <strong>Date:</strong> '+fmtDateAU(Date.now())+'</p><h2>Subjective</h2><p>Client and family update since last session.</p><h2>Objective</h2><p>Observations, measures, and activities completed.</p><h2>Assessment</h2><p>Progress towards NDIS / therapy goals.</p><h2>Plan</h2><p>Next session focus and home practice.</p>'},
-  {id:'tpl-au-resume',title:'Australian Resume',cat:'Resumes',accent:'#6d28d9',bg:'#f1ebff',sub:'Clean modern CV (en-AU)',
-   html:'<h1>Your Full Name</h1><p>Sydney NSW · 0400 000 000 · name@example.com.au</p><h2>Professional Summary</h2><p>Dedicated professional with proven skills in organisation, communication, and delivering high-quality outcomes.</p><h2>Experience</h2><h3>Role Title — Organisation (2023–Present)</h3><ul><li>Delivered key project outcomes ahead of schedule.</li><li>Collaborated with stakeholders to streamline workflows.</li></ul><h2>Education &amp; Licences</h2><p>Qualification — Institution (Year)</p><h2>Referees</h2><p>Available upon request.</p>'},
-  {id:'tpl-career-cv',title:'Skills-First Resume',cat:'Resumes',accent:'#7c3aed',bg:'#ede9fe',sub:'Highlights core capabilities',
-   html:'<h1>Your Name</h1><p>Melbourne VIC · name@example.com.au</p><h2>Core Capabilities</h2><ul><li><strong>Administration &amp; Documentation:</strong> Record keeping, reporting, scheduling.</li><li><strong>Digital Literacy:</strong> PDF workflows, spreadsheets, accessibility tools.</li></ul><h2>Work History</h2><p>Role — Organisation (Dates)</p>'},
-  {id:'tpl-intake-form',title:'Client Intake Form',cat:'Forms',accent:'#b45309',bg:'#fef3c7',sub:'Contact, consent & preferences',
-   html:'<h1>Client Intake &amp; Consent Form</h1><p><strong>Date:</strong> '+fmtDateAU(Date.now())+'</p><table><tr><th>Field</th><th>Details</th></tr><tr><td>Full Name</td><td></td></tr><tr><td>Preferred Phone / Email</td><td></td></tr><tr><td>Emergency Contact</td><td></td></tr><tr><td>Communication Preferences</td><td></td></tr></table><h2>Consent</h2><p>I confirm the details provided above are accurate and consent to my information being used for service delivery.</p><p>Signature: _______________________ &nbsp; Date: ____/____/______</p>'},
-  {id:'tpl-incident-form',title:'Incident & Feedback Form',cat:'Forms',accent:'#c2410c',bg:'#ffedd5',sub:'Structured record & follow-up',
-   html:'<h1>Incident / Feedback Report</h1><p><strong>Date of Event:</strong> '+fmtDateAU(Date.now())+'<br><strong>Location:</strong> [Address / Setting]</p><h2>Summary of What Happened</h2><p>Describe factual observations clearly and objectively.</p><h2>Immediate Actions Taken</h2><p>Record first aid, notifications, or immediate steps taken.</p><h2>Follow-up Required</h2><ul><li>Action item 1 — Owner &amp; Due Date</li></ul>'},
-  {id:'tpl-event-flyer',title:'Community Event Flyer',cat:'Flyers',accent:'#be123c',bg:'#ffe4e6',sub:'Bold heading, date & RSVP',
-   html:'<h1>Community Morning Tea &amp; Workshop</h1><p><strong>Join us for a welcoming local catch-up!</strong></p><h2>Event Details</h2><ul><li><strong>When:</strong> Saturday, 10:00 am – 12:00 pm</li><li><strong>Where:</strong> Local Community Centre, Main Hall</li><li><strong>Cost:</strong> Free entry — tea, coffee &amp; light refreshments provided</li></ul><p><strong>RSVP:</strong> Call 0400 000 000 or email hello@example.com.au</p>'},
-  {id:'tpl-notice-flyer',title:'Notice / Information Poster',cat:'Flyers',accent:'#db2777',bg:'#fce7f3',sub:'Clear notice for noticeboards',
-   html:'<h1>Important Notice</h1><p><strong>Effective from:</strong> '+fmtDateAU(Date.now())+'</p><p>Please note the updated hours and access arrangements below.</p><ul><li>Monday to Friday: 8:30 am – 5:00 pm</li><li>Accessibility: Step-free entrance via North Street</li></ul><p>For enquiries, please contact reception.</p>'},
-  {id:'tpl-care-checklist',title:'Care & Admin Checklist',cat:'Checklists',accent:'#0369a1',bg:'#e0f2fe',sub:'Weekly tasks & appointments',
-   html:'<h1>Weekly Care &amp; Admin Checklist</h1><p><strong>Week commencing:</strong> '+fmtDateAU(Date.now())+'</p><ul><li>☐ Confirm upcoming GP / specialist appointments</li><li>☐ Check prescriptions and repeat scripts</li><li>☐ File receipts and NDIS invoices in FileWorks</li><li>☐ Review school / family calendar for next week</li><li>☐ Back up important documents to Google Drive</li></ul>'},
-  {id:'tpl-meeting-checklist',title:'Meeting Agenda & Actions',cat:'Checklists',accent:'#334155',bg:'#eef2f7',sub:'Agenda items & action checklist',
-   html:'<h1>Meeting Agenda &amp; Action List</h1><p><strong>Date:</strong> '+fmtDateAU(Date.now())+' &nbsp;|&nbsp; <strong>Attendees:</strong> [Names]</p><h2>Agenda</h2><ol><li>Welcome &amp; apologies</li><li>Review of previous actions</li><li>Key decisions &amp; next steps</li></ol><h2>Action Checklist</h2><ul><li>☐ [Action 1] — Owner: [Name]</li><li>☐ [Action 2] — Owner: [Name]</li></ul>'}
-];
+/* ---------- Wattle Suite Template Library v3.0.0 Integration (200 AU Templates, 10 Categories) ---------- */
+const WT=window.WATTLE_TEMPLATES;
+const TEMPLATE_CATS=['All'].concat(WT?WT.categories.map(c=>c.name):[]);
+const TEMPLATES=WT?WT.forApp('fileworks'):[];
+
+function ensureA4PrintCss(cssText){
+  const css=cssText||(WT&&WT.printCss)||'';
+  if(!css)return;
+  let st=document.getElementById('fw4A4PrintCss');
+  if(!st){st=E('style');st.id='fw4A4PrintCss';document.head.appendChild(st);}
+  if(st.textContent!==css)st.textContent=css;
+}
 
 /* ---------- App State ---------- */
 const state={
   tab:'home',
   homeSub:'recent',
   createCat:'All',
+  createQuery:'',
+  pendingAiPrompt:'',
+  pendingAiTitle:'',
   toolsCat:'all',
   toolsQuery:'',
   spaceSelected:new Set(),
@@ -408,13 +391,391 @@ function exitDocMode(){
   setActiveTab(state.tab||'home');
 }
 
-function openTemplateDoc(tpl){
-  const safe=DOMPurify.sanitize(tpl.html);
+/* ---------- Local JSON Backup (My Details + Saved Drafts; excludes secrets) ---------- */
+const WW_PREFIX='wattle-v1:FileWorks:';
+const JSON_BACKUP_MAX_BYTES=8*1024*1024;
+
+function cleanProfileObj(p){
+  const src=(p&&typeof p==='object')?p:{};
+  return {
+    fullName:String(src.fullName||'').trim().slice(0,200),
+    address:String(src.address||'').trim().slice(0,400),
+    phone:String(src.phone||'').trim().slice(0,80),
+    email:String(src.email||'').trim().slice(0,200)
+  };
+}
+
+function sanitizeBackupHtml(html){
+  if(typeof html!=='string'||!html)return '';
+  try{if(typeof DOMPurify!=='undefined'&&DOMPurify.sanitize)return DOMPurify.sanitize(html);}catch(e){}
+  return html.replace(new RegExp('<script[\\s\\S]*?<\\x2fscript>','gi'),'');
+}
+
+function serialiseDraftRecord(d,source){
+  if(!d||typeof d!=='object')return null;
+  const kind=String(d.kind||'text');
+  if(!['text','csv'].includes(kind))return null;
+  const out={
+    name:String(d.name||'Untitled.docx').slice(0,160),
+    ext:String(d.ext||(d.rich?'docx':'txt')).replace(/[^a-z0-9]/gi,'').slice(0,10)||'txt',
+    kind,
+    rich:!!d.rich,
+    text:String(d.text||''),
+    savedAt:Number(d.savedAt||d.openedAt||Date.now())||Date.now(),
+    source:source||'open'
+  };
+  if(out.rich&&typeof d.html==='string')out.html=sanitizeBackupHtml(d.html);
+  if(kind==='csv'&&Array.isArray(d.rows))out.rows=d.rows.slice(0,20000).map(r=>Array.isArray(r)?r.slice(0,200).map(c=>c==null?'':String(c)):[]);
+  if(typeof d.templateId==='string'&&d.templateId)out.templateId=d.templateId.slice(0,64);
+  if(Array.isArray(d.comments)&&d.comments.length)out.comments=d.comments.slice(0,100).map(c=>({author:String(c&&c.author||'You').slice(0,80),text:String(c&&c.text||'').slice(0,2000),time:Number(c&&c.time||Date.now())||Date.now()}));
+  return out;
+}
+
+async function buildLocalJsonBackup(){
+  const profile=WT?WT.getProfile():cleanProfileObj(storeJson('wattle_profile',{}));
+  const drafts=[];
+  const seenKeys=new Set();
+  const pushDraft=(rec)=>{
+    if(!rec)return;
+    const sig=rec.name+'|'+rec.kind+'|'+rec.text.length+'|'+(rec.html||'').length+'|'+rec.text.slice(0,80);
+    if(seenKeys.has(sig))return;
+    seenKeys.add(sig);
+    drafts.push(rec);
+  };
+  if(typeof files!=='undefined'&&Array.isArray(files)){
+    files.forEach(f=>pushDraft(serialiseDraftRecord(f,'open')));
+  }
+  if(typeof dbOp==='function'){
+    try{
+      const saved=await dbOp('readonly',s=>s.getAll());
+      (Array.isArray(saved)?saved:[]).forEach(d=>pushDraft(serialiseDraftRecord(d,'recovery')));
+    }catch(e){}
+  }
+  const wwDrafts=storeJson(WW_PREFIX+'drafts',[]);
+  const wwWords=storeJson(WW_PREFIX+'words',[]);
+  const wwPairs=storeJson(WW_PREFIX+'stylePairs',[]);
+  const wwClips=storeJson(WW_PREFIX+'clips',[]);
+  return {
+    format:'FW4-JSON-1',
+    app:'FileWorks',
+    version:'4.0.0',
+    templatesVersion:(WT&&WT.version)||'3.0.0',
+    exportedAt:new Date().toISOString(),
+    profile:cleanProfileObj(profile),
+    drafts,
+    wattleWrite:{
+      format:'WW1',
+      drafts:Array.isArray(wwDrafts)?wwDrafts:[],
+      words:Array.isArray(wwWords)?wwWords:[],
+      pairs:Array.isArray(wwPairs)?wwPairs:[],
+      clips:Array.isArray(wwClips)?wwClips:[]
+    },
+    starred:storeJson(LS_KEYS.starred,[]),
+    recents:storeJson(LS_KEYS.recents,[])
+  };
+}
+
+async function exportLocalJsonBackup(){
+  const payload=await buildLocalJsonBackup();
+  const json=JSON.stringify(payload,null,2);
+  const filename='FileWorks-Backup-'+new Date().toISOString().slice(0,10)+'.json';
+  if(window.IrisNative&&typeof window.IrisNative.saveFile==='function'){
+    window.IrisNative.saveFile(filename,'application/json',json);
+  }else if(typeof download==='function'){
+    download(new Blob([json],{type:'application/json'}),filename);
+  }else{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    a.download=filename;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  }
+  toast('Exported local JSON backup: '+filename);
+  return {filename,json,payload};
+}
+
+async function applyLocalJsonBackup(raw){
+  if(typeof raw==='string'&&raw.length>JSON_BACKUP_MAX_BYTES){
+    throw new Error('Choose a valid FileWorks or WattleWrite JSON backup under 8 MB.');
+  }
+  let data;
+  try{data=typeof raw==='string'?JSON.parse(raw):raw;}catch(e){
+    throw new Error('Choose a valid FileWorks or WattleWrite JSON backup under 8 MB.');
+  }
+  if(!data||typeof data!=='object'||Array.isArray(data)){
+    throw new Error('Choose a valid FileWorks or WattleWrite JSON backup under 8 MB.');
+  }
+  const isFw4=data.format==='FW4-JSON-1';
+  const isWw1=data.format==='WW1';
+  const isProfileOnly=!isFw4&&!isWw1&&((data.profile&&typeof data.profile==='object')||['fullName','address','phone','email'].some(k=>typeof data[k]==='string'));
+  if(!isFw4&&!isWw1&&!isProfileOnly){
+    throw new Error('Choose a valid FileWorks or WattleWrite JSON backup under 8 MB.');
+  }
+
+  let profileRestored=false,draftsRestored=0,wattleWriteDraftsRestored=0;
+
+  /* 1. Restore My Details (wattle_profile) */
+  const rawProf=isFw4?data.profile:(isProfileOnly?(data.profile||data):null);
+  if(rawProf&&typeof rawProf==='object'){
+    const cleaned=cleanProfileObj(rawProf);
+    if(cleaned.fullName||cleaned.address||cleaned.phone||cleaned.email){
+      if(WT)WT.saveProfile(cleaned);else saveJson('wattle_profile',cleaned);
+      updateMyDetailsBtnLabel();
+      profileRestored=true;
+    }
+  }
+
+  /* 2. Restore FileWorks text/rich/csv drafts */
+  if(isFw4&&Array.isArray(data.drafts)){
+    const existing=new Set((typeof files!=='undefined'&&Array.isArray(files)?files:[]).map(f=>f.name+'|'+(f.text||'').length+'|'+(f.text||'').slice(0,80)));
+    for(const item of data.drafts.slice(0,100)){
+      const rec=serialiseDraftRecord(item,'backup');
+      if(!rec)continue;
+      const sig=rec.name+'|'+rec.text.length+'|'+rec.text.slice(0,80);
+      if(existing.has(sig))continue;
+      existing.add(sig);
+      const docObj={
+        name:rec.name,
+        ext:rec.ext,
+        kind:rec.kind,
+        rich:rec.rich,
+        text:rec.text,
+        openedAt:rec.savedAt,
+        comments:rec.comments||[]
+      };
+      if(rec.rich){
+        docObj.html=sanitizeBackupHtml(rec.html||'');
+        docObj.printCss=(WT&&WT.printCss)||'';
+      }
+      if(rec.kind==='csv'&&Array.isArray(rec.rows))docObj.rows=rec.rows;
+      if(rec.templateId)docObj.templateId=rec.templateId;
+      if(typeof addNew==='function'){
+        addNew(docObj);
+        if(typeof saveDraft==='function'&&typeof cur!=='undefined'&&cur){
+          try{await saveDraft(cur);}catch(e){}
+        }
+      }
+      draftsRestored++;
+    }
+  }
+
+  /* 3. Restore embedded WattleWrite drafts & writing preferences (WW1) */
+  const ww=isWw1?data:(isFw4&&data.wattleWrite&&typeof data.wattleWrite==='object'?data.wattleWrite:null);
+  if(ww){
+    if(Array.isArray(ww.drafts)&&ww.drafts.length){
+      const curWw=storeJson(WW_PREFIX+'drafts',[]);
+      const safeCur=Array.isArray(curWw)?curWw:[];
+      const existingWw=new Set(safeCur.map(d=>String(d&&d.title||'')+'|'+String(d&&d.text||'')));
+      const added=[];
+      for(const d of ww.drafts.slice(0,200)){
+        if(!d||typeof d!=='object'||typeof d.title!=='string'||typeof d.text!=='string')continue;
+        const sig=d.title+'|'+d.text;
+        if(existingWw.has(sig))continue;
+        existingWw.add(sig);
+        const id=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('ww-'+Date.now()+'-'+Math.random().toString(36).slice(2,8));
+        added.push({
+          id,
+          date:Number(d.date)||Date.now(),
+          title:d.title.slice(0,200),
+          text:d.text,
+          html:typeof d.html==='string'?sanitizeBackupHtml(d.html):null,
+          source:typeof d.source==='string'?d.source.slice(0,120):null,
+          history:Array.isArray(d.history)?d.history.filter(h=>h&&typeof h.text==='string').slice(0,20).map(h=>({date:Number(h.date)||Date.now(),text:h.text})):[]
+        });
+      }
+      if(added.length){
+        saveJson(WW_PREFIX+'drafts',added.concat(safeCur));
+        wattleWriteDraftsRestored=added.length;
+      }
+    }
+    if(Array.isArray(ww.words)&&ww.words.length){
+      const merged=[...new Set([...(storeJson(WW_PREFIX+'words',[])||[]),...ww.words.filter(w=>typeof w==='string'&&w.trim()).map(w=>w.trim().slice(0,80))])];
+      saveJson(WW_PREFIX+'words',merged);
+    }
+    if(Array.isArray(ww.pairs)&&ww.pairs.length){
+      const curPairs=storeJson(WW_PREFIX+'stylePairs',[]);
+      const valid=ww.pairs.filter(p=>Array.isArray(p)&&p.length===2&&p.every(k=>typeof k==='string'&&k.trim()&&k.length<=100));
+      const seenP=new Set((Array.isArray(curPairs)?curPairs:[]).map(p=>p[0]+'->'+p[1]));
+      const nextPairs=(Array.isArray(curPairs)?curPairs:[]).slice();
+      valid.forEach(p=>{const k=p[0]+'->'+p[1];if(!seenP.has(k)){seenP.add(k);nextPairs.push([p[0].trim(),p[1].trim()]);}});
+      saveJson(WW_PREFIX+'stylePairs',nextPairs);
+    }
+    if(Array.isArray(ww.clips)&&ww.clips.length){
+      const curClips=storeJson(WW_PREFIX+'clips',[]);
+      const valid=ww.clips.filter(s=>s&&typeof s.name==='string'&&typeof s.text==='string');
+      const seenC=new Set((Array.isArray(curClips)?curClips:[]).map(s=>s.name+'|'+s.text));
+      const nextClips=(Array.isArray(curClips)?curClips:[]).slice();
+      valid.forEach(s=>{const k=s.name+'|'+s.text;if(!seenC.has(k)){seenC.add(k);nextClips.push({name:s.name.slice(0,120),text:s.text});}});
+      saveJson(WW_PREFIX+'clips',nextClips);
+    }
+  }
+
+  /* 4. Merge non-secret v4 metadata */
+  if(isFw4&&Array.isArray(data.starred)){
+    const merged=[...new Set([...(storeJson(LS_KEYS.starred,[])||[]),...data.starred.filter(x=>typeof x==='string').slice(0,200)])];
+    saveJson(LS_KEYS.starred,merged);
+  }
+  if(isFw4&&Array.isArray(data.recents)){
+    const curRec=storeJson(LS_KEYS.recents,[]);
+    const seenR=new Set((Array.isArray(curRec)?curRec:[]).map(r=>r&&r.name));
+    const merged=(Array.isArray(curRec)?curRec:[]).slice();
+    data.recents.forEach(r=>{if(r&&typeof r.name==='string'&&!seenR.has(r.name)){seenR.add(r.name);merged.push({name:r.name.slice(0,160),ext:String(r.ext||'').slice(0,10),kind:String(r.kind||'text').slice(0,16),ts:Number(r.ts)||Date.now()});}});
+    saveJson(LS_KEYS.recents,merged.slice(0,40));
+  }
+
+  try{if(document.getElementById('fw4HomeList'))renderHomeFiles();}catch(e){}
+  try{if(document.getElementById('fw4SpaceGrid'))renderSpacesPanel();}catch(e){}
+  try{if(document.getElementById('fw4TemplateGrid'))renderCreateGallery();}catch(e){}
+
+  return {profileRestored,draftsRestored,wattleWriteDraftsRestored};
+}
+
+async function importLocalJsonBackupFromFile(file){
+  if(!file)throw new Error('No backup file selected.');
+  if(file.size>JSON_BACKUP_MAX_BYTES)throw new Error('Choose a valid FileWorks or WattleWrite JSON backup under 8 MB.');
+  const text=await file.text();
+  const res=await applyLocalJsonBackup(text);
+  const parts=[];
+  if(res.profileRestored)parts.push('My Details');
+  if(res.draftsRestored)parts.push(res.draftsRestored+' document draft'+(res.draftsRestored===1?'':'s'));
+  if(res.wattleWriteDraftsRestored)parts.push(res.wattleWriteDraftsRestored+' WattleWrite draft'+(res.wattleWriteDraftsRestored===1?'':'s'));
+  toast(parts.length?('Restored '+parts.join(' and ')+'.'):'Backup checked — everything was already up to date.');
+  return res;
+}
+
+function pickLocalJsonBackup(onDone){
+  const inp=E('input');inp.type='file';inp.accept='.json,application/json';inp.hidden=true;
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0];inp.remove();
+    if(!f)return;
+    try{
+      const res=await importLocalJsonBackupFromFile(f);
+      if(typeof onDone==='function')onDone(res);
+    }catch(e){toast(e.message||'Could not import JSON backup.');}
+  };
+  document.body.append(inp);inp.click();
+}
+
+function openLocalJsonBackupModal(){
+  openModal('Local JSON Backup (My Details & Drafts)',(body,dlg)=>{
+    body.append(E('p','fw4-muted','Export your My Details template auto-fill profile (wattle_profile) and saved drafts to a local JSON file before updating or reinstalling the Android APK. Bridge tokens and API keys are never included and stay strictly in localStorage.'));
+    const stats=E('p','fw4-muted','Checking local data…');
+    stats.id='fw4BackupStats';
+    body.append(stats);
+    const row=E('div','fw4-btn-row');row.style.justifyContent='flex-start';
+    const expBtn=E('button','fw4-btn fw4-btn-primary','Export JSON backup');expBtn.type='button';expBtn.id='fw4ExportJsonBtn';
+    expBtn.onclick=async()=>{
+      try{await exportLocalJsonBackup();}catch(e){toast('Export failed: '+e.message);}
+    };
+    const impBtn=E('button','fw4-btn','Import JSON backup');impBtn.type='button';impBtn.id='fw4ImportJsonBtn';
+    impBtn.onclick=()=>pickLocalJsonBackup(()=>{dlg.close();});
+    row.append(expBtn,impBtn);
+    body.append(row);
+    buildLocalJsonBackup().then(b=>{
+      const hasProf=!!(b.profile.fullName||b.profile.address||b.profile.phone||b.profile.email);
+      stats.textContent='Ready to back up: '+(hasProf?'My Details saved':'My Details empty')+' · '+b.drafts.length+' FileWorks draft'+(b.drafts.length===1?'':'s')+' · '+b.wattleWrite.drafts.length+' WattleWrite draft'+(b.wattleWrite.drafts.length===1?'':'s')+'.';
+    }).catch(()=>{stats.textContent='Ready to export or import a local JSON backup.';});
+  },'fw4BackupDlg');
+}
+
+function openMyDetailsModal(onSaved){
+  const prof=WT?WT.getProfile():{fullName:'',address:'',phone:'',email:''};
+  openModal('My Details (Auto-Fill Templates)',(body,dlg)=>{
+    body.append(E('p','fw4-muted','Saved strictly in this browser’s localStorage (wattle_profile). Automatically fills {{FULL_NAME}}, {{ADDRESS}}, {{PHONE}}, {{EMAIL}}, and {{DATE_AU}} whenever you open a template.'));
+    const mk=(id,lbl,val,type='text',ph='')=>{
+      const w=E('div','fw4-field'),l=E('label',null,lbl),i=E('input');
+      l.htmlFor=id;i.id=id;i.type=type;i.value=val||'';i.placeholder=ph;
+      w.append(l,i);return [w,i];
+    };
+    const [wName,iName]=mk('fw4ProfFullName','Full Name',prof.fullName,'text','e.g. Jordan Taylor');
+    const [wAddr,iAddr]=mk('fw4ProfAddress','Postal / Street Address',prof.address,'text','e.g. 42 Wattletree Rd, Malvern VIC 3144');
+    const [wPhone,iPhone]=mk('fw4ProfPhone','Phone Number',prof.phone,'tel','e.g. 0412 345 678');
+    const [wEmail,iEmail]=mk('fw4ProfEmail','Email Address',prof.email,'email','e.g. jordan@example.com.au');
+    const preview=E('div','fw4-muted','Today’s Australian date ({{DATE_AU}}): '+(WT?WT.dateAU():fmtDateAU(Date.now())));
+
+    const row=E('div','fw4-btn-row');row.style.justifyContent='flex-start';
+    const saveBtn=E('button','fw4-btn fw4-btn-primary','Save My Details');saveBtn.type='button';saveBtn.id='fw4ProfSaveBtn';
+    saveBtn.onclick=()=>{
+      const next={fullName:iName.value,address:iAddr.value,phone:iPhone.value,email:iEmail.value};
+      if(WT)WT.saveProfile(next);else saveJson('wattle_profile',next);
+      updateMyDetailsBtnLabel();
+      dlg.close();
+      toast('My Details saved for template auto-fill');
+      if(typeof onSaved==='function')onSaved(next);
+    };
+    const clrBtn=E('button','fw4-btn fw4-btn-danger','Clear');clrBtn.type='button';clrBtn.id='fw4ProfClearBtn';
+    clrBtn.onclick=()=>{
+      try{localStorage.removeItem('wattle_profile');}catch(e){}
+      iName.value='';iAddr.value='';iPhone.value='';iEmail.value='';
+      updateMyDetailsBtnLabel();
+      toast('Cleared My Details');
+    };
+    row.append(saveBtn,clrBtn);
+
+    const bRow=E('div','fw4-btn-row');bRow.style.justifyContent='flex-start';
+    const expBtn=E('button','fw4-btn','Export JSON backup');expBtn.type='button';expBtn.id='fw4ProfExportJsonBtn';
+    expBtn.onclick=async()=>{
+      const next={fullName:iName.value,address:iAddr.value,phone:iPhone.value,email:iEmail.value};
+      if(next.fullName||next.address||next.phone||next.email){if(WT)WT.saveProfile(next);else saveJson('wattle_profile',next);updateMyDetailsBtnLabel();}
+      try{await exportLocalJsonBackup();}catch(e){toast('Export failed: '+e.message);}
+    };
+    const impBtn=E('button','fw4-btn','Import JSON backup');impBtn.type='button';impBtn.id='fw4ProfImportJsonBtn';
+    impBtn.onclick=()=>pickLocalJsonBackup(()=>{
+      const p=WT?WT.getProfile():storeJson('wattle_profile',{});
+      iName.value=p.fullName||'';iAddr.value=p.address||'';iPhone.value=p.phone||'';iEmail.value=p.email||'';
+      if(typeof onSaved==='function')onSaved(p);
+    });
+    bRow.append(expBtn,impBtn);
+
+    body.append(wName,wAddr,wPhone,wEmail,preview,row,bRow);
+  },'fw4MyDetailsDlg');
+}
+
+function updateMyDetailsBtnLabel(){
+  const btn=document.getElementById('fw4MyDetailsBtn');
+  if(!btn)return;
+  const p=WT?WT.getProfile():storeJson('wattle_profile',{});
+  btn.textContent=p&&p.fullName?('My Details · '+p.fullName.split(/\s+/)[0]):'My Details';
+}
+
+function openTemplateDoc(tplOrId){
+  const id=typeof tplOrId==='string'?tplOrId:(tplOrId&&tplOrId.id);
+  const rendered=(WT&&id&&WT.render(id))||tplOrId;
+  if(!rendered)return;
+
+  /* AI Spaces / Iris prompt templates route straight into Spaces prompt box ready to run */
+  if(rendered.aiPrompt&&!rendered.html){
+    state.pendingAiPrompt=rendered.aiPrompt;
+    state.pendingAiTitle=rendered.title;
+    if(!state.activeSpace&&files.length){
+      files.forEach(f=>state.spaceSelected.add(f.id));
+    }
+    setActiveTab('spaces');
+    const askInp=document.getElementById('fw4SpaceAskInput')||document.getElementById('fw4PendingPromptInput');
+    if(askInp){askInp.value=rendered.aiPrompt;askInp.focus();}
+    toast('Loaded AI prompt into Spaces: '+rendered.title);
+    return;
+  }
+
+  ensureA4PrintCss(rendered.printCss);
+  const safe=DOMPurify.sanitize(rendered.html||'');
   const tmp=E('div');tmp.innerHTML=safe;
-  const name=tpl.title.replace(/[^a-zA-Z0-9 _-]/g,'').trim()+'.docx';
-  addNew({name,ext:'docx',kind:'text',rich:true,html:safe,text:tmp.textContent||'',openedAt:Date.now(),comments:[]});
+  const name=(rendered.title||'Document').replace(/[^a-zA-Z0-9 _-]/g,'').trim()+'.docx';
+  addNew({
+    name,
+    ext:'docx',
+    kind:'text',
+    rich:true,
+    html:safe,
+    text:tmp.textContent||'',
+    printCss:rendered.printCss||(WT&&WT.printCss)||'',
+    templateId:rendered.id||'',
+    openedAt:Date.now(),
+    comments:[]
+  });
   enterDocMode(cur);
-  toast('Opened template: '+tpl.title);
+  const docEl=document.querySelector('#view .richdoc');
+  if(docEl)docEl.classList.add('wattle-a4');
+  toast('Opened template: '+rendered.title);
 }
 
 async function createBlankPdf(){
@@ -572,22 +933,47 @@ function openFileActionMenu(f){
   },'fw4FileMenuDlg');
 }
 
-/* ---------- Create Tab Rendering ---------- */
+/* ---------- Create Tab Rendering (WATTLE_TEMPLATES v3.0.0 — 200 Templates) ---------- */
 function renderCreateGallery(){
   const grid=document.getElementById('fw4TemplateGrid');
+  const countEl=document.getElementById('fw4CreateCount');
   if(!grid)return;
   grid.replaceChildren();
-  const list=state.createCat==='All'?TEMPLATES:TEMPLATES.filter(t=>t.cat===state.createCat);
+  const list=WT
+    ?WT.search(state.createQuery,{category:state.createCat,app:'fileworks'})
+    :TEMPLATES;
+  if(countEl){
+    countEl.textContent='Showing '+list.length+' of '+(TEMPLATES.length||200)+' templates';
+  }
+  if(!list.length){
+    const empty=E('div','fw4-empty-box');
+    empty.style.gridColumn='1 / -1';
+    empty.append(E('p',null,'No templates match "'+(state.createQuery||state.createCat)+'".'));
+    const rst=E('button','fw4-btn','Show all 200 templates');rst.type='button';
+    rst.onclick=()=>{
+      state.createQuery='';state.createCat='All';
+      const inp=document.getElementById('fw4CreateSearch');if(inp)inp.value='';
+      document.querySelectorAll('#fw4CreateChips .fw4-chip').forEach(x=>x.setAttribute('aria-pressed',String(x.getAttribute('data-create-cat')==='All')));
+      renderCreateGallery();
+    };
+    empty.append(rst);grid.append(empty);
+    return;
+  }
   list.forEach(tpl=>{
+    const catName=tpl.category||tpl.cat||'Templates';
+    const subText=tpl.subtitle||tpl.sub||'';
+    const isAi=Boolean(tpl.aiPrompt&&!tpl.html);
     const card=E('button','fw4-tpl-card');card.type='button';
     card.setAttribute('data-template-id',tpl.id);
-    const prev=E('div','fw4-tpl-preview');prev.style.background=tpl.bg;
+    card.setAttribute('data-template-kind',isAi?'ai-prompt':(tpl.kind||'document'));
+    const prev=E('div','fw4-tpl-preview');prev.style.background=tpl.bg||'#e8f1ff';
+    const badge=E('span','fw4-tpl-badge',isAi?'AI Prompt':'A4');
     const pg=E('div','fw4-tpl-page');
-    const bar=E('div','fw4-tpl-bar');bar.style.background=tpl.accent;
+    const bar=E('div','fw4-tpl-bar');bar.style.background=tpl.accent||'#1a56db';
     pg.append(bar,E('div','fw4-tpl-line'),E('div','fw4-tpl-line mid'),E('div','fw4-tpl-line'),E('div','fw4-tpl-line short'));
-    prev.append(pg);
+    prev.append(pg,badge);
     const foot=E('div','fw4-tpl-foot');
-    foot.append(E('strong',null,tpl.title),E('span',null,tpl.cat+' · '+tpl.sub));
+    foot.append(E('strong',null,tpl.title),E('span',null,catName+' · '+subText));
     card.append(prev,foot);
     card.onclick=()=>openTemplateDoc(tpl);
     grid.append(card);
@@ -602,12 +988,47 @@ function renderSpacesPanel(){
   const createBtn=document.getElementById('fw4CreateSpaceBtn');
   if(!selWrap||!workWrap||!grid||!createBtn)return;
 
+  let bannerHost=document.getElementById('fw4PendingPromptHost');
+  if(!bannerHost){
+    bannerHost=E('div');bannerHost.id='fw4PendingPromptHost';
+    selWrap.insertBefore(bannerHost,selWrap.firstChild);
+  }
+  bannerHost.replaceChildren();
+
   if(state.activeSpace){
     selWrap.hidden=true;workWrap.hidden=false;
     renderActiveSpace(workWrap);
     return;
   }
   selWrap.hidden=false;workWrap.hidden=true;
+
+  if(state.pendingAiPrompt){
+    const ban=E('div','fw4-prompt-banner');
+    ban.append(E('strong',null,'AI Prompt Ready: '+(state.pendingAiTitle||'Spaces Prompt')));
+    const ta=E('textarea');ta.id='fw4PendingPromptInput';ta.value=state.pendingAiPrompt;
+    ta.setAttribute('aria-label','AI prompt ready to run');
+    ta.oninput=()=>{state.pendingAiPrompt=ta.value;};
+    const brow=E('div','fw4-btn-row');brow.style.justifyContent='flex-start';
+    const runNow=E('button','fw4-btn fw4-btn-primary','Create Space & Run Prompt');runNow.type='button';runNow.id='fw4RunPendingPromptBtn';
+    runNow.onclick=async()=>{
+      if(!state.spaceSelected.size&&files.length)files.forEach(f=>state.spaceSelected.add(f.id));
+      if(!state.spaceSelected.size){
+        addNew({name:'Workspace-Notes.txt',ext:'txt',kind:'text',text:'Notes prepared on '+fmtDateAU(Date.now()),openedAt:Date.now()});
+        state.spaceSelected.add(cur.id);
+      }
+      await createSpaceFromSelection();
+      const askBtn=document.getElementById('fw4SpaceAskBtn');
+      if(askBtn)askBtn.click();
+    };
+    const sendIris=E('button','fw4-btn','Send Prompt to Iris');sendIris.type='button';
+    sendIris.onclick=()=>sendTextToIris(state.pendingAiTitle||'AI Prompt',state.pendingAiPrompt);
+    const clr=E('button','fw4-btn','Dismiss');clr.type='button';
+    clr.onclick=()=>{state.pendingAiPrompt='';state.pendingAiTitle='';renderSpacesPanel();};
+    brow.append(runNow,sendIris,clr);
+    ban.append(ta,brow);
+    bannerHost.append(ban);
+  }
+
   grid.replaceChildren();
 
   /* + Add files card */
@@ -673,7 +1094,14 @@ function renderActiveSpace(host){
   host.replaceChildren();
   const top=E('div','fw4-space-bar');
   const back=E('button','fw4-btn','← All files');back.type='button';back.onclick=()=>{state.activeSpace=null;renderSpacesPanel();};
-  top.append(back,E('strong',null,sp.title));
+  const tplJump=E('button','fw4-btn','AI Prompt Templates');tplJump.type='button';
+  tplJump.onclick=()=>{
+    state.createCat='AI Spaces & Iris Prompts';
+    setActiveTab('create');
+    document.querySelectorAll('#fw4CreateChips .fw4-chip').forEach(x=>x.setAttribute('aria-pressed',String(x.getAttribute('data-create-cat')===state.createCat)));
+    renderCreateGallery();
+  };
+  top.append(back,E('strong',null,sp.title),tplJump);
   const chips=E('div','fw4-chips');
   sp.docs.forEach(d=>{const c=E('span','fw4-type-pill',d.name);c.style.padding='6px 12px';chips.append(c);});
   const acts=E('div','fw4-btn-row');acts.style.justifyContent='flex-start';
@@ -686,6 +1114,11 @@ function renderActiveSpace(host){
   const askInp=E('input');askInp.id='fw4SpaceAskInput';askInp.type='text';
   askInp.placeholder='Ask Iris or Gemini across all selected files…';
   askInp.setAttribute('aria-label','Ask a question across Space files');
+  if(state.pendingAiPrompt){
+    askInp.value=state.pendingAiPrompt;
+    state.pendingAiPrompt='';
+    state.pendingAiTitle='';
+  }
   const askBtn=E('button','fw4-btn fw4-btn-primary','Ask');askBtn.type='button';askBtn.id='fw4SpaceAskBtn';
   askRow.append(askInp,askBtn);
 
@@ -1254,7 +1687,7 @@ function positionPillAboveKeyboard(){
 function openGlobalSearch(){
   openModal('Search FileWorks',(body,dlg)=>{
     const fld=E('div','fw4-field'),inp=E('input');
-    inp.id='fw4GlobalSearchInput';inp.placeholder='Search files, templates, or tools…';
+    inp.id='fw4GlobalSearchInput';inp.placeholder='Search files, 200 templates, or tools…';
     fld.append(inp);
     const res=E('div','fw4-sheet-list');
     const draw=()=>{
@@ -1264,8 +1697,10 @@ function openGlobalSearch(){
         const b=E('button','fw4-sheet-item','File: '+f.name);b.type='button';
         b.onclick=()=>{dlg.close();enterDocMode(f);};res.append(b);
       });
-      TEMPLATES.filter(t=>!q||t.title.toLowerCase().includes(q)||t.cat.toLowerCase().includes(q)).slice(0,4).forEach(t=>{
-        const b=E('button','fw4-sheet-item','Template: '+t.title+' ('+t.cat+')');b.type='button';
+      const tpls=WT?WT.search(q,{app:'fileworks'}):TEMPLATES.filter(t=>!q||t.title.toLowerCase().includes(q));
+      tpls.slice(0,6).forEach(t=>{
+        const catName=t.category||t.cat||'Templates';
+        const b=E('button','fw4-sheet-item','Template: '+t.title+' ('+catName+')');b.type='button';
         b.onclick=()=>{dlg.close();openTemplateDoc(t);};res.append(b);
       });
       TOOLS.filter(t=>!q||t.title.toLowerCase().includes(q)).slice(0,5).forEach(t=>{
@@ -1306,7 +1741,7 @@ function openV4Settings(){
       l.htmlFor=id;i.id=id;i.type=type;i.value=val;i.placeholder=ph;i.autocomplete='off';
       w.append(l,i);return [w,i];
     };
-    body.append(E('p','fw4-muted','FileWorks 4.0.0 · Local-first AU workspace. Bridge credentials and optional free-tier API keys are stored strictly in this browser’s localStorage and never hardcoded.'));
+    body.append(E('p','fw4-muted','FileWorks 4.0.0 · WATTLE_TEMPLATES v'+(WT?WT.version:'3.0.0')+' ('+TEMPLATES.length+' templates) · Local-first AU workspace. Bridge credentials and optional free-tier API keys are stored strictly in this browser’s localStorage and never hardcoded.'));
     const [wUrl,iUrl]=mkF('fw4BridgeUrl','Wattle Google Bridge URL',cfg.url,'url','https://script.google.com/macros/s/…/exec');
     const [wTok,iTok]=mkF('fw4BridgeToken','Bridge Token',cfg.token,'password','Enter private bridge token');
     const [wGem,iGem]=mkF('fw4GeminiKey','Optional Free-Tier Gemini API Key',storeGet(LS_KEYS.geminiKey,''),'password','Stored locally only (optional)');
@@ -1338,13 +1773,17 @@ function openV4Settings(){
     row.append(saveBtn,pingBtn,clearBtn);
 
     const extra=E('div','fw4-sheet-list');
+    const myDet=E('button','fw4-sheet-item','My Details (Template Auto-Fill Profile)');myDet.type='button';
+    myDet.onclick=()=>{dlg.close();openMyDetailsModal();};
+    const jsonBak=E('button','fw4-sheet-item','Local JSON Backup (My Details & Drafts)');jsonBak.type='button';jsonBak.id='fw4LocalJsonBackupBtn';
+    jsonBak.onclick=()=>{dlg.close();openLocalJsonBackupModal();};
     const adv=E('button','fw4-sheet-item','Document & Display Settings');adv.type='button';
     adv.onclick=()=>{dlg.close();if(typeof openSettings==='function')openSettings();};
     const statBtn=E('button','fw4-sheet-item','App Status & Self-Check');statBtn.type='button';
     statBtn.onclick=()=>{dlg.close();document.querySelector('.fwStatusButton')?.click();};
     const recBtn=E('button','fw4-sheet-item','Recovery Centre & Backups');recBtn.type='button';
     recBtn.onclick=()=>{dlg.close();window.fw23?.recovery?.();};
-    extra.append(adv,statBtn,recBtn);
+    extra.append(myDet,jsonBak,adv,statBtn,recBtn);
 
     body.append(wUrl,wTok,wGem,row,status,extra);
   },'fw4SettingsDlg');
@@ -1374,7 +1813,8 @@ function buildShell(){
   const swBtn=E('button','fw4-icon-btn');swBtn.id='fw4SwitcherBtn';swBtn.type='button';
   swBtn.setAttribute('aria-label','Wattle App Switcher');swBtn.setAttribute('aria-expanded','false');
   swBtn.append(svgEl(IC.switcher));
-  const brand=E('div','fw4-brand','FileWorks');
+  const brand=E('div','fw4-brand');
+  brand.append(E('span',null,'FileWorks'),E('span','fw4-ver-pill','4.0.0'));
   tl.append(swBtn,brand);
 
   const srchBtn=E('button','fw4-icon-btn');srchBtn.id='fw4SearchBtn';srchBtn.type='button';
@@ -1477,9 +1917,25 @@ function buildShell(){
   const homeList=E('div','fw4-file-list');homeList.id='fw4HomeList';
   pHome.append(subBar,homeList);
 
-  /* --- CREATE PANEL --- */
+  /* --- CREATE / TEMPLATES PANEL (WATTLE_TEMPLATES v3.0.0 — 200 Templates, 10 Categories) --- */
   const pCreate=E('section','fw4-panel');pCreate.id='fw4Panel-create';
-  pCreate.append(E('h1','fw4-h1','Create'));
+  const cHead=E('div','fw4-create-head');
+  cHead.append(E('h1','fw4-h1','Templates'));
+  const myDetBtn=E('button','fw4-btn');myDetBtn.id='fw4MyDetailsBtn';myDetBtn.type='button';
+  myDetBtn.setAttribute('aria-label','My Details template auto-fill profile');
+  myDetBtn.onclick=()=>openMyDetailsModal(()=>renderCreateGallery());
+  cHead.append(myDetBtn);
+
+  const cSearchBox=E('div','fw4-search-box');
+  const cInp=E('input');cInp.id='fw4CreateSearch';cInp.type='search';
+  cInp.placeholder='Search 200 templates (letters, NDIS, invoices, prompts…)';
+  cInp.setAttribute('aria-label','Search templates');
+  cInp.oninput=()=>{state.createQuery=cInp.value;renderCreateGallery();};
+  const cClr=E('button','fw4-icon-btn','✕');cClr.id='fw4CreateSearchClear';cClr.type='button';
+  cClr.setAttribute('aria-label','Clear template search');
+  cClr.onclick=()=>{cInp.value='';state.createQuery='';renderCreateGallery();cInp.focus();};
+  cSearchBox.append(svgEl(IC.search),cInp,cClr);
+
   const cChips=E('div','fw4-chips');cChips.id='fw4CreateChips';
   TEMPLATE_CATS.forEach(cat=>{
     const b=E('button','fw4-chip',cat);b.type='button';b.setAttribute('data-create-cat',cat);
@@ -1491,8 +1947,11 @@ function buildShell(){
     };
     cChips.append(b);
   });
+  const cMeta=E('div','fw4-create-meta');
+  const cCount=E('span');cCount.id='fw4CreateCount';
+  cMeta.append(cCount,E('span',null,'Auto-fills My Details · 100% offline'));
   const tplGrid=E('div','fw4-template-grid');tplGrid.id='fw4TemplateGrid';
-  pCreate.append(cChips,tplGrid);
+  pCreate.append(cHead,cSearchBox,cChips,cMeta,tplGrid);
 
   /* --- SPACES PANEL --- */
   const pSpaces=E('section','fw4-panel');pSpaces.id='fw4Panel-spaces';
@@ -1711,6 +2170,8 @@ function buildShell(){
   window.addEventListener('orientationchange',()=>setTimeout(positionPillAboveKeyboard,120));
   window.addEventListener('resize',positionPillAboveKeyboard);
 
+  ensureA4PrintCss();
+  updateMyDetailsBtnLabel();
   renderCreateGallery();
   renderToolsGrid();
   updateAlertsBadge();
@@ -1723,6 +2184,11 @@ render=function(...args){
   const res=prevRender.apply(this,args);
   if(cur&&document.body.classList.contains('fw4-doc-mode')){
     document.body.classList.toggle('fw4-doc-rich',!!cur.rich);
+    if(cur.rich){
+      ensureA4PrintCss(cur.printCss);
+      const docEl=document.querySelector('#view .richdoc');
+      if(docEl)docEl.classList.add('wattle-a4');
+    }
     const pillWrap=document.getElementById('fw4PillWrap');
     if(pillWrap)pillWrap.hidden=!cur.rich;
     const titleEl=document.getElementById('fw4DocTitle');
@@ -1750,6 +2216,12 @@ window.fw4={
   enterDocMode,
   exitDocMode,
   openTemplateDoc,
+  openMyDetailsModal,
+  openLocalJsonBackupModal,
+  buildLocalJsonBackup,
+  exportLocalJsonBackup,
+  applyLocalJsonBackup,
+  importLocalJsonBackupFromFile,
   createBlankPdf,
   openLiquidMode,
   startReadAloud,
@@ -1761,6 +2233,7 @@ window.fw4={
   openCommentsModal,
   bridge:FW4Bridge,
   templates:TEMPLATES,
+  wattleTemplates:WT,
   tools:TOOLS,
   state
 };
