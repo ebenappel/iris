@@ -12,9 +12,21 @@ on:
         required: false
         default: 'Iris 4.0.0 and FileWorks 4.0.0'
   push:
+    branches: [main]
+    paths:
+      - 'iris/**'
+      - 'fileworks/**'
+      - 'platform/**'
+      - 'index.html'
+      - 'sw.js'
+      - '.github/workflows/release-wattle.yml'
     tags:
       - 'v*'
       - 'wattle-*'
+
+concurrency:
+  group: release-wattle-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -26,6 +38,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Decide whether to build Windows portable packages
+        id: win
+        run: |
+          WIN=false
+          if [ "${{ github.event_name }}" != "push" ] || [ "${{ github.ref_type }}" = "tag" ]; then
+            WIN=true
+          elif git diff --name-only HEAD~1 HEAD | grep -qE '^(fileworks/)?platform/(Launch\.cs|Shortcut\.ps1|package\.nsi)$'; then
+            WIN=true
+          fi
+          echo "build=$WIN" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -40,6 +65,7 @@ jobs:
           node --check fileworks/platform/device.js
 
       - name: Install Mono compiler for Windows portable launchers
+        if: steps.win.outputs.build == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mono-mcs zip
@@ -224,20 +250,21 @@ jobs:
           cp dist/FileWorks-4.0.0.apk fileworks/platform/README.md build/fw_azip/
           (cd build/fw_azip && zip -q -r ../../dist/FileWorks-4.0.0-Android.zip .)
 
-          # Windows portable ZIPs
-          mkdir -p build/iris_wzip build/fw_wzip
-          mcs -target:winexe -out:build/iris_wzip/Iris.exe platform/Launch.cs
-          cp index.html manifest.json icon-192.png icon-512.png icon-maskable-512.png \
-             platform/Shortcut.ps1 platform/README.md build/iris_wzip/
-          (cd build/iris_wzip && zip -q -r ../../dist/Iris-4.0.0-Windows.zip .)
+          if [ "${{ steps.win.outputs.build }}" = "true" ]; then
+            # Windows portable ZIPs
+            mkdir -p build/iris_wzip build/fw_wzip
+            mcs -target:winexe -out:build/iris_wzip/Iris.exe platform/Launch.cs
+            cp index.html manifest.json icon-192.png icon-512.png icon-maskable-512.png \
+               platform/Shortcut.ps1 platform/README.md build/iris_wzip/
+            (cd build/iris_wzip && zip -q -r ../../dist/Iris-4.0.0-Windows.zip .)
 
-          mcs -target:winexe -out:build/fw_wzip/FileWorks.exe fileworks/platform/Launch.cs
-          cp fileworks/index.html build/fw_wzip/index.html
-          cp icon-192.png icon-512.png fileworks/platform/Shortcut.ps1 fileworks/platform/README.md build/fw_wzip/
-          (cd build/fw_wzip && zip -q -r ../../dist/FileWorks-4.0.0-Windows.zip .)
+            mcs -target:winexe -out:build/fw_wzip/FileWorks.exe fileworks/platform/Launch.cs
+            cp fileworks/index.html build/fw_wzip/index.html
+            cp icon-192.png icon-512.png fileworks/platform/Shortcut.ps1 fileworks/platform/README.md build/fw_wzip/
+            (cd build/fw_wzip && zip -q -r ../../dist/FileWorks-4.0.0-Windows.zip .)
+          fi
 
-          (cd dist && sha256sum Iris-4.0.0.apk Iris-4.0.0-Android.zip Iris-4.0.0-Windows.zip \
-            FileWorks-4.0.0.apk FileWorks-4.0.0-Android.zip FileWorks-4.0.0-Windows.zip > SHA256SUMS.txt)
+          (cd dist && sha256sum *.apk *.zip > SHA256SUMS.txt)
           ls -lh dist/
 
       - name: Publish GitHub Release
@@ -264,4 +291,16 @@ jobs:
               --title "$TITLE" \
               --notes "$(printf '%b' "$NOTES")" \
               --latest
+          fi
+
+      - name: Notify via ntfy (optional)
+        if: success()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -n "$NTFY_TOPIC" ]; then
+            curl -fsS -X POST "https://ntfy.sh/$NTFY_TOPIC" \
+              -H "Title: Wattle Suite Ready" \
+              -H "Click: https://github.com/ebenappel/iris/releases/latest" \
+              -d "New Iris & FileWorks APKs are live on wattle-2.0.0" >/dev/null || true
           fi
