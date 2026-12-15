@@ -63,6 +63,8 @@ jobs:
           node --check sw.js
           node --check platform/device.js
           node --check fileworks/platform/device.js
+          node --check fileworks/v4/wattle-templates.js
+          node --check fileworks/v4/fileworks-v4.js
 
       - name: Install Mono compiler for Windows portable launchers
         if: steps.win.outputs.build == 'true'
@@ -278,7 +280,7 @@ jobs:
           fi
           TITLE="${{ inputs.title || 'Iris 4.0.0 and FileWorks 4.0.0' }}"
 
-          NOTES="Automated release build for **${TITLE}**."
+          NOTES="Automated release build for **${TITLE}**.\n\n### Highlights\n- **FileWorks 4.0.0** now bundles **WATTLE_TEMPLATES v3.0.0** (200 Australian English templates across 10 categories) 100% offline with **My Details** auto-fill (\`wattle_profile\` in \`localStorage\`) and local JSON backup/restore for My Details and saved drafts.\n- Service worker cache bumped to \`iris-v4.0.1\` so existing offline PWA installs cleanly pick up the updated templates.\n\n### Before installing or updating an Android APK\n> **Pre-APK local JSON backup reminder:** Before installing or reinstalling an updated APK, export a local JSON backup of your data in case Android requires a clean reinstall (for example, if signing keys differ):\n> - **FileWorks:** Open **Profile & Settings → Local JSON Backup (My Details & Drafts)** (or **Templates → My Details → Export JSON backup**) to save your My Details profile and saved drafts locally.\n> - **Iris:** Open **Settings → Export backup** to save a local JSON backup.\n> - Bridge tokens and API keys stay strictly in client-side \`localStorage\` and are excluded from FileWorks JSON backups."
           if [ "$SIGN_MODE" != "release" ]; then
             NOTES="${NOTES}\n\nNote: Android APKs in this build were signed with an ephemeral CI keystore because production keystore secrets were not configured."
           fi
