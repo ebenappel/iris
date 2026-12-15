@@ -1,5 +1,12 @@
 # AGENTS.md — Iris & FileWorks (`ebenappel/iris`)
 
+## No Local Builds (Quota Shield)
+**All AI agents: never build locally.** Agent quotas are limited; GitHub Actions does the heavy lifting.
+- NEVER run local Android APK builds, `aapt2`, `zipalign`, `apksigner`, `apt-get`, Mono (`mcs`), or headless Chromium/Playwright in agent sessions.
+- Only run fast static checks (e.g. `node --check` on JS, YAML lint).
+- Leave all APK/Windows compilation and verification to `.github/workflows/release-wattle.yml` (auto-runs on merge to `main`).
+- Never touch or commit to `ebenappel/iris-data`.
+
 ## Overview
 Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two zero-build, single-file PWAs in the **Wattle Suite** plus a cross-app embed bridge and native wrapper source snapshots:
 - **Iris (`index.html`, v4.0.0)**: Personal AI assistant, natural-language action router, engineer, and wellbeing companion (multi-provider streaming AI chat with HTTP 429 exponential backoff, corner Wattle App Switcher, Open-Meteo weather briefings, Wattle Google Bridge Gmail/Calendar/Drive integration, check-ins, blood pressure log, tasks, reminders + `ntfy.sh` alerts, shopping predictor, Calm toolkit, knowledge/app-repo retrieval, local file converter hub, and embedded WattleWrite + `Plan my day`).
