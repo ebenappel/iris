@@ -492,6 +492,8 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
       <div class="row"><button class="pri" id="bExp">Export backup</button><button id="bImp">Import backup</button></div>
       <input type="file" id="impFile" accept=".json" hidden>
       <button class="danger" id="bWipe" style="margin-top:8px;width:100%">Erase everything</button>
+      <button type="button" id="bUpd" style="margin-top:8px;width:100%;min-height:44px">Check for updates</button>
+      <div id="updBox" style="margin-top:8px"></div>
       <p class="muted">Iris v<span id="ver"></span>. Everything stays on this device unless you send it to an AI provider or your Wattle Google Bridge.</p>
     </div>
   </div></section>
@@ -1573,6 +1575,7 @@ function i(e,t){return n(e,t)||a(e,t)||r()}function a(e,n){if(e){if(typeof e==`s
 <script>
 'use strict';
 const VER='4.0.0';
+const BUILD_TIME='__IRIS_BUILD_TIME__';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -2858,6 +2861,35 @@ function wire(){
  $('#v-settings').addEventListener('click',async e=>{const f=e.target.closest('[data-fetch]');if(f){const k=f.dataset.fetch;f.textContent='Loading';try{const ids=await listModels(k);$(`[data-ml="${k}"]`).innerHTML=`<label>Choose a model (${ids.length})</label><select data-mpick="${k}"><option value="">Select</option>${ids.map(i=>`<option ${i===S.settings.models[k]?'selected':''}>${esc(i)}</option>`).join('')}</select>`}catch(err){toast(err.message,6000)}f.textContent='List models'}});
  $('#sVoiceTest').onclick=()=>speak('Hello. I am Iris. I am here whenever you need me.');
  $('#bExp').onclick=exportAll;$('#bImp').onclick=()=>$('#impFile').click();$('#impFile').onchange=e=>{if(e.target.files[0])importAll(e.target.files[0]);e.target.value=''};
+ $('#bUpd').onclick=checkIrisUpdate;
+ async function checkIrisUpdate(){
+  const box=$('#updBox');if(!box)return;
+  box.innerHTML='<p class="muted">Checking for updates…</p>';
+  try{
+   const hdrs={'Accept':'application/vnd.github+json'};
+   const tok=(S.settings?.sync?.token||'').trim();
+   if(tok)hdrs['Authorization']='Bearer '+tok;
+   const r=await fetch('https://api.github.com/repos/ebenappel/iris/releases/latest',{headers:hdrs});
+   if(!r.ok)throw new Error('HTTP '+r.status);
+   const rel=await r.json();
+   const asset=(rel.assets||[]).find(a=>/^Iris-.*\.apk$/i.test(a.name))||(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
+   const remoteIso=asset?.updated_at||rel.published_at;
+   if(!remoteIso)throw new Error('No release timestamp');
+   let localIso=!BUILD_TIME.startsWith('__')?BUILD_TIME:lsGet('iris.buildTime');
+   if(!localIso){localIso=new Date().toISOString();lsSet('iris.buildTime',localIso);}
+   const remoteMs=Date.parse(remoteIso),localMs=Date.parse(localIso);
+   if(Number.isFinite(remoteMs)&&Number.isFinite(localMs)&&remoteMs>localMs+60000){
+    const dlUrl=asset?.browser_download_url||'https://github.com/ebenappel/iris/releases/latest/download/Iris-4.0.0.apk';
+    const dt=new Date(remoteMs).toLocaleString('en-AU');
+    box.innerHTML=`<div class="acard"><div class="acard-hd"><span class="acard-title">Update available</span><span class="acard-badge ok">${esc(rel.tag_name||'Latest')}</span></div><p class="acard-sub">A newer Iris APK was published on ${esc(dt)}. Export a backup before installing.</p><div class="acard-acts" style="display:flex;flex-direction:column;gap:8px"><button type="button" class="pri" id="updBak" style="width:100%;min-height:44px">1. Export JSON backup</button><a class="sec" href="${esc(dlUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;text-decoration:none;border-radius:10px">2. Download latest Iris APK</a></div></div>`;
+    $('#updBak').onclick=exportAll;
+   }else{
+    box.innerHTML='<p class="muted">You are on the latest release.</p>';
+   }
+  }catch(e){
+   box.innerHTML='<p class="muted">Could not check for updates right now.</p>';
+  }
+ }
  $('#bWipe').onclick=async()=>{if(!confirm('Erase all chats, memories, logs and settings on this device?'))return;if(prompt('Type ERASE to confirm')!=='ERASE')return;for(const k of await DB.keys())await DB.del(k);localStorage.clear();location.reload()};
  if(window.speechSynthesis)speechSynthesis.onvoiceschanged=loadVoices;
  addEventListener('resize',()=>{if($('#v-today').classList.contains('on'))drawChart()});
