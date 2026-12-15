@@ -44,6 +44,16 @@ public class Main extends Activity{
  public boolean onCreateWindow(WebView v,boolean dialog,boolean user,Message result){if(!user)return false;WebView temp=new WebView(Main.this);temp.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){String sc=r.getUrl().getScheme();if("https".equals(sc)||"mailto".equals(sc)||"geo".equals(sc)||"wattle".equals(sc))go(new Intent(Intent.ACTION_VIEW,r.getUrl()));return true;}});((WebView.WebViewTransport)result.obj).setWebView(temp);result.sendToTarget();return true;}
  });
  web.setDownloadListener((url,agent,disposition,mime,size)->{if(url.startsWith("blob:")||url.startsWith("data:"))js("window.mobileSave("+JSONObject.quote(url)+",'Export')");else if(url.startsWith("https://"))browse(url);});
+ web.addJavascriptInterface(new Object(){
+  @JavascriptInterface
+  public void saveFile(String filename,String mime,String text){
+   if(filename==null||text==null)return;
+   String safeName=filename.replaceAll("[/\\\\:*?\"<>|]","_");
+   String safeMime=(mime==null||mime.isEmpty())?"application/octet-stream":mime;
+   byte[] data=text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+   runOnUiThread(()->{if(web.getUrl()!=null&&web.getUrl().startsWith(ORIGIN))save(safeName,safeMime,data);});
+  }
+ },"IrisNative");
  web.loadUrl(ORIGIN+"index.html");handle(getIntent());root.postDelayed(pump,650);
  }
  void openApp(JSONObject o){
