@@ -482,6 +482,7 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
     <div class="card"><h2>App knowledge</h2>
      <p class="muted">Iris reads the source code of your apps from GitHub so she can answer questions and help build them. One repository per line.</p>
      <textarea id="apRepos" rows="3" aria-label="Repositories"></textarea>
+     <label for="apTok">GitHub token (optional, avoids 60/hr limit)</label><input id="apTok" type="password" autocomplete="off" placeholder="ghp_... or github_pat_...">
      <button class="pri" id="apGo" style="margin-top:8px;width:100%">Sync app knowledge</button><p class="muted" id="apStat"></p>
      <p class="muted">Apps not on GitHub, such as FileWorks, can be added in Memory under the knowledge library, using Import files.</p></div>
     <div class="card"><h2>Engineering and reliability</h2>
@@ -491,8 +492,8 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
       <div class="row"><button class="pri" id="bExp">Export backup</button><button id="bImp">Import backup</button></div>
       <input type="file" id="impFile" accept=".json" hidden>
       <button class="danger" id="bWipe" style="margin-top:8px;width:100%">Erase everything</button>
-      <div class="row" style="margin-top:8px"><button type="button" id="bUpd" style="min-height:44px;width:100%">Check for updates</button></div>
-      <div id="updOut" style="margin-top:8px" role="status"></div>
+      <button type="button" id="bUpd" style="margin-top:8px;width:100%;min-height:44px">Check for updates</button>
+      <div id="updBox" style="margin-top:8px"></div>
       <p class="muted">Iris v<span id="ver"></span>. Everything stays on this device unless you send it to an AI provider or your Wattle Google Bridge.</p>
     </div>
   </div></section>
@@ -1574,6 +1575,7 @@ function i(e,t){return n(e,t)||a(e,t)||r()}function a(e,n){if(e){if(typeof e==`s
 <script>
 'use strict';
 const VER='4.0.0';
+const BUILD_TIME='__IRIS_BUILD_TIME__';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -1876,7 +1878,7 @@ function renderCardHTML(c,i){
   const badge=st==='sent'?'Sent via Gmail':st==='saved'?'Draft saved in Gmail':st==='discarded'?'Discarded':'Confirmation preview';
   const bCls=st==='sent'||st==='saved'?'ok':st==='discarded'?'warn':'';
   const ro=st==='sent'||st==='discarded'?'disabled':'';
-  return `<div class="acard"><div class="acard-hd"><span class="acard-title">Gmail Draft Compiler</span><span class="acard-badge ${bCls}">${esc(badge)}</span></div><p class="acard-sub">${st==='preview'?'Review and edit every field below before saving or sending. Nothing is sent until you tap a confirmation button.':esc(c.statusNote||badge)}</p><div class="acard-form"><label>To</label><input type="email" data-df="to" data-mi="${i}" value="${esc(c.to||'')}" placeholder="recipient@example.com" ${ro}><label>Subject</label><input type="text" data-df="subject" data-mi="${i}" value="${esc(c.subject||'')}" placeholder="Email subject" ${ro}><label>Message</label><textarea data-df="body" data-mi="${i}" rows="5" ${ro}>${esc(c.body||'')}</textarea></div>${c.draftId?`<p class="muted" style="margin-top:6px">Draft ID: ${esc(c.draftId)}</p>`:''}<div class="acard-acts">${st!=='sent'&&st!=='discarded'?`<button type="button" class="pri" data-card-act="draft-save" data-mi="${i}">${st==='saved'?'Update Draft':'Save Draft to Gmail'}</button><button type="button" class="sec" data-card-act="draft-send" data-mi="${i}">Confirm &amp; Send</button><button type="button" data-card-act="draft-mailto" data-mi="${i}">Open Mail App</button><button type="button" class="danger" data-card-act="draft-discard" data-mi="${i}">Discard</button>`:`<button type="button" data-card-act="launch-app" data-mi="${i}" data-app-override="gmail">Open Gmail</button>`}</div></div>`;
+  return `<div class="acard"><div class="acard-hd"><span class="acard-title">Gmail Draft Compiler</span><span class="acard-badge ${bCls}">${esc(badge)}</span></div><p class="acard-sub">${st==='preview'?'Review and edit every field below before saving or sending. Nothing is sent until you tap a confirmation button.':esc(c.statusNote||badge)}</p><div class="acard-form"><label>To</label><input type="email" data-df="to" data-mi="${i}" value="${esc(c.to||'')}" placeholder="${esc(c.toHint||'recipient@example.com')}" ${ro}>${c.toHint&&!c.to?`<p class="acard-sub" style="color:var(--warn);margin:2px 0 6px">${esc(c.toHint)}</p>`:''}<label>Subject</label><input type="text" data-df="subject" data-mi="${i}" value="${esc(c.subject||'')}" placeholder="Email subject" ${ro}><label>Message</label><textarea data-df="body" data-mi="${i}" rows="5" ${ro}>${esc(c.body||'')}</textarea></div>${c.draftId?`<p class="muted" style="margin-top:6px">Draft ID: ${esc(c.draftId)}</p>`:''}<div class="acard-acts">${st!=='sent'&&st!=='discarded'?`<button type="button" class="pri" data-card-act="draft-save" data-mi="${i}">${st==='saved'?'Update Draft':'Save Draft to Gmail'}</button><button type="button" class="sec" data-card-act="draft-send" data-mi="${i}">Confirm &amp; Send</button><button type="button" data-card-act="draft-mailto" data-mi="${i}">Open Mail App</button><button type="button" class="danger" data-card-act="draft-discard" data-mi="${i}">Discard</button>`:`<button type="button" data-card-act="launch-app" data-mi="${i}" data-app-override="gmail">Open Gmail</button>`}</div></div>`;
  }
  if(c.kind==='drive_list'){
   const rows=(c.files||[]).map((f,idx)=>`<li><div class="info"><div class="subj">${esc(f.name||f.title||'Untitled')}</div><div class="snip">${esc(f.mimeType||'')}${f.modifiedTime?' · '+new Date(f.modifiedTime).toLocaleDateString('en-AU'):''}</div></div><button type="button" class="sec" data-card-act="drive-get" data-mi="${i}" data-idx="${idx}">Read</button></li>`).join('');
@@ -2067,10 +2069,16 @@ function parseIntent(raw){
  const quickEmail=q.match(/^(?:please\s+)?e-?mail\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b([\s\S]*)$/i);
  if(quickEmail){return{type:'gmail_draft',to:quickEmail[1].trim(),subject:'',topic:(quickEmail[2]||'').replace(/^\s*(?:about|saying|regarding)\s+/i,'').trim()}}
 
- // 6. Gmail unread / priority summary
- if(/\b(?:check|show|read|list|summari[sz]e|get|fetch|any)\b.*\b(?:unread|priority|recent|new|important|my)?\s*(?:e-?mails?|gmail|inbox|messages?)\b/i.test(low)||/^(?:unread|recent|priority|my)\s+(?:e-?mails?|gmail|inbox)\b/i.test(low)){
+ // 6. Gmail search / unread / summary
+ if(/\b(?:check|show|read|list|summari[sz]e|get|fetch|any|scan|search|find|look\s+(?:through|in)|go\s+through)\b.*\b(?:e-?mails?|gmail|inbox|messages?|receipts?)\b/i.test(low)||/^(?:unread|recent|priority|my)\s+(?:e-?mails?|gmail|inbox)\b/i.test(low)){
   const unread=/\b(unread|new)\b/i.test(low);
-  return{type:'gmail_list',query:unread?'is:unread':'in:inbox',unread};
+  const qp=[];
+  if(unread)qp.push('is:unread');
+  const dm=low.match(/\blast\s+(\d+)\s+(day|days|week|weeks|month|months)\b/i);
+  if(dm){const n=parseInt(dm[1],10)||1;const d=/week/i.test(dm[2])?n*7:/month/i.test(dm[2])?n*30:n;qp.push('newer_than:'+d+'d')}
+  const fm=low.match(/\bfrom\s+([a-z0-9._@-]+)/i);
+  if(fm&&!/^(?:the|my|last|gmail|email|emails)$/i.test(fm[1]))qp.push('from:'+fm[1]);
+  return{type:'gmail_list',query:qp.length?qp.join(' '):'in:inbox',unread,userPrompt:q};
  }
 
  // 7. Calendar list / schedule
@@ -2195,17 +2203,23 @@ async function runIntent(intent,rawText){
    rep.card={kind:'calendar_list',bridgeUsed,note,events:merged};
   }
   else if(intent.type==='gmail_list'){
-   rep.text='Fetching recent Gmail messages via Wattle Google Bridge…';updateLast();
+   rep.text='Fetching Gmail messages via Wattle Google Bridge…';updateLast();
    if(!bridgeReady()){
-    rep.text='Connect your Wattle Google Bridge in Settings to read unread and priority Gmail summaries.';
-    rep.card={kind:'gmail_list',ok:false,badge:'Bridge not set up',note:'Store your Bridge URL and Token in Settings (localStorage only).',messages:[]};
+    rep.text='Connect your Wattle Google Bridge in Settings to search and summarise Gmail.';
+    rep.card={kind:'gmail_list',ok:false,badge:'Bridge not set up',note:'Tap Set up Bridge below to add your Bridge URL and Token in Settings.',messages:[]};
    }else{
     try{
-     const res=await bridgeCall('gmail.listRecent',{maxResults:12,query:intent.query||'in:inbox'});
+     const res=await bridgeCall('gmail.listRecent',{maxResults:20,query:intent.query||'in:inbox'});
      const msgs=extractItems(res,['messages','emails','items']).map(m=>({
-      id:m.id||'',from:m.from||m.sender||'',subject:m.subject||'(No subject)',date:m.date||'',snippet:m.snippet||m.preview||'',unread:!!(m.unread||m.isUnread)
+      id:m.id||'',from:m.from||m.sender||'',subject:m.subject||'(No subject)',date:m.date||'',snippet:m.snippet||m.preview||'',body:m.body||m.plainBody||'',unread:!!(m.unread||m.isUnread)
      }));
-     rep.text=msgs.length?`Found **${msgs.length}** recent email${msgs.length===1?'':'s'}. Tap **Draft reply** on any message to compile a preview.`:'No matching emails found.';
+     if(msgs.length&&hasAnyKey()&&intent.userPrompt&&/\b(summari[sz]e|summary|shopping\s*list|list|reminders?|scan|find)\b/i.test(intent.userPrompt)){
+      rep.text='Analysing '+msgs.length+' emails…';updateLast();
+      const ctx=msgs.slice(0,20).map((m,idx)=>`[${idx+1}] From: ${m.from} | Date: ${m.date} | Subject: ${m.subject}\n${(m.body||m.snippet||'').slice(0,1200)}`).join('\n\n');
+      try{rep.text=await askOnce(`User request: ${intent.userPrompt}\n\nRetrieved Gmail messages:\n${ctx}\n\nRespond clearly in Australian English.`,'assistant')}catch(e){rep.text=`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}.`}
+     }else{
+      rep.text=msgs.length?`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}. Tap **Draft reply** on any message to compile a preview.`:'No matching emails found.';
+     }
      rep.card={kind:'gmail_list',ok:true,badge:msgs.length+' messages',messages:msgs};
     }catch(err){
      rep.text='Could not load Gmail right now.';
@@ -2214,21 +2228,30 @@ async function runIntent(intent,rawText){
    }
   }
   else if(intent.type==='gmail_draft'){
-   let to=intent.to||'',subject=intent.subject||'',body='';
+   let to=(intent.to||'').trim(),subject=intent.subject||'',body='',toHint='';
+   const origTo=to;
+   if(to&&!to.includes('@')){
+    const rx=new RegExp('\\b'+to.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
+    const emRx=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+    let found='';
+    for(const m of S.memories||[]){if(rx.test(m.text||'')){const hit=(m.text||'').match(emRx);if(hit){found=hit[0];break}}}
+    if(!found&&bridgeReady()){try{const cr=await bridgeCall('contacts.search',{query:to});const hit=JSON.stringify(cr).match(emRx);if(hit)found=hit[0]}catch(e){}}
+    if(found){to=found}else{to='';toHint='Enter email address for '+origTo}
+   }
    const topic=intent.topic||'';
    if(!subject&&topic)subject=topic.slice(0,68).replace(/^./,c=>c.toUpperCase());
    if(topic&&hasAnyKey()){
     rep.text='Compiling a ready-to-review Gmail draft…';updateLast();
     try{
-     const prompt=`Compile a clear, polite Australian English email draft. Return ONLY JSON with keys "subject" and "body" (plain text, no markdown fences). Recipient: ${to||'(not specified)'}. Requested subject: ${subject||'(choose a clear subject)'}. Instructions: ${topic}`;
+     const prompt=`Compile a clear, polite Australian English email draft. Return ONLY JSON with keys "subject" and "body" (plain text, no markdown fences). Recipient: ${origTo||to||'(not specified)'}. Requested subject: ${subject||'(choose a clear subject)'}. Instructions: ${topic}`;
      const ans=await askOnce(prompt,'assistant');
      const m=ans.match(/\{[\s\S]*\}/);
      if(m){const j=JSON.parse(m[0]);if(j.subject)subject=String(j.subject);if(j.body)body=String(j.body)}
     }catch(e){}
    }
-   if(!body)body=`Hi${to&&!to.includes('@')?' '+to:''},\n\n${topic?topic.charAt(0).toUpperCase()+topic.slice(1)+'.':''}\n\nKind regards,\n${S.profile.name||S.profile.callMe||''}`.trim();
-   rep.text='Here is your **Gmail draft preview**. Review or edit it below before saving or sending.';
-   rep.card={kind:'gmail_draft',state:'preview',to,subject,body,draftId:''};
+   if(!body)body=`Hi${origTo&&!origTo.includes('@')?' '+origTo:''},\n\n${topic?topic.charAt(0).toUpperCase()+topic.slice(1)+'.':''}\n\nKind regards,\n${S.profile.name||S.profile.callMe||''}`.trim();
+   rep.text=toHint?`Here is your **Gmail draft preview**. ${toHint} below before saving or sending.`:'Here is your **Gmail draft preview**. Review or edit it below before saving or sending.';
+   rep.card={kind:'gmail_draft',state:'preview',to,toHint,subject,body,draftId:''};
   }
   else if(intent.type==='drive_list'){
    rep.text='Checking Google Drive via Wattle Google Bridge…';updateLast();
@@ -2443,7 +2466,7 @@ async function askOnce(prompt,mode,context){const text=(context?`[Context]\n${co
 /* voice */
 let voices=[];function loadVoices(){voices=window.speechSynthesis?speechSynthesis.getVoices():[];const sel=$('#sVoiceName');if(sel&&S.settings)sel.innerHTML='<option value="">Default</option>'+voices.filter(v=>/^en/i.test(v.lang)).map(v=>`<option ${v.name===S.settings.voiceName?'selected':''}>${esc(v.name)}</option>`).join('')}
 function speak(t){if(!window.speechSynthesis)return toast('Voice is not available in this browser.');speechSynthesis.cancel();hfPause();const plain=t.replace(/```[\s\S]*?```/g,' (code block) ').replace(/\]\(https?:[^)]+\)/g,']').replace(/[*#`>\[\]]/g,'');const parts=plain.match(/[^.?!\n]+[.?!\n]*/g)||[plain];parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang='en-AU';u.rate=S.settings.rate;const v=voices.find(v=>v.name===S.settings.voiceName);if(v)u.voice=v;if(i===0)u.onstart=()=>setOrb('speak');if(i===parts.length-1){u.onend=()=>{setOrb('idle');hfResume()};u.onerror=()=>hfResume()}speechSynthesis.speak(u)})}
-let rec=null;function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){if(typeof window.mobileNative==='function'){window.mobileNative('voice');return}return toast('Speech input is not available here. Use the microphone on your keyboard instead.')}if(rec){rec.stop();return}rec=new SR();rec.lang='en-AU';rec.interimResults=true;rec.continuous=false;const base=$('#inp').value;rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;$('#inp').value=(base?base+' ':'')+s;autoGrow()};rec.onend=()=>{rec=null;$('#bMic').classList.remove('pri');setOrb('idle')};rec.onerror=e=>toast('Microphone: '+e.error);$('#bMic').classList.add('pri');setOrb('listen','Listening…');rec.start()}
+let rec=null;function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){if(typeof window.mobileNative==='function'){window.mobileNative('voice');return}return toast('Speech input is not available here. Use the microphone on your keyboard instead.')}if(rec){rec.stop();return}rec=new SR();rec.lang='en-AU';rec.interimResults=true;rec.continuous=false;const base=$('#inp').value;rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;$('#inp').value=(base?base+' ':'')+s;autoGrow()};rec.onend=()=>{rec=null;$('#bMic').classList.remove('pri');setOrb('idle')};rec.onerror=e=>{rec=null;$('#bMic').classList.remove('pri');setOrb('idle');toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Microphone permission was not granted.':('Microphone: '+e.error))};$('#bMic').classList.add('pri');setOrb('listen','Listening…');try{rec.start()}catch(err){rec=null;$('#bMic').classList.remove('pri');setOrb('idle');toast('Microphone: '+(err.message||err))}}
 function autoGrow(){const t=$('#inp');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,innerHeight*.36)+'px'}
 
 /* attachments */
@@ -2815,7 +2838,8 @@ function wire(){
  $('#tkList').onclick=async e=>{const c=e.target.closest('[data-tk]'),s=e.target.closest('[data-steps]'),d=e.target.closest('[data-tdel]');if(c){const t=S.tasks.find(x=>x.id===c.dataset.tk);t.done=c.checked;await save('tasks');renderTasks()}if(d){S.tasks=S.tasks.filter(x=>x.id!==d.dataset.tdel);await save('tasks');renderTasks()}if(s){const t=S.tasks.find(x=>x.id===s.dataset.steps);show('chat');newConvo();setMode('assistant');send(`Break this task into tiny, concrete steps (each under 10 minutes) with a time estimate, and tell me only the first step to start with: ${t.text}`,{skipRouter:true})}};
  $('#rmAdd').onclick=async()=>{const t=$('#rmText').value.trim(),a=$('#rmAt').value;if(!t||!a)return toast('Add the text and a time.');const rem={id:uid(),text:t,at:a,repeat:$('#rmRep').value,fired:false};S.reminders.push(rem);$('#rmText').value='';await save('reminders');renderRem();
   if(bridgeReady()){try{const st=new Date(a),en=new Date(st.getTime()+18e5);await bridgeCall('calendar.createEvent',{summary:t,start:st.toISOString(),end:en.toISOString(),description:'Created via Iris Today',timeZone:'Australia/Sydney'});toast('Reminder added and synced to Google Calendar')}catch(err){toast('Reminder saved locally (.ics available in Today)')}}else toast('Reminder added')};
- $('#rmPerm').onclick=async()=>{if(!window.Notification)return toast('Notifications are not supported here. Use Calendar instead.');const p=await Notification.requestPermission();toast(p==='granted'?'Notifications allowed':'Notifications were not allowed')};
+ if(!window.Notification){$('#rmPerm').hidden=true;const n=$('#rmPerm').closest('.card')?.querySelector('p.muted');if(n)n.textContent='Reminders sync via Google Calendar / .ics on Android.'}
+ $('#rmPerm').onclick=async()=>{if(!window.Notification)return toast('Reminders sync via Google Calendar / .ics on Android.');const p=await Notification.requestPermission();toast(p==='granted'?'Notifications allowed':'Notifications were not allowed')};
  $('#rmList').onclick=async e=>{const i=e.target.closest('[data-ics]'),d=e.target.closest('[data-rdel]');if(i)icsFor(S.reminders.find(r=>r.id===i.dataset.ics));if(d){S.reminders=S.reminders.filter(r=>r.id!==d.dataset.rdel);await save('reminders');renderRem()}};
  $('#bpAdd').onclick=async()=>{const s=+$('#bpS').value,d=+$('#bpD').value,p=+$('#bpP').value||null;if(!s||!d)return toast('Enter both numbers.');S.bp.push({t:Date.now(),s,d,p});await save('bp');['#bpS','#bpD','#bpP'].forEach(x=>$(x).value='');renderBP();if(s>=180||d>=120)sheet('This reading is very high',`<p>${s}/${d} is in the severe range.</p><p>Sit quietly for 5 minutes and measure again.</p><p><b>Call 000 now</b> if you also have chest pain, shortness of breath, back pain, numbness or weakness, vision changes, trouble speaking, or confusion.</p><p>If you feel otherwise well and it stays high, contact your GP today or call healthdirect.</p><div class="help"><a class="call" href="tel:000"><span>Emergency</span><b>000</b></a><a class="call" href="tel:1800022222"><span>healthdirect</span><b>1800 022 222</b></a></div>`);else toast(s>=140||d>=90?'Saved. This is above the usual target; mention it to your GP if it keeps happening.':'Reading saved',5000)};
  $('#bpList').onclick=async e=>{const d=e.target.closest('[data-bdel]');if(d){S.bp=S.bp.filter(b=>String(b.t)!==d.dataset.bdel);await save('bp');renderBP()}};
@@ -2837,33 +2861,35 @@ function wire(){
  $('#v-settings').addEventListener('click',async e=>{const f=e.target.closest('[data-fetch]');if(f){const k=f.dataset.fetch;f.textContent='Loading';try{const ids=await listModels(k);$(`[data-ml="${k}"]`).innerHTML=`<label>Choose a model (${ids.length})</label><select data-mpick="${k}"><option value="">Select</option>${ids.map(i=>`<option ${i===S.settings.models[k]?'selected':''}>${esc(i)}</option>`).join('')}</select>`}catch(err){toast(err.message,6000)}f.textContent='List models'}});
  $('#sVoiceTest').onclick=()=>speak('Hello. I am Iris. I am here whenever you need me.');
  $('#bExp').onclick=exportAll;$('#bImp').onclick=()=>$('#impFile').click();$('#impFile').onchange=e=>{if(e.target.files[0])importAll(e.target.files[0]);e.target.value=''};
- const BUILD_TS='';
- function getBuildTs(){if(BUILD_TS)return BUILD_TS;let t=localStorage.getItem('iris-build-ts');if(!t){t=new Date().toISOString();localStorage.setItem('iris-build-ts',t)}return t}
+ $('#bUpd').onclick=checkIrisUpdate;
  async function checkIrisUpdate(){
-  const btn=$('#bUpd'),out=$('#updOut');if(!btn||!out)return;
-  btn.disabled=true;out.innerHTML='<p class="muted">Checking for updates...</p>';
+  const box=$('#updBox');if(!box)return;
+  box.innerHTML='<p class="muted">Checking for updates…</p>';
   try{
-   const headers={'Accept':'application/vnd.github+json'};
-   const tok=S.settings?.sync?.token;if(tok)headers['Authorization']='Bearer '+tok;
-   const r=await fetch('https://api.github.com/repos/ebenappel/iris/releases/latest',{headers});
-   if(!r.ok)throw new Error('GitHub API returned '+r.status);
+   const hdrs={'Accept':'application/vnd.github+json'};
+   const tok=(S.settings?.sync?.token||'').trim();
+   if(tok)hdrs['Authorization']='Bearer '+tok;
+   const r=await fetch('https://api.github.com/repos/ebenappel/iris/releases/latest',{headers:hdrs});
+   if(!r.ok)throw new Error('HTTP '+r.status);
    const rel=await r.json();
-   const asset=(rel.assets||[]).find(a=>a.name==='Iris-4.0.0.apk')||(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
-   if(!asset||!asset.updated_at){out.innerHTML='<p class="muted">No APK asset found in the latest release.</p>';return}
-   const remoteMs=Date.parse(asset.updated_at),localMs=Date.parse(getBuildTs());
-   if(Number.isFinite(remoteMs)&&Number.isFinite(localMs)&&remoteMs>localMs){
-    const when=new Date(remoteMs).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'});
-    const url=asset.browser_download_url||'https://github.com/ebenappel/iris/releases/latest/download/Iris-4.0.0.apk';
-    out.innerHTML=`<div class="card" style="margin:0"><p><strong>Newer Iris APK available</strong> (${esc(rel.tag_name||'latest')}, updated ${esc(when)}).</p><div class="row" style="margin-top:8px"><button type="button" class="pri" id="updExp" style="min-height:44px">1. Export JSON backup</button><a href="${esc(url)}" target="_blank" rel="noopener" style="min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;border:1px solid var(--bd);text-decoration:none;color:inherit">2. Download latest Iris APK</a></div></div>`;
-    const expBtn=$('#updExp');if(expBtn)expBtn.onclick=exportAll;
+   const asset=(rel.assets||[]).find(a=>/^Iris-.*\.apk$/i.test(a.name))||(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
+   const remoteIso=asset?.updated_at||rel.published_at;
+   if(!remoteIso)throw new Error('No release timestamp');
+   let localIso=!BUILD_TIME.startsWith('__')?BUILD_TIME:lsGet('iris.buildTime');
+   if(!localIso){localIso=new Date().toISOString();lsSet('iris.buildTime',localIso);}
+   const remoteMs=Date.parse(remoteIso),localMs=Date.parse(localIso);
+   if(Number.isFinite(remoteMs)&&Number.isFinite(localMs)&&remoteMs>localMs+60000){
+    const dlUrl=asset?.browser_download_url||'https://github.com/ebenappel/iris/releases/latest/download/Iris-4.0.0.apk';
+    const dt=new Date(remoteMs).toLocaleString('en-AU');
+    box.innerHTML=`<div class="acard"><div class="acard-hd"><span class="acard-title">Update available</span><span class="acard-badge ok">${esc(rel.tag_name||'Latest')}</span></div><p class="acard-sub">A newer Iris APK was published on ${esc(dt)}. Export a backup before installing.</p><div class="acard-acts" style="display:flex;flex-direction:column;gap:8px"><button type="button" class="pri" id="updBak" style="width:100%;min-height:44px">1. Export JSON backup</button><a class="sec" href="${esc(dlUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;text-decoration:none;border-radius:10px">2. Download latest Iris APK</a></div></div>`;
+    $('#updBak').onclick=exportAll;
    }else{
-    out.innerHTML='<p class="muted">Iris is up to date.</p>';
+    box.innerHTML='<p class="muted">You are on the latest release.</p>';
    }
-  }catch(err){
-   out.innerHTML=`<p class="muted">Could not check for updates: ${esc(err.message)}</p>`;
-  }finally{btn.disabled=false}
+  }catch(e){
+   box.innerHTML='<p class="muted">Could not check for updates right now.</p>';
+  }
  }
- if($('#bUpd'))$('#bUpd').onclick=checkIrisUpdate;
  $('#bWipe').onclick=async()=>{if(!confirm('Erase all chats, memories, logs and settings on this device?'))return;if(prompt('Type ERASE to confirm')!=='ERASE')return;for(const k of await DB.keys())await DB.del(k);localStorage.clear();location.reload()};
  if(window.speechSynthesis)speechSynthesis.onvoiceschanged=loadVoices;
  addEventListener('resize',()=>{if($('#v-today').classList.contains('on'))drawChart()});
@@ -2954,10 +2980,11 @@ function extrasForPrompt(mode){let t='';const repos=[...new Set(S.appk.map(a=>a.
  return t}
 const TXT=/\.(html?|m?js|css|json|md|txt|ya?ml|py|webmanifest)$/i,SKIP=/(^|\/)(node_modules|\.git|help|screenshots?)\/|\.min\.|package-lock|(^|\/)icon-/i;
 function outlineOf(path,text){const fn=[],ar=[],ids=new Set(),ver=new Set();text.split('\n').forEach((L,i)=>{let m;const a=/function\s+([A-Za-z0-9_$]{2,})\s*\(/g;while(m=a.exec(L))fn.push(m[1]+':'+(i+1));const b=/(?:const|let|var)\s+([A-Za-z0-9_$]{2,})\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/g;while(m=b.exec(L))ar.push(m[1]+':'+(i+1));const c=/\bid=["']([A-Za-z0-9_-]{2,})["']/g;while(m=c.exec(L))ids.add(m[1]);const d=/(?:APP_VERSION|VERSION|VER)\s*=\s*['"]([^'"]+)['"]/g;while(m=d.exec(L))ver.add(m[1])});return`OUTLINE of ${path}\nVersions: ${[...ver].join(', ')||'n/a'}\nFunctions name:line (${fn.length}): ${fn.join(', ')}\nArrow functions (${ar.length}): ${ar.join(', ')}\nElement ids (${ids.size}): ${[...ids].join(', ')}`}
-async function syncApps(report){const repos=S.settings.appRepos.split(/[\s,]+/).filter(Boolean);if(!repos.length)throw new Error('Add at least one repository, for example ebenappel/cinevault.');const H={Accept:'application/vnd.github+json'};const keep=[];let files=0;
- for(const repo of repos){report('Reading '+repo);let r=await fetch(`${GH}/repos/${repo}`,{headers:H});if(!r.ok)throw await fail(r);const def=(await r.json()).default_branch;r=await fetch(`${GH}/repos/${repo}/git/trees/${def}?recursive=1`,{headers:H});if(!r.ok)throw await fail(r);
+async function syncApps(report){const repos=S.settings.appRepos.split(/[\s,]+/).filter(Boolean);if(!repos.length)throw new Error('Add at least one repository, for example ebenappel/cinevault.');const tok=(localStorage.getItem('iris_app_gh_token')||'').trim();const H={Accept:'application/vnd.github+json'};if(tok)H.Authorization='Bearer '+tok;const keep=[];let files=0;
+ const ghFail=async r=>{if(r.status===403){const rem=r.headers.get('x-ratelimit-remaining');const txt=await r.text().catch(()=>'');if(rem==='0'||/rate limit/i.test(txt))return new Error('GitHub rate limit reached — add an optional GitHub token in Settings or try again in an hour');return new Error('GitHub access refused (403). Check your optional GitHub token in Settings.')}return await fail(r)};
+ for(const repo of repos){report('Reading '+repo);let r=await fetch(`${GH}/repos/${repo}`,{headers:H});if(!r.ok)throw await ghFail(r);const def=(await r.json()).default_branch;r=await fetch(`${GH}/repos/${repo}/git/trees/${def}?recursive=1`,{headers:H});if(!r.ok)throw await ghFail(r);
   const tree=(await r.json()).tree.filter(x=>x.type==='blob'&&TXT.test(x.path)&&!SKIP.test(x.path)&&x.size<=4e6),old=new Map(S.appk.filter(a=>a.repo===repo).map(a=>[a.path,a]));let i=0;
-  const work=async()=>{while(i<tree.length){const f=tree[i++],o=old.get(f.path);if(o&&o.sha===f.sha){keep.push(o);const oo=old.get(f.path+' (outline)');if(oo)keep.push(oo);continue}report('Reading '+f.path);const b=await fetch(`${GH}/repos/${repo}/git/blobs/${f.sha}`,{headers:H});if(!b.ok)throw await fail(b);const text=td.decode(b64u8((await b.json()).content));keep.push({id:repo+':'+f.path,repo,path:f.path,sha:f.sha,text});files++;if(/\.(html?|m?js)$/i.test(f.path))keep.push({id:repo+':'+f.path+'#o',repo,path:f.path+' (outline)',sha:f.sha,outline:true,text:outlineOf(f.path,text)})}};
+  const work=async()=>{while(i<tree.length){const f=tree[i++],o=old.get(f.path);if(o&&o.sha===f.sha){keep.push(o);const oo=old.get(f.path+' (outline)');if(oo)keep.push(oo);continue}report('Reading '+f.path);const b=await fetch(`${GH}/repos/${repo}/git/blobs/${f.sha}`,{headers:H});if(!b.ok)throw await ghFail(b);const text=td.decode(b64u8((await b.json()).content));keep.push({id:repo+':'+f.path,repo,path:f.path,sha:f.sha,text});files++;if(/\.(html?|m?js)$/i.test(f.path))keep.push({id:repo+':'+f.path+'#o',repo,path:f.path+' (outline)',sha:f.sha,outline:true,text:outlineOf(f.path,text)})}};
   await Promise.all([work(),work(),work()])}
  S.appk=keep;await save('appk');S.settings.apLast=Date.now();await save('settings',true);IDX.sig='';return{files,total:keep.filter(a=>!a.outline).length}}
 
@@ -2994,21 +3021,31 @@ function predictDue(){const now=Date.now(),out=[];for(const p of S.purchases){co
 function renderShop(){const open=S.shop.filter(x=>!x.done),done=S.shop.filter(x=>x.done).slice(-8);$('#shList').innerHTML=[...open,...done].map(it=>`<li class="${it.done?'done':''}"><label class="chk-wrap"><input type="checkbox" ${it.done?'checked':''} data-sh="${it.id}" aria-label="Bought"></label><span class="t">${esc(it.text)}</span><button type="button" class="ghost" data-shdel="${it.id}" aria-label="Remove ${esc(it.text)}">✕</button></li>`).join('')||'<li class="muted">Your list is empty. Add items, or ask Iris.</li>';
  const due=predictDue();$('#shDue').innerHTML=due.length?due.map(d=>`<button type="button" class="chip" data-due="${esc(d.p.id)}">+ ${esc(d.p.name)}</button>`).join(''):'<span class="muted">Nothing yet. Tick items as bought, or learn from Gmail receipts, and Iris will start predicting.</span>'}
 async function addShop(){const v=$('#shIn').value.trim();if(!v)return;S.shop.push({id:uid(),text:v,done:false,t:Date.now()});$('#shIn').value='';await save('shop');renderShop()}
-function specials(){const items=S.shop.filter(x=>!x.done).map(x=>x.text);if(!items.length)return toast('Add items to your list first.');if(!getKey('gemini'))return toast('Specials use Gemini web search. Add a Gemini key in Settings.',6000);show('chat');newConvo();setMode('assistant');send(`Search the web for the current weekly specials and best prices in Australia (Canberra, ACT) for these items. Compare Woolworths, Coles, Aldi and others where relevant. For each item give the best store, the price, and when the special ends. Say clearly if you cannot verify something. Items:\n${items.map(x=>'- '+x).join('\n')}`,{web:true,provider:'gemini',skipRouter:true})}
-async function gmailFull(id){const x=await(await gfetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`)).json(),h=n=>(x.payload?.headers?.find(y=>y.name===n)||{}).value||'';let txt='';const dec=d=>td.decode(b64u8(d.replace(/-/g,'+').replace(/_/g,'/')));const walk=(p,type)=>{if(!p)return;if(p.mimeType===type&&p.body?.data)txt+=type==='text/html'?dec(p.body.data).replace(/<style[\s\S]*?<\/style>|<[^>]+>/g,' '):dec(p.body.data);(p.parts||[]).forEach(q=>walk(q,type))};walk(x.payload,'text/plain');if(!txt)walk(x.payload,'text/html');return`From: ${h('From')}\nDate: ${h('Date')}\nSubject: ${h('Subject')}\n${txt.replace(/\s+/g,' ').slice(0,1800)}`}
-async function scanReceipts(){if(!confirm('Read up to 15 Gmail receipts and send short extracts to your configured AI provider? These may contain personal details.'))return;const note=$('#shNote');note.textContent='Reading receipts from Gmail…';const q='(receipt OR "order confirmation" OR "tax invoice" OR "your order") newer_than:120d';
+const stripHtmlKeepLines=h=>String(h||'').replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gi,' ').replace(/<\/(?:tr|p|div|li|h[1-6])>|<br\s*\/?>/gi,'\n').replace(/<\/t[dh]>/gi,' | ').replace(/<[^>]+>/g,' ').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').replace(/[ \t]{2,}/g,' ').trim();
+async function specials(){const items=S.shop.filter(x=>!x.done).map(x=>x.text);if(!items.length)return toast('Add items to your list first.');if(!getKey('gemini'))return toast('Specials use Gemini web search. Add a Gemini key in Settings.',6000);
+ let mailCtx='';
+ if(bridgeReady()){try{const res=await bridgeCall('gmail.listRecent',{maxResults:8,query:'newer_than:14d (from:onlineemails.woolworths.com.au OR subject:("Savings picked" OR "specials" OR "catalogue"))',includeBody:true});const ms=extractItems(res,['messages','emails','items']);if(ms.length)mailCtx='\n\nRecent specials/catalogue emails from Gmail:\n'+ms.map(m=>`From: ${m.from||''} | Subject: ${m.subject||''}\n${stripHtmlKeepLines(m.body||m.plainBody||m.htmlBody||m.snippet||'').slice(0,4000)}`).join('\n---\n')}catch(e){}}
+ const hist=S.purchases.slice(-30).map(p=>p.name).join(', ');
+ show('chat');newConvo();setMode('assistant');send(`Search the web for the current weekly specials and best prices in Australia (Canberra, ACT) for these items. Compare Woolworths, Coles, Aldi and others where relevant. For each item give the best store, the price, and when the special ends. Say clearly if you cannot verify something. Items:\n${items.map(x=>'- '+x).join('\n')}${hist?`\n\nRegularly bought items for context: ${hist}`:''}${mailCtx}`,{web:true,provider:'gemini',skipRouter:true})}
+async function gmailFull(id){const x=await(await gfetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`)).json(),h=n=>(x.payload?.headers?.find(y=>y.name===n)||{}).value||'';let plain='',html='';const dec=d=>td.decode(b64u8(d.replace(/-/g,'+').replace(/_/g,'/')));const walk=(p,type)=>{if(!p)return;if(p.mimeType===type&&p.body?.data){const s=dec(p.body.data);if(type==='text/html')html+=s;else plain+=s}(p.parts||[]).forEach(q=>walk(q,type))};walk(x.payload,'text/plain');walk(x.payload,'text/html');const txt=(plain&&plain.trim().length>200)?plain:stripHtmlKeepLines(html||plain);return`From: ${h('From')}\nDate: ${h('Date')}\nSubject: ${h('Subject')}\n${txt.slice(0,20000)}`}
+async function scanReceipts(){if(!confirm('Read up to 20 Gmail receipts from the last 180 days and send extracts to your configured AI provider? These may contain personal details.'))return;const note=$('#shNote');note.textContent='Reading receipts from Gmail…';const q='(from:woolworths.com.au OR from:coles.com.au OR from:aldi.com.au OR from:chemistwarehouse.com.au OR from:amazon.com.au OR subject:"Delivery order" OR subject:"Order Confirmation" OR subject:receipt OR subject:invoice OR "tax invoice" OR "your order") newer_than:180d';
  const mails=[];
  if(bridgeReady()){
-  const res=await bridgeCall('gmail.listRecent',{maxResults:15,query:q});
-  for(const m of extractItems(res,['messages','emails','items']))mails.push(`From: ${m.from||''}\nDate: ${m.date||''}\nSubject: ${m.subject||''}\n${m.snippet||''}`);
+  const res=await bridgeCall('gmail.listRecent',{maxResults:20,query:q,includeBody:true});
+  for(const m of extractItems(res,['messages','emails','items'])){const raw=m.body||m.plainBody||m.htmlBody||m.snippet||'';const txt=/<[a-z][\s\S]*>/i.test(raw)?stripHtmlKeepLines(raw):raw;mails.push(`From: ${m.from||''}\nDate: ${m.date||''}\nSubject: ${m.subject||''}\n${txt.slice(0,20000)}`)}
  }else{
-  const j=await(await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q='+encodeURIComponent(q))).json();
+  const j=await(await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q='+encodeURIComponent(q))).json();
   for(const m of j.messages||[]){try{mails.push(await gmailFull(m.id))}catch(e){}}
  }
- if(!mails.length){note.textContent='No receipts found in the last 120 days.';return}
- note.textContent='Working out what you buy…';
- const ans=await askOnce(`From these receipts and order emails, list the products I bought that are regular household, grocery, pharmacy or takeaway purchases. Reply with ONLY a JSON array like [{"item":"full cream milk 2L","shop":"Woolworths","date":"2026-11-30"}]. Skip anything that is not a product.\n\n${mails.join('\n---\n')}`,'assistant');let arr=[];try{arr=JSON.parse(ans.slice(ans.indexOf('['),ans.lastIndexOf(']')+1))}catch(e){}
- let n=0;for(const a of arr){if(a&&a.item&&logPurchase(a.item,a.date)){n++;const p=S.purchases.find(x=>x.id===normItem(a.item));if(p&&a.shop)p.shop=a.shop}}await save('purchases');note.textContent=n?`Learned ${n} purchases from ${mails.length} emails.`:'No new purchases found. Receipts may not list items.';renderShop()}
+ if(!mails.length){note.textContent='Scanned 0 emails — no receipts found in the last 180 days.';return}
+ note.textContent=`Scanned ${mails.length} emails — extracting items…`;
+ let arr=[];
+ for(let i=0;i<mails.length;i+=3){
+  const chunk=mails.slice(i,i+3).join('\n---\n');
+  const ans=await askOnce(`From these Australian receipts and order emails, list the products I bought that are regular household, grocery, pharmacy or takeaway purchases. Reply with ONLY a JSON array like [{"item":"full cream milk 2L","shop":"Woolworths","date":"2026-11-30"}]. Skip delivery fees, totals, and non-product lines.\n\n${chunk}`,'assistant');
+  try{const part=JSON.parse(ans.slice(ans.indexOf('['),ans.lastIndexOf(']')+1));if(Array.isArray(part))arr.push(...part)}catch(e){}
+ }
+ let n=0;for(const a of arr){if(a&&a.item&&logPurchase(a.item,a.date)){n++;const p=S.purchases.find(x=>x.id===normItem(a.item));if(p&&a.shop)p.shop=a.shop}}await save('purchases');note.textContent=`Scanned ${mails.length} emails — found ${arr.length} items (${n} new).`;renderShop()}
 
 /* ---- Wattle Google Bridge Settings panel ---- */
 function wbLoad(){const{url,token}=getBridgeConfig();const u=$('#wbUrl'),k=$('#wbTok');if(u)u.value=url;if(k)k.value=token}
@@ -3029,7 +3066,7 @@ async function runBridgeSettingsAction(action){
 /* ---- settings panels ---- */
 function renderSettings2(){const s=S.settings,sy=s.sync;$('#syRepo').value=sy.repo;$('#syTok').value=sy.token;$('#syPass').value=sy.pass;$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((sy.repo||'').split('/')[0])+'&expires_in=none&contents=write';
  setSyncStatus(S._sm||(syncReady()?(sy.last?'Last synced '+new Date(sy.last).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):'Ready to sync'):'Not set up yet'));
- $('#nsOn').checked=!!s.ntfyOn;$('#nsNudge').checked=!!s.nudge;$('#nsTopic').value=s.ntfy||'';$('#apRepos').value=s.appRepos;$('#sDeep').checked=s.deep!==false;$('#sFailover').checked=s.failover!==false;
+ $('#nsOn').checked=!!s.ntfyOn;$('#nsNudge').checked=!!s.nudge;$('#nsTopic').value=s.ntfy||'';$('#apRepos').value=s.appRepos;$('#apTok').value=localStorage.getItem('iris_app_gh_token')||'';$('#sDeep').checked=s.deep!==false;$('#sFailover').checked=s.failover!==false;
  $('#apStat').textContent=S.appk.length?`${S.appk.filter(a=>!a.outline).length} files from ${new Set(S.appk.map(a=>a.repo)).size} repositories. Last synced ${s.apLast?new Date(s.apLast).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):''}.`:'Not synced yet.';
  wbLoad()}
 function wire2(){
@@ -3046,7 +3083,7 @@ function wire2(){
  $('#shStores').innerHTML=STORES.map(([n,u],i)=>`<button type="button" data-store="${i}">${esc(n)}</button>`).join('');
  $('#shStores').onclick=e=>{const b=e.target.closest('[data-store]');if(!b)return;const[n,u]=STORES[+b.dataset.store],q=$('#shQ').value.trim()||(S.shop.find(x=>!x.done)||{}).text||'';window.open(u.endsWith('=')?u+encodeURIComponent(q):u,'_blank','noopener')};
  const V=$('#v-settings');
- V.addEventListener('change',async e=>{const t=e.target,s=S.settings;let ch=true;if(t.id==='syRepo')s.sync.repo=t.value.trim();else if(t.id==='syTok')s.sync.token=t.value.trim();else if(t.id==='syPass')s.sync.pass=t.value;else if(t.id==='nsOn')s.ntfyOn=t.checked;else if(t.id==='nsNudge')s.nudge=t.checked;else if(t.id==='apRepos')s.appRepos=t.value.trim();else if(t.id==='sDeep')s.deep=t.checked;else if(t.id==='sFailover')s.failover=t.checked;else ch=false;if(ch){await save('settings');if(t.id==='nsOn'||t.id==='nsNudge')ntfySoon();$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((s.sync.repo||'').split('/')[0])+'&expires_in=none&contents=write'}});
+ V.addEventListener('change',async e=>{const t=e.target,s=S.settings;if(t.id==='apTok'){localStorage.setItem('iris_app_gh_token',t.value.trim());return}let ch=true;if(t.id==='syRepo')s.sync.repo=t.value.trim();else if(t.id==='syTok')s.sync.token=t.value.trim();else if(t.id==='syPass')s.sync.pass=t.value;else if(t.id==='nsOn')s.ntfyOn=t.checked;else if(t.id==='nsNudge')s.nudge=t.checked;else if(t.id==='apRepos')s.appRepos=t.value.trim();else if(t.id==='sDeep')s.deep=t.checked;else if(t.id==='sFailover')s.failover=t.checked;else ch=false;if(ch){await save('settings');if(t.id==='nsOn'||t.id==='nsNudge')ntfySoon();$('#syTokLink').href='https://github.com/settings/personal-access-tokens/new?name=Iris+sync&description=Iris+encrypted+sync&target_name='+encodeURIComponent((s.sync.repo||'').split('/')[0])+'&expires_in=none&contents=write'}});
  V.addEventListener('click',async e=>{const wb=e.target.closest('[data-wb]');if(wb){await runBridgeSettingsAction(wb.dataset.wb);return}const id=e.target.id;try{
   if(id==='syGo'){if(!syncReady())return toast('Enter the repository, token and passphrase first.',5000);await syncNow(false)}
   if(id==='syCopy'){if(!syncReady())return toast('Set up sync first.');if(!S.settings.sync.salt){S.settings.sync.salt=u8b64(crypto.getRandomValues(new Uint8Array(16)));await save('settings',true)}if(!confirm('The setup code contains your GitHub token and passphrase. Anyone with it can read your data. Copy it only to move to your own device. Copy now?'))return;await navigator.clipboard.writeText(setupCode());toast('Setup code copied. Paste it on your other device.',6000)}

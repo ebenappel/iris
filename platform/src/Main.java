@@ -42,6 +42,7 @@ public class Main extends Activity{
  web.setWebChromeClient(new WebChromeClient(){
  public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> out,FileChooserParams p){if(callback!=null)callback.onReceiveValue(null);callback=out;pick(12,p.getMode()==1);return true;}
  public boolean onCreateWindow(WebView v,boolean dialog,boolean user,Message result){if(!user)return false;WebView temp=new WebView(Main.this);temp.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){String sc=r.getUrl().getScheme();if("https".equals(sc)||"mailto".equals(sc)||"geo".equals(sc)||"wattle".equals(sc))go(new Intent(Intent.ACTION_VIEW,r.getUrl()));return true;}});((WebView.WebViewTransport)result.obj).setWebView(temp);result.sendToTarget();return true;}
+ public void onPermissionRequest(final PermissionRequest req){runOnUiThread(()->{boolean audio=false;for(String r:req.getResources())if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r))audio=true;if(!audio){req.deny();return;}if(checkSelfPermission("android.permission.RECORD_AUDIO")!=0){pendingPerm=req;requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},18);}else req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});});}
  });
  web.setDownloadListener((url,agent,disposition,mime,size)->{if(url.startsWith("blob:")||url.startsWith("data:"))js("window.mobileSave("+JSONObject.quote(url)+",'Export')");else if(url.startsWith("https://"))browse(url);});
  web.addJavascriptInterface(new Object(){
@@ -157,7 +158,8 @@ public class Main extends Activity{
  if(i==5){prefs.edit().remove("topic").apply();stopService(new Intent(this,Live.class));Pulse.schedule(this);note("App checks stopped. Unsubscribe separately in ntfy.");}
  if(i==6){if(!prefs.contains("topic"))note("Connect a topic first.");else startForegroundService(new Intent(this,Live.class));}
  if(i==7){stopService(new Intent(this,Live.class));prefs.edit().putBoolean("live",false).apply();Pulse.schedule(this);note("Live off. Periodic checks require a topic.");}});}
- public void onRequestPermissionsResult(int code,String[] p,int[] g){super.onRequestPermissionsResult(code,p,g);if(code==17&&g.length>0&&g[0]==0)alerts();}
+ PermissionRequest pendingPerm=null;
+ public void onRequestPermissionsResult(int code,String[] p,int[] g){super.onRequestPermissionsResult(code,p,g);if(code==17&&g.length>0&&g[0]==0)alerts();if(code==18&&pendingPerm!=null){if(g.length>0&&g[0]==0)pendingPerm.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pendingPerm.deny();pendingPerm=null;}}
  public void onBackPressed(){if(web.canGoBack())web.goBack();else moveTaskToBack(true);}
  protected void onPause(){root.removeCallbacks(pump);super.onPause();}
  protected void onResume(){super.onResume();root.removeCallbacks(pump);root.postDelayed(pump,500);}
