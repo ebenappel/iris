@@ -491,6 +491,8 @@ body{--b1:#6d28d9;--b2:#0ea5e9;--b3:#ec4899;--sp:18s}
       <div class="row"><button class="pri" id="bExp">Export backup</button><button id="bImp">Import backup</button></div>
       <input type="file" id="impFile" accept=".json" hidden>
       <button class="danger" id="bWipe" style="margin-top:8px;width:100%">Erase everything</button>
+      <div class="row" style="margin-top:8px"><button type="button" id="bUpd" style="min-height:44px;width:100%">Check for updates</button></div>
+      <div id="updOut" style="margin-top:8px" role="status"></div>
       <p class="muted">Iris v<span id="ver"></span>. Everything stays on this device unless you send it to an AI provider or your Wattle Google Bridge.</p>
     </div>
   </div></section>
@@ -2835,6 +2837,33 @@ function wire(){
  $('#v-settings').addEventListener('click',async e=>{const f=e.target.closest('[data-fetch]');if(f){const k=f.dataset.fetch;f.textContent='Loading';try{const ids=await listModels(k);$(`[data-ml="${k}"]`).innerHTML=`<label>Choose a model (${ids.length})</label><select data-mpick="${k}"><option value="">Select</option>${ids.map(i=>`<option ${i===S.settings.models[k]?'selected':''}>${esc(i)}</option>`).join('')}</select>`}catch(err){toast(err.message,6000)}f.textContent='List models'}});
  $('#sVoiceTest').onclick=()=>speak('Hello. I am Iris. I am here whenever you need me.');
  $('#bExp').onclick=exportAll;$('#bImp').onclick=()=>$('#impFile').click();$('#impFile').onchange=e=>{if(e.target.files[0])importAll(e.target.files[0]);e.target.value=''};
+ const BUILD_TS='';
+ function getBuildTs(){if(BUILD_TS)return BUILD_TS;let t=localStorage.getItem('iris-build-ts');if(!t){t=new Date().toISOString();localStorage.setItem('iris-build-ts',t)}return t}
+ async function checkIrisUpdate(){
+  const btn=$('#bUpd'),out=$('#updOut');if(!btn||!out)return;
+  btn.disabled=true;out.innerHTML='<p class="muted">Checking for updates...</p>';
+  try{
+   const headers={'Accept':'application/vnd.github+json'};
+   const tok=S.settings?.sync?.token;if(tok)headers['Authorization']='Bearer '+tok;
+   const r=await fetch('https://api.github.com/repos/ebenappel/iris/releases/latest',{headers});
+   if(!r.ok)throw new Error('GitHub API returned '+r.status);
+   const rel=await r.json();
+   const asset=(rel.assets||[]).find(a=>a.name==='Iris-4.0.0.apk')||(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
+   if(!asset||!asset.updated_at){out.innerHTML='<p class="muted">No APK asset found in the latest release.</p>';return}
+   const remoteMs=Date.parse(asset.updated_at),localMs=Date.parse(getBuildTs());
+   if(Number.isFinite(remoteMs)&&Number.isFinite(localMs)&&remoteMs>localMs){
+    const when=new Date(remoteMs).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'});
+    const url=asset.browser_download_url||'https://github.com/ebenappel/iris/releases/latest/download/Iris-4.0.0.apk';
+    out.innerHTML=`<div class="card" style="margin:0"><p><strong>Newer Iris APK available</strong> (${esc(rel.tag_name||'latest')}, updated ${esc(when)}).</p><div class="row" style="margin-top:8px"><button type="button" class="pri" id="updExp" style="min-height:44px">1. Export JSON backup</button><a href="${esc(url)}" target="_blank" rel="noopener" style="min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;border:1px solid var(--bd);text-decoration:none;color:inherit">2. Download latest Iris APK</a></div></div>`;
+    const expBtn=$('#updExp');if(expBtn)expBtn.onclick=exportAll;
+   }else{
+    out.innerHTML='<p class="muted">Iris is up to date.</p>';
+   }
+  }catch(err){
+   out.innerHTML=`<p class="muted">Could not check for updates: ${esc(err.message)}</p>`;
+  }finally{btn.disabled=false}
+ }
+ if($('#bUpd'))$('#bUpd').onclick=checkIrisUpdate;
  $('#bWipe').onclick=async()=>{if(!confirm('Erase all chats, memories, logs and settings on this device?'))return;if(prompt('Type ERASE to confirm')!=='ERASE')return;for(const k of await DB.keys())await DB.del(k);localStorage.clear();location.reload()};
  if(window.speechSynthesis)speechSynthesis.onvoiceschanged=loadVoices;
  addEventListener('resize',()=>{if($('#v-today').classList.contains('on'))drawChart()});

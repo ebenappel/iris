@@ -66,6 +66,11 @@ jobs:
           node --check fileworks/v4/wattle-templates.js
           node --check fileworks/v4/fileworks-v4.js
 
+      - name: Verify Iris AndroidManifest microphone permissions
+        run: |
+          grep -q 'android.permission.RECORD_AUDIO' platform/AndroidManifest.xml
+          grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' platform/AndroidManifest.xml
+
       - name: Install Mono compiler for Windows portable launchers
         if: steps.win.outputs.build == 'true'
         run: |
@@ -301,8 +306,16 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
           if [ -n "$NTFY_TOPIC" ]; then
+            if [ "${{ github.ref_type }}" = "tag" ]; then
+              TAG="${{ github.ref_name }}"
+            else
+              TAG="${{ inputs.tag || 'wattle-2.0.0' }}"
+            fi
+            TITLE="${{ inputs.title || 'Iris 4.0.0 and FileWorks 4.0.0' }}"
+            COMMIT_MSG="$(git log -1 --pretty=%s)"
             curl -fsS -X POST "https://ntfy.sh/$NTFY_TOPIC" \
-              -H "Title: Wattle Suite Ready" \
+              -H "Title: Wattle Suite APK Ready" \
               -H "Click: https://github.com/ebenappel/iris/releases/latest" \
-              -d "New Iris & FileWorks APKs are live on wattle-2.0.0" >/dev/null || true
+              -H "Actions: view, Download Iris APK, https://github.com/ebenappel/iris/releases/latest/download/Iris-4.0.0.apk; view, Download FileWorks APK, https://github.com/ebenappel/iris/releases/latest/download/FileWorks-4.0.0.apk" \
+              -d "Release ${TAG} (${TITLE}) is live. Commit: ${COMMIT_MSG}" >/dev/null || true
           fi
