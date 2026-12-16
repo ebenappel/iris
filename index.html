@@ -2078,6 +2078,18 @@ function parseIntent(raw){
   if(dm){const n=parseInt(dm[1],10)||1;const d=/week/i.test(dm[2])?n*7:/month/i.test(dm[2])?n*30:n;qp.push('newer_than:'+d+'d')}
   const fm=low.match(/\bfrom\s+([a-z0-9._@-]+)/i);
   if(fm&&!/^(?:the|my|last|gmail|email|emails)$/i.test(fm[1]))qp.push('from:'+fm[1]);
+  const nums=[];
+  const numRx=/(?:#|order\s*(?:number|no\.?|#)?\s*|ref(?:erence)?\s*(?:number|no\.?|#)?\s*)(\d{4,})\b|\b(\d{5,})\b/gi;
+  for(const m of q.matchAll(numRx)){const v=m[1]||m[2];if(v&&!nums.includes(v))nums.push(v)}
+  if(nums.length){
+   qp.push(nums.length>1?(qp.length?`(${nums.join(' OR ')})`:nums.join(' OR ')):nums[0]);
+  }else{
+   const sm=q.match(/\b(?:search(?:\s+(?:in\s+)?(?:my\s+)?(?:e-?mails?|gmail|inbox|messages?|receipts?))?\s+for|find(?:\s+(?:my|any|all|the))?(?:\s+(?:e-?mails?|gmail|inbox|messages?|receipts?))?\s+(?:for|about)|about)\s+([^\n?!.]+)/i);
+   if(sm){
+    const term=sm[1].replace(/\s+(?:and\s+(?:extract|build|make|create|summari[sz]e|list)|in\s+(?:my\s+)?(?:gmail|inbox|e-?mails?))[\s\S]*$/i,'').trim();
+    if(term&&!/^(?:unread|new|recent|today|the\s+last\s+\d+\s+(?:days?|weeks?|months?))$/i.test(term))qp.push(term);
+   }
+  }
   return{type:'gmail_list',query:qp.length?qp.join(' '):'in:inbox',unread,userPrompt:q};
  }
 
@@ -2209,18 +2221,24 @@ async function runIntent(intent,rawText){
     rep.card={kind:'gmail_list',ok:false,badge:'Bridge not set up',note:'Tap Set up Bridge below to add your Bridge URL and Token in Settings.',messages:[]};
    }else{
     try{
-     const res=await bridgeCall('gmail.listRecent',{maxResults:20,query:intent.query||'in:inbox'});
+     const isExtract=!!(intent.userPrompt&&/\b(extract|items?|shopping\s*list|build\b.*\blist)\b/i.test(intent.userPrompt));
+     const wantsAi=!!(intent.userPrompt&&(isExtract||/\b(summari[sz]e|summary|list|reminders?|scan|find)\b/i.test(intent.userPrompt)));
+     const res=await bridgeCall('gmail.listRecent',{maxResults:20,query:intent.query||'in:inbox',includeBody:wantsAi||(!!intent.query&&intent.query!=='in:inbox')});
      const msgs=extractItems(res,['messages','emails','items']).map(m=>({
-      id:m.id||'',from:m.from||m.sender||'',subject:m.subject||'(No subject)',date:m.date||'',snippet:m.snippet||m.preview||'',body:m.body||m.plainBody||'',unread:!!(m.unread||m.isUnread)
+      id:m.id||'',from:m.from||m.sender||'',subject:m.subject||'(No subject)',date:m.date||'',snippet:m.snippet||m.preview||'',body:m.body||m.plainBody||m.htmlBody||'',unread:!!(m.unread||m.isUnread)
      }));
-     if(msgs.length&&hasAnyKey()&&intent.userPrompt&&/\b(summari[sz]e|summary|shopping\s*list|list|reminders?|scan|find)\b/i.test(intent.userPrompt)){
+     let showCard=true;
+     if(msgs.length&&hasAnyKey()&&wantsAi){
       rep.text='Analysing '+msgs.length+' emails…';updateLast();
-      const ctx=msgs.slice(0,20).map((m,idx)=>`[${idx+1}] From: ${m.from} | Date: ${m.date} | Subject: ${m.subject}\n${(m.body||m.snippet||'').slice(0,1200)}`).join('\n\n');
-      try{rep.text=await askOnce(`User request: ${intent.userPrompt}\n\nRetrieved Gmail messages:\n${ctx}\n\nRespond clearly in Australian English.`,'assistant')}catch(e){rep.text=`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}.`}
+      const ctx=msgs.slice(0,20).map((m,idx)=>{const raw=m.body||m.snippet||'';const txt=/<[a-z][\s\S]*>/i.test(raw)?stripHtmlKeepLines(raw):raw;return`[${idx+1}] From: ${m.from} | Date: ${m.date} | Subject: ${m.subject}\n${txt.slice(0,20000)}`}).join('\n\n');
+      try{
+       rep.text=await askOnce(`User request: ${intent.userPrompt}\n\nRetrieved Gmail messages:\n${ctx}\n\nRespond clearly in Australian English.`,'assistant');
+       if(isExtract)showCard=false;
+      }catch(e){rep.text=`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}.`}
      }else{
       rep.text=msgs.length?`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}. Tap **Draft reply** on any message to compile a preview.`:'No matching emails found.';
      }
-     rep.card={kind:'gmail_list',ok:true,badge:msgs.length+' messages',messages:msgs};
+     if(showCard)rep.card={kind:'gmail_list',ok:true,badge:msgs.length+' messages',messages:msgs};
     }catch(err){
      rep.text='Could not load Gmail right now.';
      rep.card={kind:'gmail_list',ok:false,badge:'Bridge error',note:err.message,messages:[]};
