@@ -2017,6 +2017,224 @@ async function callOne(pid,msgs,mode,onText,signal,opts={}){const P=PROVIDERS[pi
  return{text:full,model:P.name+' · '+model}}
 
 /* Natural-Language Action Router */
+// Known Australian and common senders/retailers for targeted Gmail order and receipt searches
+const GMAIL_KNOWN_SENDERS=[
+ ['Chemist Warehouse',/\bchemist\s+warehouse\b/i],
+ ['Uber Eats',/\buber\s+eats\b/i],
+ ['JB Hi-Fi',/\bjb\s*hi-?fi\b/i],
+ ['Big W',/\bbig\s*w\b/i],
+ ['Harris Farm',/\bharris\s+farm\b/i],
+ ["Dan Murphy's",/\bdan\s+murphy'?s\b/i],
+ ['David Jones',/\bdavid\s+jones\b/i],
+ ['Australia Post',/\baustralia\s+post\b/i],
+ ['Harvey Norman',/\bharvey\s+norman\b/i],
+ ['Pizza Hut',/\bpizza\s+hut\b/i],
+ ['Supercheap Auto',/\bsupercheap\s+auto\b/i],
+ ['Icon Water',/\bicon\s+water\b/i],
+ ['Rebel Sport',/\brebel\s+sport\b/i],
+ ['Temple & Webster',/\btemple\s*(?:&|and)\s*webster\b/i],
+ ['Officeworks',/\boffice\s*works\b/i],
+ ['Woolworths',/\b(?:woolworths|woolies)\b/i],
+ ['Coles',/\bcoles\b/i],
+ ['Aldi',/\baldi\b/i],
+ ['IGA',/\biga\b/i],
+ ['Amazon',/\bamazon(?:\s+au|\.com\.au)?\b/i],
+ ['Bunnings',/\bbunnings\b/i],
+ ['Kmart',/\bkmart\b/i],
+ ['Target',/\btarget\b/i],
+ ['Myer',/\bmyer\b/i],
+ ['eBay',/\bebay\b/i],
+ ['PayPal',/\bpaypal\b/i],
+ ['Apple',/\bapple\b/i],
+ ['Telstra',/\btelstra\b/i],
+ ['Optus',/\boptus\b/i],
+ ['Qantas',/\bqantas\b/i],
+ ['Virgin',/\bvirgin(?:\s+australia)?\b/i],
+ ['Jetstar',/\bjetstar\b/i],
+ ['IKEA',/\bikea\b/i],
+ ['Costco',/\bcostco\b/i],
+ ['BWS',/\bbws\b/i],
+ ['Priceline',/\bpriceline\b/i],
+ ['Kogan',/\bkogan\b/i],
+ ['DoorDash',/\bdoordash\b/i],
+ ['Menulog',/\bmenulog\b/i],
+ ["Domino's",/\bdomino'?s\b/i],
+ ["McDonald's",/\bmcdonald'?s\b/i],
+ ['KFC',/\bkfc\b/i],
+ ['Uber',/\buber\b/i],
+ ['AusPost',/\bauspost\b/i],
+ ['Spotlight',/\bspotlight\b/i],
+ ['Anaconda',/\banaconda\b/i],
+ ['BCF',/\bbcf\b/i],
+ ['Repco',/\brepco\b/i],
+ ['Specsavers',/\bspecsavers\b/i],
+ ['Bupa',/\bbupa\b/i],
+ ['Medibank',/\bmedibank\b/i],
+ ['ActewAGL',/\bactewagl\b/i],
+ ['AGL',/\bagl\b/i],
+ ['Petbarn',/\bpetbarn\b/i],
+ ['Catch',/\bcatch(?:\.com\.au)?\b/i],
+ ['Afterpay',/\bafterpay\b/i],
+ ['Spotify',/\bspotify\b/i],
+ ['Netflix',/\bnetflix\b/i]
+];
+const GMAIL_FROM_STOP=/^(?:the|my|a|an|this|that|these|those|our|your|last|latest|recent|previous|past|gmail|e-?mails?|inbox|mail|messages?|receipts?|orders?|invoices?|deliver(?:y|ies)|shopping|list|it|them|all|any|some|one|here|there|which|what|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+const GMAIL_MERCHANT_STOP=/^(?:the|my|a|an|this|that|these|those|our|your|last|latest|recent|previous|past|new|unread|priority|all|any|some|other|check|show|read|list|summari[sz]e|get|fetch|scan|search|find|open|pull|extract|build|make|create|review|inspect|from|for|about|with|into|gmail|e-?mail|inbox|mail|online|delivery|tax|shopping|grocery|groceries|weekly|monthly|daily|today|yesterday|purchase|order|receipt|invoice|confirmation|shipping|dispatch|tracking|specials|catalogue|matching|specific|full|entire|whole|complete|au|australian)$/i;
+function parseGmailIntent(q,low){
+ // Avoid intercepting tasks, reminders, calendar bookings, Drive commands, or coding prompts
+ if(/^(?:add|create|new|put)\s+(?:a\s+)?(?:task|to-?do|event|appointment|meeting|calendar\s+event|booking|session)\b|^(?:remind\s+me|set\s+(?:a\s+)?reminder|book|schedule)\b|^(?:save|upload)\s+(?:a\s+)?(?:note|file|text)\s+(?:to\s+)?(?:google\s+)?drive\b/i.test(low))return null;
+ if(/\b(?:google\s+drive|drive\s+files?)\b/i.test(low)&&!/\b(?:e-?mails?|gmail|inbox)\b/i.test(low))return null;
+ if(/^(?:write|code|explain|debug|fix|refactor|implement)\b/i.test(low)&&/\b(?:code|regex|function|script|sql|array|bug|html|css|json)\b/i.test(low)&&!/\b(?:gmail|inbox|my\s+(?:e-?mails?|receipts?|orders?))\b/i.test(low))return null;
+
+ const cleanedLow=low.replace(/\b(?:in\s+order\s+to|out\s+of\s+order|order\s+of|alphabetical\s+order|ascending\s+order|descending\s+order)\b/g,' ');
+
+ // 1. Preserve explicit order numbers, receipt IDs, invoice numbers, and references (with or without #)
+ const ids=[];
+ const pushId=rawId=>{
+  const v=String(rawId||'').replace(/^#+/,'').replace(/[.,;:]+$/,'').trim();
+  if(!v||v.length<4)return;
+  if(!/(?:\d.*){2,}/.test(v))return;
+  if(/^\d+(?:st|nd|rd|th|days?|weeks?|months?|hrs?|hours?|mins?|am|pm)$/i.test(v))return;
+  if(ids.some(x=>x.toLowerCase()===v.toLowerCase()||x.includes(v)))return;
+  ids.push(v);
+ };
+ const prefixedIdRx=/(?:#|\b(?:order|receipt|tax\s+invoice|invoice|ref(?:erence)?|confirmation|booking)\s*(?:number|no\.?|num\.?|id|#)?\s*[:#]?\s*)(?:#)?([A-Z0-9][A-Z0-9-]{2,}[A-Z0-9]|\d{4,})\b/gi;
+ for(const m of q.matchAll(prefixedIdRx))pushId(m[1]);
+ // Capture standalone hyphenated order IDs (e.g. Amazon 402-1234567-8901234) before plain digit scan
+ for(const m of q.matchAll(/\b(\d{3}-\d{6,8}-\d{6,8})\b/g))pushId(m[1]);
+ for(const m of q.matchAll(/\b(\d{5,})\b/g))pushId(m[1]);
+
+ // 2. Preserve sender / merchant names (explicit "from <sender>" and named merchants)
+ const fromTerms=[],merchantTerms=[],coveredTokens=[];
+ const isCovered=word=>{
+  const w=String(word||'').toLowerCase().replace(/^["']|["']$/g,'').trim();
+  if(!w)return true;
+  const rx=new RegExp('(?:^|\\b)'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:\\b|$)','i');
+  return coveredTokens.some(t=>rx.test(t));
+ };
+ const fmtTerm=s=>/\s/.test(s)?`"${s}"`:s;
+
+ // Handle known senders after "from": distinguish "from Woolworths order" (merchant) vs "emails from Woolworths" (from:)
+ for(const[name,rx]of GMAIL_KNOWN_SENDERS){
+  const fromOrderRx=new RegExp('\\bfrom\\s+('+rx.source+')\\s+(?:online\\s+|delivery\\s+|tax\\s+)?(?:orders?|receipts?|invoices?|deliver(?:y|ies))\\b','i');
+  const om=q.match(fromOrderRx);
+  if(om&&!isCovered(name)){
+   merchantTerms.push(fmtTerm(name));
+   coveredTokens.push(name.toLowerCase(),om[1].toLowerCase());
+   continue;
+  }
+  const fromSenderRx=new RegExp('\\bfrom\\s+('+rx.source+')\\b','i');
+  const sm=q.match(fromSenderRx);
+  if(sm&&!isCovered(name)){
+   fromTerms.push('from:'+fmtTerm(/\s/.test(name)?name:name.toLowerCase()));
+   coveredTokens.push(name.toLowerCase(),sm[1].toLowerCase());
+  }
+ }
+ // Handle any remaining explicit "from <sender>" (including email addresses or unlisted senders)
+ for(const m of q.matchAll(/\bfrom\s+([a-z0-9._@-]+)(?:\s+(?:online\s+|delivery\s+|tax\s+)?(orders?|receipts?|invoices?|deliver(?:y|ies))\b)?/gi)){
+  const cand=m[1].replace(/[.,;:]+$/,'');
+  if(!cand||GMAIL_FROM_STOP.test(cand)||/^\d+$/.test(cand)||ids.some(x=>x.toLowerCase()===cand.toLowerCase())||isCovered(cand))continue;
+  const norm=/^woolies$/i.test(cand)?'Woolworths':cand;
+  if(m[2]&&!norm.includes('@')){
+   merchantTerms.push(fmtTerm(norm));
+   coveredTokens.push(norm.toLowerCase(),cand.toLowerCase());
+  }else{
+   fromTerms.push('from:'+fmtTerm(norm.toLowerCase()));
+   coveredTokens.push(norm.toLowerCase(),cand.toLowerCase());
+  }
+ }
+ // Match known retailers/senders anywhere in prompt (e.g. "Woolworths order 338588431", "Coles receipt")
+ for(const[name,rx]of GMAIL_KNOWN_SENDERS){
+  const km=q.match(rx);
+  if(km&&!isCovered(name)){
+   merchantTerms.push(fmtTerm(name));
+   coveredTokens.push(name.toLowerCase(),km[0].toLowerCase());
+  }
+ }
+ // Match unlisted "<Merchant> order/receipt/invoice/email" phrases
+ for(const m of q.matchAll(/\b([A-Za-z][A-Za-z0-9&'-]{2,})\s+(?:online\s+|delivery\s+|tax\s+)?(?:orders?|receipts?|invoices?|e-?mails?|messages?|bills?|statements?)\b/g)){
+  const cand=m[1].trim();
+  if(!cand||GMAIL_MERCHANT_STOP.test(cand)||isCovered(cand))continue;
+  merchantTerms.push(fmtTerm(cand));
+  coveredTokens.push(cand.toLowerCase());
+ }
+
+ // 3. Classify mail / receipt / order / shopping-list intent
+ const hasMailKw=/\b(?:e-?mails?|gmail|inbox|messages?)\b/i.test(cleanedLow);
+ const hasReceiptWord=/\b(?:receipts?|tax\s+invoices?|invoices?|orders?|order\s+confirmations?|delivery\s+orders?|purchases?|bills?|statements?)\b/i.test(cleanedLow);
+ const hasDeliveryWord=/\b(?:my\s+deliver(?:y|ies)|delivery\s+(?:receipt|order|confirmation|e-?mail))\b/i.test(cleanedLow);
+ const hasReceiptKw=hasReceiptWord||hasDeliveryWord;
+ const hasShopKw=/\b(?:shopping\s*list|grocer(?:y|ies)|what\s+did\s+i\s+(?:buy|order|purchase|get)|items?\s+(?:from|in|on)\b|extract\s+(?:all\s+|the\s+)?items?)\b/i.test(cleanedLow);
+ const hasSpecialsKw=/\b(?:specials?|catalogues?|savings\s*picked)\b/i.test(cleanedLow);
+
+ const isExplicitMailCmd=/\b(?:check|show|read|list|summari[sz]e|get|fetch|any|scan|search|find|look\s+(?:through|in|up)|go\s+through|pull\s+up|open|extract|build|make|create|review|inspect)\b.*\b(?:e-?mails?|gmail|inbox|messages?|receipts?|tax\s+invoices?|invoices?)\b/i.test(cleanedLow)||/^(?:unread|recent|latest|last|priority|my)\s+(?:e-?mails?|gmail|inbox|messages?|receipts?|invoices?)\b/i.test(cleanedLow);
+ const isIdLookup=ids.length>0&&(hasReceiptKw||hasMailKw||hasShopKw||merchantTerms.length>0||fromTerms.length>0||/^#/.test(q));
+ const isSenderLookup=(merchantTerms.length>0||fromTerms.length>0)&&(hasReceiptKw||hasMailKw||hasShopKw);
+ const isReceiptBrowse=hasReceiptKw&&(hasShopKw||/\b(?:my|last|latest|recent|check|show|find|read|list|scan|get|fetch|pull\s+up|look\s+up)\s+(?:my\s+|the\s+|last\s+|latest\s+|recent\s+)?(?:delivery\s+|online\s+|tax\s+)?(?:orders?|receipts?|invoices?)\b/i.test(cleanedLow));
+
+ if(!isExplicitMailCmd&&!isIdLookup&&!isSenderLookup&&!isReceiptBrowse)return null;
+
+ // 4. Assemble targeted Gmail search query (preserving order numbers, senders, and receipt keywords)
+ const unread=/\bunread\b|\bnew\s+(?:e-?mails?|gmail|inbox|messages?)\b/i.test(cleanedLow);
+ const qp=[];
+ if(unread)qp.push('is:unread');
+ const dm=cleanedLow.match(/\b(?:last|past)\s+(\d+)\s+(day|days|week|weeks|month|months)\b/i);
+ if(dm){
+  const n=parseInt(dm[1],10)||1;
+  const d=/week/i.test(dm[2])?n*7:/month/i.test(dm[2])?n*30:n;
+  qp.push('newer_than:'+d+'d');
+ }else if(/\blast\s+week\b/i.test(cleanedLow)){
+  qp.push('newer_than:10d');
+ }else if(/\blast\s+month\b/i.test(cleanedLow)){
+  qp.push('newer_than:35d');
+ }else if(/\b(?:today(?:'s)?|yesterday(?:'s)?)\b/i.test(cleanedLow)&&!ids.length){
+  qp.push('newer_than:2d');
+ }
+
+ for(const f of fromTerms)qp.push(f);
+ for(const m of merchantTerms)qp.push(m);
+
+ if(hasReceiptKw||(hasShopKw&&!hasSpecialsKw)){
+  if(ids.length){
+   const kw=/\b(?:bills?|statements?)\b/i.test(cleanedLow)&&!/\b(?:orders?|receipts?|invoices?)\b/i.test(cleanedLow)
+    ?'(bill OR statement OR invoice)'
+    :/\bdeliver(?:y|ies)\b/i.test(cleanedLow)
+     ?'(order OR receipt OR invoice OR delivery)'
+     :/\breceipts?\b/i.test(cleanedLow)
+      ?'(receipt OR invoice OR order)'
+      :/\binvoices?\b/i.test(cleanedLow)
+       ?'(invoice OR receipt OR order)'
+       :'(order OR receipt OR invoice)';
+   qp.push(kw);
+  }else if(fromTerms.length||merchantTerms.length){
+   qp.push(/\b(?:bills?|statements?)\b/i.test(cleanedLow)&&!/\b(?:orders?|receipts?|invoices?)\b/i.test(cleanedLow)
+    ?'(bill OR statement OR invoice)'
+    :'(receipt OR invoice OR "order confirmation" OR "delivery order" OR "your order")');
+  }else{
+   qp.push('(receipt OR "tax invoice" OR invoice OR "order confirmation" OR "delivery order")');
+  }
+ }else if(hasSpecialsKw){
+  qp.push('(specials OR catalogue OR "savings picked")');
+ }
+
+ const fmtIds=ids.map(v=>/[\s-]/.test(v)?`"${v}"`:v);
+ if(fmtIds.length){
+  qp.push(fmtIds.length>1?`(${fmtIds.join(' OR ')})`:fmtIds[0]);
+ }else if(!hasReceiptKw&&!hasShopKw&&!hasSpecialsKw){
+  const sm=q.match(/\b(?:(?:search|check|look)(?:\s+(?:in\s+)?(?:my\s+)?(?:e-?mails?|gmail|inbox|messages?))?\s+for|find(?:\s+(?:my|any|all|the))?(?:\s+(?:e-?mails?|gmail|inbox|messages?))?\s+(?:for|about)|about)\s+([^\n?!.]+)/i);
+  if(sm){
+   const term=sm[1].replace(/\s+(?:and\s+(?:extract|build|make|create|summari[sz]e|list)|in\s+(?:my\s+)?(?:gmail|inbox|e-?mails?)|from\s+(?:the\s+)?(?:last|past)\s+\d+\s+(?:days?|weeks?|months?))[\s\S]*$/i,'').trim();
+   if(term&&!/^(?:unread|new|recent|today|the\s+last\s+\d+\s+(?:days?|weeks?|months?))$/i.test(term)&&!isCovered(term))qp.push(term);
+  }
+ }
+
+ const query=qp.length?qp.join(' '):'in:inbox';
+ const isReceiptOrOrder=!!(hasReceiptKw||hasShopKw||hasSpecialsKw||ids.length);
+ // Always request full extracted bodies (including HTML tables) for receipt, order, shopping-list, and targeted queries
+ const includeBody=isReceiptOrOrder||(query!=='in:inbox'&&query!=='is:unread');
+ const fallbackQuery=fmtIds.length?(fmtIds.length>1?`(${fmtIds.join(' OR ')})`:fmtIds[0]):'';
+ return{type:'gmail_list',query,fallbackQuery:fallbackQuery&&fallbackQuery!==query?fallbackQuery:'',unread,includeBody,isReceiptOrOrder,userPrompt:q};
+}
 function parseIntent(raw){
  const text=String(raw||'').trim();
  if(!text)return null;
@@ -2069,29 +2287,9 @@ function parseIntent(raw){
  const quickEmail=q.match(/^(?:please\s+)?e-?mail\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b([\s\S]*)$/i);
  if(quickEmail){return{type:'gmail_draft',to:quickEmail[1].trim(),subject:'',topic:(quickEmail[2]||'').replace(/^\s*(?:about|saying|regarding)\s+/i,'').trim()}}
 
- // 6. Gmail search / unread / summary
- if(/\b(?:check|show|read|list|summari[sz]e|get|fetch|any|scan|search|find|look\s+(?:through|in)|go\s+through)\b.*\b(?:e-?mails?|gmail|inbox|messages?|receipts?)\b/i.test(low)||/^(?:unread|recent|priority|my)\s+(?:e-?mails?|gmail|inbox)\b/i.test(low)){
-  const unread=/\b(unread|new)\b/i.test(low);
-  const qp=[];
-  if(unread)qp.push('is:unread');
-  const dm=low.match(/\blast\s+(\d+)\s+(day|days|week|weeks|month|months)\b/i);
-  if(dm){const n=parseInt(dm[1],10)||1;const d=/week/i.test(dm[2])?n*7:/month/i.test(dm[2])?n*30:n;qp.push('newer_than:'+d+'d')}
-  const fm=low.match(/\bfrom\s+([a-z0-9._@-]+)/i);
-  if(fm&&!/^(?:the|my|last|gmail|email|emails)$/i.test(fm[1]))qp.push('from:'+fm[1]);
-  const nums=[];
-  const numRx=/(?:#|order\s*(?:number|no\.?|#)?\s*|ref(?:erence)?\s*(?:number|no\.?|#)?\s*)(\d{4,})\b|\b(\d{5,})\b/gi;
-  for(const m of q.matchAll(numRx)){const v=m[1]||m[2];if(v&&!nums.includes(v))nums.push(v)}
-  if(nums.length){
-   qp.push(nums.length>1?(qp.length?`(${nums.join(' OR ')})`:nums.join(' OR ')):nums[0]);
-  }else{
-   const sm=q.match(/\b(?:search(?:\s+(?:in\s+)?(?:my\s+)?(?:e-?mails?|gmail|inbox|messages?|receipts?))?\s+for|find(?:\s+(?:my|any|all|the))?(?:\s+(?:e-?mails?|gmail|inbox|messages?|receipts?))?\s+(?:for|about)|about)\s+([^\n?!.]+)/i);
-   if(sm){
-    const term=sm[1].replace(/\s+(?:and\s+(?:extract|build|make|create|summari[sz]e|list)|in\s+(?:my\s+)?(?:gmail|inbox|e-?mails?))[\s\S]*$/i,'').trim();
-    if(term&&!/^(?:unread|new|recent|today|the\s+last\s+\d+\s+(?:days?|weeks?|months?))$/i.test(term))qp.push(term);
-   }
-  }
-  return{type:'gmail_list',query:qp.length?qp.join(' '):'in:inbox',unread,userPrompt:q};
- }
+ // 6. Gmail search / receipts / orders / unread / summary
+ const gmIntent=parseGmailIntent(q,low);
+ if(gmIntent)return gmIntent;
 
  // 7. Calendar list / schedule
  if(/\b(?:what(?:'s| is)\s+on\s+my\s+(?:calendar|schedule|agenda)|show\s+(?:my\s+)?(?:calendar|schedule|agenda)|my\s+(?:calendar|schedule|agenda|appointments|events)|upcoming\s+(?:events|appointments))\b/i.test(low)){
@@ -2222,23 +2420,36 @@ async function runIntent(intent,rawText){
    }else{
     try{
      const isExtract=!!(intent.userPrompt&&/\b(extract|items?|shopping\s*list|build\b.*\blist)\b/i.test(intent.userPrompt));
-     const wantsAi=!!(intent.userPrompt&&(isExtract||/\b(summari[sz]e|summary|list|reminders?|scan|find)\b/i.test(intent.userPrompt)));
-     const res=await bridgeCall('gmail.listRecent',{maxResults:20,query:intent.query||'in:inbox',includeBody:wantsAi||(!!intent.query&&intent.query!=='in:inbox')});
-     const msgs=extractItems(res,['messages','emails','items']).map(m=>({
+     const isReceiptOrOrder=!!(intent.isReceiptOrOrder||(intent.userPrompt&&/\b(receipts?|tax\s+invoices?|invoices?|orders?|deliver(?:y|ies)|shopping\s*list|grocer(?:y|ies)|items?|specials?|catalogues?)\b/i.test(intent.userPrompt)));
+     const wantsAi=!!(intent.userPrompt&&(isExtract||isReceiptOrOrder||/\b(summari[sz]e|summary|list|reminders?|scan|find|what\s+(?:was|is|did)|how\s+much|details?|breakdown)\b/i.test(intent.userPrompt)));
+     let usedQuery=intent.query||'in:inbox';
+     const includeBody=Boolean(intent.includeBody||isReceiptOrOrder||wantsAi||(usedQuery!=='in:inbox'&&usedQuery!=='is:unread'));
+     const mapMsgs=res=>extractItems(res,['messages','emails','items']).map(m=>({
       id:m.id||'',from:m.from||m.sender||'',subject:m.subject||'(No subject)',date:m.date||'',snippet:m.snippet||m.preview||'',body:m.body||m.plainBody||m.htmlBody||'',unread:!!(m.unread||m.isUnread)
      }));
+     let res=await bridgeCall('gmail.listRecent',{maxResults:20,query:usedQuery,q:usedQuery,includeBody});
+     let msgs=mapMsgs(res);
+     // If a targeted order/receipt ID query with extra keywords returned nothing, retry once using the explicit ID alone
+     if(!msgs.length&&intent.fallbackQuery&&intent.fallbackQuery!==usedQuery){
+      usedQuery=intent.fallbackQuery;
+      res=await bridgeCall('gmail.listRecent',{maxResults:20,query:usedQuery,q:usedQuery,includeBody:true});
+      msgs=mapMsgs(res);
+     }
      let showCard=true;
      if(msgs.length&&hasAnyKey()&&wantsAi){
-      rep.text='Analysing '+msgs.length+' emails…';updateLast();
+      rep.text=`Analysing ${msgs.length} email${msgs.length===1?'':'s'}…`;updateLast();
       const ctx=msgs.slice(0,20).map((m,idx)=>{const raw=m.body||m.snippet||'';const txt=/<[a-z][\s\S]*>/i.test(raw)?stripHtmlKeepLines(raw):raw;return`[${idx+1}] From: ${m.from} | Date: ${m.date} | Subject: ${m.subject}\n${txt.slice(0,20000)}`}).join('\n\n');
       try{
        rep.text=await askOnce(`User request: ${intent.userPrompt}\n\nRetrieved Gmail messages:\n${ctx}\n\nRespond clearly in Australian English.`,'assistant');
        if(isExtract)showCard=false;
       }catch(e){rep.text=`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}.`}
      }else{
-      rep.text=msgs.length?`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}. Tap **Draft reply** on any message to compile a preview.`:'No matching emails found.';
+      rep.text=msgs.length
+       ?`Found **${msgs.length}** matching email${msgs.length===1?'':'s'}. Tap **Draft reply** on any message to compile a preview.`
+       :(usedQuery&&usedQuery!=='in:inbox'?`No matching emails found for \`${usedQuery}\`.`:'No matching emails found.');
      }
-     if(showCard)rep.card={kind:'gmail_list',ok:true,badge:msgs.length+' messages',messages:msgs};
+     const cardNote=usedQuery&&usedQuery!=='in:inbox'?'Search query: '+usedQuery:'';
+     if(showCard)rep.card={kind:'gmail_list',ok:true,badge:msgs.length+' message'+(msgs.length===1?'':'s'),note:cardNote,messages:msgs};
     }catch(err){
      rep.text='Could not load Gmail right now.';
      rep.card={kind:'gmail_list',ok:false,badge:'Bridge error',note:err.message,messages:[]};
@@ -2744,9 +2955,9 @@ async function handleCardClick(e){
   cur.msgs.push(rep);renderMsgs();await saveConvo();return;
  }
  if(act==='gmail-ai-sum'){
-  const txt=(c.messages||[]).map(x=>`- ${x.unread?'[UNREAD] ':''}${x.from} | ${x.subject} | ${x.snippet}`).join('\n');
+  const txt=(c.messages||[]).map(x=>{const raw=x.body||x.snippet||'';const body=/<[a-z][\s\S]*>/i.test(raw)?stripHtmlKeepLines(raw):raw;return`- ${x.unread?'[UNREAD] ':''}${x.from} | ${x.subject}\n${body.slice(0,6000)}`}).join('\n\n');
   ctxChips.push({label:'Gmail Briefing',text:txt});renderCtx();
-  send('Summarise these emails calmly, flag anything urgent or needing action, and suggest next steps.',{skipRouter:true});
+  send('Summarise these emails calmly in Australian English, flag anything urgent or needing action, and suggest next steps.',{skipRouter:true});
   return;
  }
  if(act==='draft-save'||act==='draft-send'||act==='draft-mailto'){
