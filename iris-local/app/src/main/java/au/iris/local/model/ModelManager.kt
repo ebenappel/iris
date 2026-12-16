@@ -61,12 +61,21 @@ sealed interface ModelStatus {
         val totalBytes: Long,
     ) : ModelStatus
 
+    data class ChecksumMismatchConfirmationRequired(
+        val fileName: String,
+        val sizeBytes: Long,
+        val expectedSha256: String,
+        val actualSha256: String,
+        val upstreamSha256: String? = null,
+    ) : ModelStatus
+
     data class Ready(
         val modelPath: String,
         val fileName: String,
         val sizeBytes: Long,
         val sha256: String,
         val checksumVerified: Boolean,
+        val userConfirmedOverride: Boolean = false,
     ) : ModelStatus
 }
 
@@ -74,6 +83,17 @@ class ModelManager(
     private val context: Context,
     val spec: ModelSpec = ModelSpec.GEMMA_4_E2B_IT,
 ) {
+    private data class RedirectConnection(
+        val connection: HttpURLConnection,
+        val upstreamSha256: String?,
+        val upstreamSizeBytes: Long?,
+    )
+
+    private data class RemoteMetadata(
+        val totalBytes: Long,
+        val upstreamSha256: String?,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
 
@@ -90,20 +110,33 @@ class ModelManager(
         if (existing != null) {
             val savedSha = metaPrefs.getString(KEY_SHA256, "") ?: ""
             val verified = Sha256Verifier.verifyHex(savedSha, spec.expectedSha256)
+            val userConfirmed = !verified && metaPrefs.getBoolean(KEY_USER_CONFIRMED, false)
             return ModelStatus.Ready(
                 modelPath = existing.absolutePath,
                 fileName = existing.name,
                 sizeBytes = existing.length(),
                 sha256 = savedSha.ifBlank { "verified-on-setup" },
                 checksumVerified = verified,
+                userConfirmedOverride = userConfirmed,
             )
         }
         val partial = if (partFile.exists()) partFile.length() else 0L
-        return if (partial > 0L) {
-            ModelStatus.Paused(partial, spec.expectedSizeBytes)
-        } else {
-            ModelStatus.NotInstalled(0L)
+        if (partial > 0L) {
+            val pendingSha = metaPrefs.getString(KEY_PENDING_SHA256, "") ?: ""
+            val pendingSize = metaPrefs.getLong(KEY_PENDING_SIZE, -1L)
+            if (Sha256Verifier.isValidHex(pendingSha) && pendingSize == partial) {
+                val pendingUpstream = metaPrefs.getString(KEY_PENDING_UPSTREAM_SHA256, null)
+                return ModelStatus.ChecksumMismatchConfirmationRequired(
+                    fileName = spec.fileName,
+                    sizeBytes = partial,
+                    expectedSha256 = spec.expectedSha256,
+                    actualSha256 = pendingSha,
+                    upstreamSha256 = pendingUpstream?.takeIf { Sha256Verifier.isValidHex(it) },
+                )
+            }
+            return ModelStatus.Paused(partial, spec.expectedSizeBytes)
         }
+        return ModelStatus.NotInstalled(0L)
     }
 
     fun findReadyModelFile(): File? {
@@ -180,6 +213,7 @@ class ModelManager(
         activeJob?.cancel()
         activeJob = null
         WorkManager.getInstance(context).cancelUniqueWork(WIFI_WORK_NAME)
+        clearPendingMismatchMeta()
         if (partFile.exists()) {
             partFile.delete()
         }
@@ -196,6 +230,66 @@ class ModelManager(
         _status.value = ModelStatus.NotInstalled(0L)
     }
 
+    fun confirmMismatchedDownload() {
+        if (activeJob?.isActive == true) return
+        activeJob = scope.launch {
+            try {
+                if (!partFile.exists() || partFile.length() < 1_000_000L) {
+                    clearPendingMismatchMeta()
+                    _status.value = ModelStatus.NotInstalled(
+                        partialBytes = 0L,
+                        errorMessage = "Downloaded model file is no longer available. Please download again.",
+                    )
+                    return@launch
+                }
+                val partLen = partFile.length()
+                val pendingSha = metaPrefs.getString(KEY_PENDING_SHA256, "") ?: ""
+                val pendingSize = metaPrefs.getLong(KEY_PENDING_SIZE, -1L)
+                val resolvedSha = if (Sha256Verifier.isValidHex(pendingSha) && pendingSize == partLen) {
+                    pendingSha
+                } else {
+                    _status.value = ModelStatus.Verifying(0L, partLen)
+                    var lastEmit = 0L
+                    Sha256Verifier.computeSha256(partFile) { read ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 200L) {
+                            lastEmit = now
+                            _status.value = ModelStatus.Verifying(read, partLen)
+                        }
+                    }
+                }
+                promotePartToReady(
+                    sourcePart = partFile,
+                    finalFileName = spec.fileName,
+                    actualSha = resolvedSha,
+                    matchesDefault = false,
+                    userConfirmedOverride = true,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                clearPendingMismatchMeta()
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = if (partFile.exists()) partFile.length() else 0L,
+                    errorMessage = "Could not activate downloaded model: ${e.message ?: "storage error"}",
+                )
+            }
+        }
+    }
+
+    fun rejectMismatchedDownload() {
+        activeJob?.cancel()
+        activeJob = null
+        clearPendingMismatchMeta()
+        if (partFile.exists()) {
+            partFile.delete()
+        }
+        _status.value = ModelStatus.NotInstalled(
+            partialBytes = 0L,
+            errorMessage = "Discarded downloaded file whose SHA-256 did not match the pinned checksum.",
+        )
+    }
+
     fun importFromUri(uri: Uri) {
         if (activeJob?.isActive == true) return
         activeJob = scope.launch {
@@ -205,22 +299,37 @@ class ModelManager(
 
     internal suspend fun runResumableDownload(): Boolean = withContext(Dispatchers.IO) {
         modelsDir.mkdirs()
+        clearPendingMismatchMeta()
         var existingBytes = if (partFile.exists()) partFile.length() else 0L
         var connection: HttpURLConnection? = null
         try {
-            connection = openConnectionWithRedirects(spec.downloadUrl, existingBytes)
+            var redirect = openConnectionWithRedirects(spec.downloadUrl, existingBytes)
+            connection = redirect.connection
             var code = connection.responseCode
 
             if (code == 416) {
                 // Local .part size exceeds or equals remote range; verify or reset
                 connection.disconnect()
-                val totalOnServer = queryContentLength(spec.downloadUrl)
-                if (totalOnServer > 0L && existingBytes == totalOnServer) {
-                    return@withContext verifyAndPromotePart(partFile, spec.fileName, strictChecksum = true)
+                connection = null
+                val upstreamSize = redirect.upstreamSizeBytes
+                val remoteMeta = if (upstreamSize != null && upstreamSize > 0L) {
+                    RemoteMetadata(upstreamSize, redirect.upstreamSha256)
+                } else {
+                    queryRemoteMetadata(spec.downloadUrl)
+                }
+                if (remoteMeta.totalBytes > 0L && existingBytes == remoteMeta.totalBytes) {
+                    return@withContext verifyAndPromotePart(
+                        sourcePart = partFile,
+                        finalFileName = spec.fileName,
+                        strictChecksum = true,
+                        expectedRemoteSizeBytes = remoteMeta.totalBytes,
+                        upstreamSha256 = remoteMeta.upstreamSha256,
+                    )
                 }
                 if (partFile.exists()) partFile.delete()
                 existingBytes = 0L
-                connection = openConnectionWithRedirects(spec.downloadUrl, 0L)
+                redirect = openConnectionWithRedirects(spec.downloadUrl, 0L)
+                connection = redirect.connection
                 code = connection.responseCode
             }
 
@@ -233,9 +342,11 @@ class ModelManager(
                 existingBytes = 0L
             }
 
-            val reportedTotal = parseTotalBytes(connection, existingBytes, spec.expectedSizeBytes)
+            val exactRemoteTotal = parseExactTotalBytes(connection, existingBytes, redirect.upstreamSizeBytes)
+            val reportedTotal = exactRemoteTotal ?: spec.expectedSizeBytes
             _status.value = ModelStatus.Downloading(existingBytes, reportedTotal)
 
+            var finalDownloaded = existingBytes
             connection.inputStream.use { input ->
                 FileOutputStream(partFile, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -253,6 +364,7 @@ class ModelManager(
                         }
                     }
                     output.flush()
+                    finalDownloaded = downloaded
                     if (!isActive) {
                         _status.value = ModelStatus.Paused(downloaded, maxOf(reportedTotal, downloaded))
                         return@withContext false
@@ -261,7 +373,18 @@ class ModelManager(
                 }
             }
 
-            return@withContext verifyAndPromotePart(partFile, spec.fileName, strictChecksum = true)
+            if (exactRemoteTotal != null && finalDownloaded < exactRemoteTotal) {
+                _status.value = ModelStatus.Paused(finalDownloaded, exactRemoteTotal)
+                return@withContext false
+            }
+
+            return@withContext verifyAndPromotePart(
+                sourcePart = partFile,
+                finalFileName = spec.fileName,
+                strictChecksum = true,
+                expectedRemoteSizeBytes = exactRemoteTotal,
+                upstreamSha256 = redirect.upstreamSha256,
+            )
         } catch (ce: CancellationException) {
             val currentBytes = if (partFile.exists()) partFile.length() else 0L
             _status.value = if (currentBytes > 0L) {
@@ -350,6 +473,8 @@ class ModelManager(
         sourcePart: File,
         finalFileName: String,
         strictChecksum: Boolean,
+        expectedRemoteSizeBytes: Long? = null,
+        upstreamSha256: String? = null,
     ): Boolean {
         val total = sourcePart.length()
         _status.value = ModelStatus.Verifying(0L, total)
@@ -363,6 +488,34 @@ class ModelManager(
         }
         val matchesDefault = Sha256Verifier.verifyHex(actualSha, spec.expectedSha256)
         if (strictChecksum && !matchesDefault) {
+            val outcome = Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = actualSha,
+                pinnedSha256 = spec.expectedSha256,
+                fileSizeBytes = total,
+                expectedRemoteSizeBytes = expectedRemoteSizeBytes,
+                upstreamSha256 = upstreamSha256,
+            )
+            if (outcome == ChecksumOutcome.REQUIRES_USER_CONFIRMATION) {
+                val editor = metaPrefs.edit()
+                    .putString(KEY_PENDING_SHA256, actualSha)
+                    .putLong(KEY_PENDING_SIZE, total)
+                if (upstreamSha256 != null) {
+                    editor.putString(KEY_PENDING_UPSTREAM_SHA256, upstreamSha256)
+                } else {
+                    editor.remove(KEY_PENDING_UPSTREAM_SHA256)
+                }
+                editor.apply()
+
+                _status.value = ModelStatus.ChecksumMismatchConfirmationRequired(
+                    fileName = finalFileName,
+                    sizeBytes = total,
+                    expectedSha256 = spec.expectedSha256,
+                    actualSha256 = actualSha,
+                    upstreamSha256 = upstreamSha256,
+                )
+                return true
+            }
+            clearPendingMismatchMeta()
             sourcePart.delete()
             _status.value = ModelStatus.NotInstalled(
                 partialBytes = 0L,
@@ -371,6 +524,23 @@ class ModelManager(
             return false
         }
 
+        promotePartToReady(
+            sourcePart = sourcePart,
+            finalFileName = finalFileName,
+            actualSha = actualSha,
+            matchesDefault = matchesDefault,
+            userConfirmedOverride = false,
+        )
+        return true
+    }
+
+    private fun promotePartToReady(
+        sourcePart: File,
+        finalFileName: String,
+        actualSha: String,
+        matchesDefault: Boolean,
+        userConfirmedOverride: Boolean,
+    ) {
         // Clean older model bundles so internal storage holds only the active model
         modelsDir.listFiles()?.forEach { existing ->
             if (existing.isFile && existing != sourcePart && existing.name.endsWith(".litertlm", ignoreCase = true)) {
@@ -388,6 +558,10 @@ class ModelManager(
         metaPrefs.edit()
             .putString(KEY_SHA256, actualSha)
             .putBoolean(KEY_VERIFIED, matchesDefault)
+            .putBoolean(KEY_USER_CONFIRMED, userConfirmedOverride)
+            .remove(KEY_PENDING_SHA256)
+            .remove(KEY_PENDING_UPSTREAM_SHA256)
+            .remove(KEY_PENDING_SIZE)
             .apply()
 
         _status.value = ModelStatus.Ready(
@@ -396,12 +570,23 @@ class ModelManager(
             sizeBytes = destination.length(),
             sha256 = actualSha,
             checksumVerified = matchesDefault,
+            userConfirmedOverride = userConfirmedOverride,
         )
-        return true
     }
 
-    private fun openConnectionWithRedirects(urlString: String, rangeStart: Long): HttpURLConnection {
+    private fun clearPendingMismatchMeta() {
+        metaPrefs.edit()
+            .remove(KEY_PENDING_SHA256)
+            .remove(KEY_PENDING_UPSTREAM_SHA256)
+            .remove(KEY_PENDING_SIZE)
+            .apply()
+    }
+
+    private fun openConnectionWithRedirects(urlString: String, rangeStart: Long): RedirectConnection {
         var currentUrl = urlString
+        val initialHost = URL(urlString).host
+        var upstreamSha256: String? = null
+        var upstreamSizeBytes: Long? = null
         for (hop in 0 until 8) {
             val parsed = URL(currentUrl)
             require(parsed.protocol.equals("https", ignoreCase = true)) {
@@ -417,6 +602,15 @@ class ModelManager(
                 }
             }
             val code = conn.responseCode
+            if (parsed.host.equals(initialHost, ignoreCase = true)) {
+                val etagHeader = conn.getHeaderField("X-Linked-ETag") ?: conn.getHeaderField("ETag")
+                Sha256Verifier.parseEtagSha256(etagHeader)?.let { upstreamSha256 = it }
+                conn.getHeaderField("X-Linked-Size")
+                    ?.trim()
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                    ?.let { upstreamSizeBytes = it }
+            }
             if (code in 300..399) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
@@ -426,25 +620,37 @@ class ModelManager(
                 currentUrl = URL(parsed, location).toString()
                 continue
             }
-            return conn
+            return RedirectConnection(
+                connection = conn,
+                upstreamSha256 = upstreamSha256,
+                upstreamSizeBytes = upstreamSizeBytes,
+            )
         }
         throw IOException("Too many redirects while downloading model.")
     }
 
-    private fun queryContentLength(urlString: String): Long {
+    private fun queryRemoteMetadata(urlString: String): RemoteMetadata {
         return try {
-            val conn = openConnectionWithRedirects(urlString, 0L)
+            val result = openConnectionWithRedirects(urlString, 0L)
             try {
-                conn.contentLengthLong
+                val total = result.upstreamSizeBytes ?: result.connection.contentLengthLong
+                RemoteMetadata(
+                    totalBytes = total,
+                    upstreamSha256 = result.upstreamSha256,
+                )
             } finally {
-                conn.disconnect()
+                result.connection.disconnect()
             }
         } catch (_: Exception) {
-            -1L
+            RemoteMetadata(totalBytes = -1L, upstreamSha256 = null)
         }
     }
 
-    private fun parseTotalBytes(conn: HttpURLConnection, existingBytes: Long, fallback: Long): Long {
+    private fun parseExactTotalBytes(
+        conn: HttpURLConnection,
+        existingBytes: Long,
+        upstreamSizeBytes: Long?,
+    ): Long? {
         val contentRange = conn.getHeaderField("Content-Range")
         if (!contentRange.isNullOrBlank()) {
             val slashIdx = contentRange.lastIndexOf('/')
@@ -454,7 +660,8 @@ class ModelManager(
             }
         }
         val contentLength = conn.contentLengthLong
-        return if (contentLength > 0L) existingBytes + contentLength else fallback
+        if (contentLength > 0L) return existingBytes + contentLength
+        return upstreamSizeBytes?.takeIf { it > 0L }
     }
 
     private fun resolveFileName(uri: Uri): String? {
@@ -480,6 +687,10 @@ class ModelManager(
     companion object {
         private const val KEY_SHA256 = "model_sha256"
         private const val KEY_VERIFIED = "model_verified"
+        private const val KEY_USER_CONFIRMED = "model_user_confirmed"
+        private const val KEY_PENDING_SHA256 = "model_pending_sha256"
+        private const val KEY_PENDING_UPSTREAM_SHA256 = "model_pending_upstream_sha256"
+        private const val KEY_PENDING_SIZE = "model_pending_size"
         private const val WIFI_WORK_NAME = "iris_local_gemma4_wifi_download"
     }
 }

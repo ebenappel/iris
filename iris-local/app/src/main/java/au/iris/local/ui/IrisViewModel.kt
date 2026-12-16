@@ -239,6 +239,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         modelManager.cancelDownload()
     }
 
+    fun confirmMismatchedModelDownload() {
+        modelManager.confirmMismatchedDownload()
+    }
+
+    fun rejectMismatchedModelDownload() {
+        modelManager.rejectMismatchedDownload()
+    }
+
     fun importModelFromUri(uri: Uri) {
         modelManager.importFromUri(uri)
     }
