@@ -10,7 +10,8 @@
 ## Overview
 Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two zero-build, single-file PWAs in the **Wattle Suite** plus a cross-app embed bridge and native wrapper source snapshots:
 - **Iris (`index.html`, v4.0.0)**: Personal AI assistant, natural-language action router, engineer, and wellbeing companion (multi-provider streaming AI chat with HTTP 429 exponential backoff, corner Wattle App Switcher, Open-Meteo weather briefings, Wattle Google Bridge Gmail/Calendar/Drive integration, check-ins, blood pressure log, tasks, reminders + `ntfy.sh` alerts, shopping predictor, Calm toolkit, knowledge/app-repo retrieval, local file converter hub, and embedded WattleWrite + `Plan my day`).
-- **FileWorks (`fileworks/index.html`, v3.6.0)**: Offline-capable document, PDF, spreadsheet, Word, image, OCR, archive, and digital signature suite (with embedded WattleWrite + `Batch organiser`).
+- **FileWorks (`fileworks/index.html`, v4.0.0)**: Offline-capable document, PDF, spreadsheet, Word, image, OCR, archive, and digital signature suite (with v4 mobile UI, 200 Australian English templates, My Details auto-fill, local JSON backup/restore, and embedded WattleWrite + `Batch organiser`).
+- **Wattle Google Bridge (`bridge/`)**: Source of truth for the Wattle Google Bridge Apps Script (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) covering Gmail, Calendar, Drive, and Contacts/People API, deployed automatically via `clasp` on push to `main`.
 - **Iris Bridge (`iris-bridge.js`)**: Drop-in Shadow DOM FAB + iframe `postMessage` bridge embedded by sibling `https://ebenappel.github.io` apps (e.g., CineVault).
 - **Native wrapper snapshots (`platform/`, `fileworks/platform/`)**: Android WebView Java shells (`au.iris.iris`, `au.iris.fileworks`) and Windows C#/NSIS/PowerShell launchers.
 
@@ -21,7 +22,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
 - `ebenappel/cinevault`: Loads `../iris/iris-bridge.js` and is indexed by Iris's `syncApps` knowledge feature.
 
 ## Tech Stack & Layout
-- **No build system or package manager**: Zero `package.json`, `Makefile`, `build.gradle`, or CI workflows. Served directly by GitHub Pages from `main` `/`.
+- **No build system or package manager**: Zero `package.json`, `Makefile`, or `build.gradle`. Served directly by GitHub Pages from `main` `/`, with GitHub Actions workflows in `.github/workflows/` for releases and Apps Script deployment.
 - **Web apps**: Vanilla HTML5, CSS3, ES2020+ JS (`'use strict'`), IndexedDB, `localStorage`, Web Crypto API (PBKDF2-SHA256 250k iters + AES-256-GCM + gzip `CompressionStream`), Web Speech & Web Audio APIs, Service Worker (`sw.js`).
 - **Key files and line boundaries** *(avoid reading entire single-file HTMLs blindly!)*:
   - `index.html` (~1.8 MB, ~51.7k lines):
@@ -35,9 +36,11 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
     - Core FileWorks app logic: lines `20704–27587`
     - Licences: lines `27588–28203`
     - Embedded WattleWrite bundle: lines `28204–78389`
+  - `fileworks/v4/`: FileWorks v4 mobile UI (`fileworks/v4/fileworks-v4.js`, `fileworks-v4.css`, `wattle-templates.js` v3.0.0 with 200 Australian English templates, My Details auto-fill, and `FW4-JSON-1` / `WW1` local JSON backup/restore).
   - `fileworks/FileWorks-logic.txt`: Verbatim extract of `fileworks/index.html` lines `20705–27587` so Iris's `syncApps()` (4 MB file cap) can index FileWorks source.
-  - `iris-bridge.js`, `sw.js` (`const C = 'iris-v4.0.0'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
-  - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 30600`).
+  - `bridge/`: Wattle Google Bridge Apps Script source (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) for Gmail, Calendar, Drive, and Contacts/People API; deployed automatically via `clasp` on push to `main`.
+  - `iris-bridge.js`, `sw.js` (`const C='iris-v4.0.1'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
+  - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 40000`, `versionName 4.0.0`).
 
 ## Commands
 There is no install, build, lint, format, or automated test runner.
@@ -50,10 +53,15 @@ python3 -m http.server 8000
 node --check iris-bridge.js
 node --check sw.js
 node --check platform/device.js
+node --check fileworks/platform/device.js
+node --check fileworks/v4/wattle-templates.js
+node --check fileworks/v4/fileworks-v4.js
 ```
 
 - **FileWorks built-in self-check**: Open `fileworks/index.html` in a browser → **App status → Run self-check** (`selfCheck()`).
-- **Deployment**: Pushing to `main` deploys directly to GitHub Pages. Binary APKs / Windows installers are attached manually to GitHub Releases (`wattle-*` tags).
+- **Deployment & CI/CD**: Pushing to `main` deploys directly to GitHub Pages, and two GitHub Actions workflows automate releases and Apps Script deployment:
+  - `.github/workflows/release-wattle.yml`: Runs lightweight JS syntax checks, verifies `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` permissions, builds and permanently signs `Iris-4.0.0.apk` and `FileWorks-4.0.0.apk` (recomputing FileWorks SHA-256 CSP hashes), builds Android/Windows ZIPs, publishes to GitHub Releases (default `wattle-2.0.0`), and optionally notifies via `ntfy.sh`.
+  - `.github/workflows/deploy-bridge.yml`: Deploys `bridge/` changes automatically via `@google/clasp` using repository secrets (`CLASPRC_JSON`, `BRIDGE_SCRIPT_ID`, `BRIDGE_DEPLOYMENT_ID`), skipping cleanly if secrets are unset.
 
 ## Storage & External APIs
 - **No `.env` or server-side secrets**: User enters API keys, Google OAuth client IDs, GitHub PAT, and sync passphrase in Settings (stored client-side).
