@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Iris Local</string>
+    <string name="low_energy_label">Low-Energy</string>
+    <string name="grounding_label">Grounding</string>
+    <string name="model_setup_title">Model Setup &amp; Storage</string>
+    <string name="support_contacts_title">Australian Support Contacts</string>
+</resources>
