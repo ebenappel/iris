@@ -13,7 +13,7 @@ import java.net.URL
 
 data class GeminiReply(
     val text: String,
-    val modelName: String = MODEL_NAME,
+    val modelName: String = GeminiOnlineClient.MODEL_NAME,
     val attempts: Int = 1,
 )
 
