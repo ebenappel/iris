@@ -1,0 +1,418 @@
+package au.iris.local.llm
+
+import android.content.Context
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.LogSeverity
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class LlmChunk(
+    val textDelta: String = "",
+    val thoughtDelta: String = "",
+    val activeBackend: String = "CPU",
+)
+
+sealed interface EngineState {
+    data object Idle : EngineState
+    data class Loading(val message: String) : EngineState
+    data class Ready(val modelPath: String, val backendLabel: String) : EngineState
+    data class Error(val message: String) : EngineState
+}
+
+class LocalLlmManager(
+    context: Context,
+) {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "iris-litertlm-owner").apply { isDaemon = true }
+    }
+    private val engineDispatcher = executor.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + engineDispatcher)
+    private val lifecycleMutex = Mutex()
+    private val isStreaming = AtomicBoolean(false)
+
+    private var engine: Engine? = null
+    private var conversation: Conversation? = null
+    private var loadedModelPath: String? = null
+    private var loadedSystemPrompt: String? = null
+    private var loadedThinkingEnabled: Boolean = false
+    private var activeBackendLabel: String = "Unloaded"
+
+    init {
+        try {
+            Engine.setNativeMinLogSeverity(LogSeverity.WARNING)
+        } catch (_: Throwable) {
+            // Ignore in JVM unit test environments without JNI libs
+        }
+    }
+
+    suspend fun ensureLoaded(
+        modelPath: String,
+        systemPrompt: String,
+        thinkingEnabled: Boolean,
+        preferGpu: Boolean = true,
+    ): EngineState = withContext(engineDispatcher) {
+        lifecycleMutex.withLock {
+            val file = File(modelPath)
+            if (!file.exists() || !file.isFile) {
+                return@withLock EngineState.Error("Model file is missing from storage.")
+            }
+
+            if (engine != null &&
+                loadedModelPath == modelPath &&
+                conversation != null &&
+                loadedSystemPrompt == systemPrompt &&
+                loadedThinkingEnabled == thinkingEnabled
+            ) {
+                return@withLock EngineState.Ready(modelPath, activeBackendLabel)
+            }
+
+            if (engine != null && loadedModelPath == modelPath) {
+                recreateConversationLocked(systemPrompt, thinkingEnabled)
+                return@withLock EngineState.Ready(modelPath, activeBackendLabel)
+            }
+
+            releaseLocked()
+
+            val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
+            var gpuFailure: Throwable? = null
+
+            if (preferGpu) {
+                val gpuResult = tryInitEngine(
+                    modelPath = modelPath,
+                    backend = Backend.GPU(),
+                    cacheDir = cacheDir,
+                    systemPrompt = systemPrompt,
+                    thinkingEnabled = thinkingEnabled,
+                    label = "GPU (OpenCL)",
+                )
+                if (gpuResult.isSuccess) {
+                    return@withLock EngineState.Ready(modelPath, activeBackendLabel)
+                }
+                gpuFailure = gpuResult.exceptionOrNull()
+            }
+
+            val cpuLabel = if (gpuFailure != null) "CPU (fallback)" else "CPU"
+            val cpuResult = tryInitEngine(
+                modelPath = modelPath,
+                backend = Backend.CPU(),
+                cacheDir = cacheDir,
+                systemPrompt = systemPrompt,
+                thinkingEnabled = thinkingEnabled,
+                label = cpuLabel,
+            )
+
+            return@withLock if (cpuResult.isSuccess) {
+                EngineState.Ready(modelPath, activeBackendLabel)
+            } else {
+                val err = cpuResult.exceptionOrNull() ?: gpuFailure
+                EngineState.Error("Could not start local runtime: ${err?.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    private fun tryInitEngine(
+        modelPath: String,
+        backend: Backend,
+        cacheDir: String,
+        systemPrompt: String,
+        thinkingEnabled: Boolean,
+        label: String,
+    ): Result<Unit> {
+        var candidateEngine: Engine? = null
+        var candidateConversation: Conversation? = null
+        return try {
+            val config = EngineConfig(
+                modelPath = modelPath,
+                backend = backend,
+                cacheDir = cacheDir,
+                maxNumTokens = DEFAULT_MAX_NUM_TOKENS,
+            )
+            val createdEngine = Engine(config)
+            createdEngine.initialize()
+            // Store only after initialize() returns cleanly
+            candidateEngine = createdEngine
+
+            val convConfig = buildConversationConfig(systemPrompt, thinkingEnabled)
+            val createdConversation = createdEngine.createConversation(convConfig)
+            candidateConversation = createdConversation
+
+            engine = createdEngine
+            conversation = createdConversation
+            loadedModelPath = modelPath
+            loadedSystemPrompt = systemPrompt
+            loadedThinkingEnabled = thinkingEnabled
+            activeBackendLabel = label
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            try {
+                if (candidateConversation?.isAlive == true) {
+                    candidateConversation.close()
+                }
+            } catch (_: Throwable) {
+            }
+            try {
+                if (candidateEngine?.isInitialized() == true) {
+                    candidateEngine.close()
+                }
+            } catch (_: Throwable) {
+            }
+            Result.failure(t)
+        }
+    }
+
+    private fun recreateConversationLocked(systemPrompt: String, thinkingEnabled: Boolean) {
+        val currentEngine = engine ?: return
+        if (!currentEngine.isInitialized()) return
+        try {
+            conversation?.let { conv ->
+                if (conv.isAlive) conv.close()
+            }
+        } finally {
+            conversation = null
+        }
+        conversation = currentEngine.createConversation(
+            buildConversationConfig(systemPrompt, thinkingEnabled)
+        )
+        loadedSystemPrompt = systemPrompt
+        loadedThinkingEnabled = thinkingEnabled
+    }
+
+    private fun buildConversationConfig(
+        systemPrompt: String,
+        thinkingEnabled: Boolean,
+    ): ConversationConfig {
+        return ConversationConfig(
+            systemInstruction = Contents.of(systemPrompt),
+            samplerConfig = SamplerConfig(
+                topK = 40,
+                topP = 0.95,
+                temperature = 0.7,
+            ),
+            maxOutputToken = if (thinkingEnabled) 1024 else 512,
+            thinkingConfig = ThinkingConfig(
+                enableThinking = thinkingEnabled,
+                thinkingTokenBudget = if (thinkingEnabled) 512 else 0,
+            ),
+        )
+    }
+
+    fun resetConversation(systemPrompt: String, thinkingEnabled: Boolean) {
+        scope.launch {
+            lifecycleMutex.withLock {
+                stopStreamingIfNeeded()
+                recreateConversationLocked(systemPrompt, thinkingEnabled)
+            }
+        }
+    }
+
+    fun streamReply(
+        modelPath: String,
+        prompt: String,
+        systemPrompt: String,
+        thinkingEnabled: Boolean,
+        lowEnergyMode: Boolean,
+    ): Flow<LlmChunk> = flow {
+        val effectiveThinking = thinkingEnabled && !lowEnergyMode
+        val state = ensureLoaded(
+            modelPath = modelPath,
+            systemPrompt = systemPrompt,
+            thinkingEnabled = effectiveThinking,
+            preferGpu = !activeBackendLabel.startsWith("CPU"),
+        )
+        if (state is EngineState.Error) {
+            throw IllegalStateException(state.message)
+        }
+
+        val activeConv = withContext(engineDispatcher) {
+            lifecycleMutex.withLock {
+                conversation?.takeIf { it.isAlive }
+                    ?: throw IllegalStateException("Conversation is not active.")
+            }
+        }
+
+        val maxOutputTokens = if (lowEnergyMode) 180 else if (effectiveThinking) 1024 else 512
+        val turnThinking = ThinkingConfig(
+            enableThinking = effectiveThinking,
+            thinkingTokenBudget = if (effectiveThinking) 512 else 0,
+        )
+
+        var emittedAnyToken = false
+        isStreaming.set(true)
+        try {
+            activeConv.sendMessageAsync(
+                text = prompt,
+                maxOutputToken = maxOutputTokens,
+                thinkingConfig = turnThinking,
+            ).collect { message ->
+                val thought = message.channels["thought"]
+                    ?: message.channels["thinking"]
+                    ?: ""
+                val text = message.toString()
+                if (text.isNotEmpty() || thought.isNotEmpty()) {
+                    emittedAnyToken = true
+                    emit(
+                        LlmChunk(
+                            textDelta = text,
+                            thoughtDelta = thought,
+                            activeBackend = activeBackendLabel,
+                        )
+                    )
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // If GPU fails before first token (e.g. missing OpenCL on device), automatically fall back to CPU
+            if (!emittedAnyToken && activeBackendLabel.startsWith("GPU")) {
+                val fallbackState = withContext(engineDispatcher) {
+                    lifecycleMutex.withLock {
+                        releaseLocked()
+                        val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
+                        val cpuResult = tryInitEngine(
+                            modelPath = modelPath,
+                            backend = Backend.CPU(),
+                            cacheDir = cacheDir,
+                            systemPrompt = systemPrompt,
+                            thinkingEnabled = effectiveThinking,
+                            label = "CPU (fallback)",
+                        )
+                        if (cpuResult.isSuccess) {
+                            EngineState.Ready(modelPath, activeBackendLabel)
+                        } else {
+                            EngineState.Error(cpuResult.exceptionOrNull()?.message ?: "CPU fallback failed")
+                        }
+                    }
+                }
+                if (fallbackState is EngineState.Ready) {
+                    val retryConv = withContext(engineDispatcher) {
+                        conversation?.takeIf { it.isAlive }
+                    } ?: throw t
+                    retryConv.sendMessageAsync(
+                        text = prompt,
+                        maxOutputToken = maxOutputTokens,
+                        thinkingConfig = turnThinking,
+                    ).collect { message ->
+                        val thought = message.channels["thought"]
+                            ?: message.channels["thinking"]
+                            ?: ""
+                        val text = message.toString()
+                        if (text.isNotEmpty() || thought.isNotEmpty()) {
+                            emit(
+                                LlmChunk(
+                                    textDelta = text,
+                                    thoughtDelta = thought,
+                                    activeBackend = activeBackendLabel,
+                                )
+                            )
+                        }
+                    }
+                    return@flow
+                }
+            }
+            throw t
+        } finally {
+            isStreaming.set(false)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun cancelGeneration() {
+        scope.launch {
+            try {
+                val conv = conversation
+                if (conv != null && conv.isAlive) {
+                    conv.cancelProcess()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private suspend fun stopStreamingIfNeeded() {
+        var attempts = 0
+        while (isStreaming.get() && attempts < 20) {
+            try {
+                val conv = conversation
+                if (conv != null && conv.isAlive) {
+                    conv.cancelProcess()
+                }
+            } catch (_: Throwable) {
+            }
+            delay(75)
+            attempts++
+        }
+    }
+
+    private suspend fun releaseLocked() {
+        stopStreamingIfNeeded()
+        try {
+            conversation?.let { conv ->
+                if (conv.isAlive) {
+                    conv.close()
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            conversation = null
+        }
+
+        try {
+            engine?.let { eng ->
+                if (eng.isInitialized()) {
+                    eng.close()
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            engine = null
+        }
+
+        loadedModelPath = null
+        loadedSystemPrompt = null
+        loadedThinkingEnabled = false
+        activeBackendLabel = "Unloaded"
+    }
+
+    suspend fun release() = withContext(engineDispatcher) {
+        lifecycleMutex.withLock {
+            releaseLocked()
+        }
+    }
+
+    fun shutdown() {
+        scope.launch {
+            lifecycleMutex.withLock {
+                releaseLocked()
+            }
+            executor.shutdown()
+        }.invokeOnCompletion {
+            scope.cancel()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_NUM_TOKENS = 4096
+    }
+}

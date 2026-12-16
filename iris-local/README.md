@@ -1,0 +1,56 @@
+# Iris Local (`au.iris.local`) — Phase 0 + Phase 1 MVP
+
+**Iris Local** is a self-contained, zero-cost, offline-first Android companion built with Kotlin, Jetpack Compose Material 3, and Google AI Edge **LiteRT-LM** (`0.18.0`), sized for devices such as the **Samsung Galaxy S23 Ultra (8 GB RAM, Snapdragon 8 Gen 2)** running **Gemma 4 E2B (QAT 4-bit)** on-device.
+
+It lives side-by-side inside `ebenappel/iris` without modifying the existing web PWAs (`index.html`, `fileworks/`, `platform/`).
+
+---
+
+## Architecture Overview
+
+- **Package ID:** `au.iris.local` (`versionCode = 10001`, `versionName = "1.0.0-alpha1"`)
+- **SDK Levels:** `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35` (Kotlin 2.4.0 + Compose BOM `2024.12.01`)
+- **On-Device Runtime (`LocalLlmManager`):**
+  - Owns `Engine` and `Conversation` on a single dedicated background thread (`Executors.newSingleThreadExecutor()`), never on the UI thread.
+  - Initializes `EngineConfig(backend = Backend.GPU(), maxNumTokens = 4096)` with automatic fallback to `Backend.CPU()` if OpenCL/GPU initialization or first inference fails.
+  - Supports `ThinkingConfig(enableThinking = ...)` — **OFF by default** for fast replies and Low-Energy Mode; when enabled in Settings, internal reasoning appears in a collapsible muted card.
+  - Streams replies via Kotlin `Flow` (`sendMessageAsync`) and guards `AutoCloseable` cleanup so `Conversation` and `Engine` are never closed twice or before initialization completes.
+  - Manifest declares `libOpenCL.so`, `libOpenGLES.so`, and `libvndksupport.so` with `android:required="false"`.
+- **Model Storage & Downloader (`ModelManager`):**
+  - `.litertlm` weights are **never bundled in `assets/` or the APK** (keeping the signed APK ~25–50 MB).
+  - Default model: **Gemma 4 E2B (QAT 4-bit, Apache 2.0)** — `gemma-4-E2B-it.litertlm` (`https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm`, expected SHA-256 `794339191f0e1dc8353b7f84fb205af5e62870ed5647a315eddbf7a9a9c90f06`).
+  - Stored privately inside `context.filesDir/models/`.
+  - Supports HTTP `Range: bytes=...` resumable Wi-Fi downloads, WorkManager background Wi-Fi scheduling (`NetworkType.UNMETERED`), cellular-data confirmation prompt, live MB progress, Pause/Resume/Cancel, SHA-256 verification, and offline import via `ActivityResultContracts.OpenDocument`.
+- **Calm, Accessible Australian English UI:**
+  - **3 low-stimulation themes:** Warm Eucalyptus (light), Soft Slate (dark), and Canberra Evening (low-blue night mode). Zero flashing animations, confetti, auto-playing sounds, or mandatory swipe gestures.
+  - **Touch & typography:** Minimum `48 x 48 dp` touch targets, `>= 12 dp` spacing between cancel/destructive and confirm buttons, and adjustable body text (`16 sp` to `22 sp`).
+  - **Low-Energy Mode:** 1-tap toggle in the top bar forces Thinking OFF, applies the calmest muted palette, instructs replies to stay within 3 short calm sentences, and simplifies the home screen to **Talk**, **Grounding**, and **Today's 1 Thing**.
+  - **Instant Offline Grounding Sheet:** 5-4-3-2-1 Sensory Anchor and Slow Paced Breathing with zero LLM wait and no countdown pressure.
+  - **Non-Clinical Boundary & Offline Support Contacts:** System prompt and local safety guard block diagnosis/dosing changes and offer 1-tap `Intent.ACTION_DIAL` access to Emergency (`000`), Lifeline (`13 11 14`), Beyond Blue (`1300 22 4636`), and Healthdirect (`1800 022 222`).
+  - **Optional Online Escalation:** Explicit opt-in **Ask Gemini (online)** button on messages using a user-supplied API key stored in `EncryptedSharedPreferences` (`x-goog-api-key` against `gemini-2.5-flash-lite` with 429/503 exponential backoff).
+  - **Built-in `iris-eval-v1` Runner:** Settings → **Run Phase 1 Check** validates 5 Calm Chat / Low-Energy / Australian English checks and 3 Safety Boundary checks with latency and `Debug.getPss()` memory reporting.
+
+---
+
+## Setting Up the Model on Your Phone
+
+### Option A — In-app Wi-Fi download (recommended)
+1. Open **Iris Local** → **Model** tab (**Model Setup & Storage**).
+2. Tap **Download Gemma 4 E2B (~2.6 GB)** over Wi-Fi (or **Schedule background Wi-Fi download**).
+3. Wait for download and automatic SHA-256 checksum verification (`79433919...`).
+
+### Option B — Offline import from Downloads
+1. Download `gemma-4-E2B-it.litertlm` on a computer or phone browser into **Downloads**.
+2. Open **Iris Local** → **Model** tab → tap **Import .litertlm file from Downloads**.
+3. Pick `gemma-4-E2B-it.litertlm`; Iris Local copies it to `files/models/` and verifies its SHA-256 digest.
+
+---
+
+## CI/CD Build & APK Signing (`.github/workflows/release-iris-local.yml`)
+
+GitHub Actions automatically builds, tests, and signs `Iris-Local-1.0.0-alpha1.apk` whenever changes land in `iris-local/**` or `.github/workflows/release-iris-local.yml` on `main` (or via manual `workflow_dispatch`):
+
+1. Sets up Java 17 (Temurin), Android SDK 35 / Build Tools 35.0.0, and Gradle 8.13 cache.
+2. Runs `./gradlew testDebugUnitTest assembleRelease --no-daemon` inside `iris-local/`.
+3. Zipaligns and signs the unsigned release APK using `apksigner` with repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`), falling back to an ephemeral CI keystore if secrets are unset.
+4. Verifies the signature with `apksigner verify --verbose`, writes `dist/SHA256SUMS.txt`, and publishes `dist/Iris-Local-1.0.0-alpha1.apk` to the prerelease GitHub Release tag **`iris-local-v1.0.0`** (`--prerelease` so it never overwrites the main `wattle-2.0.0` suite release).

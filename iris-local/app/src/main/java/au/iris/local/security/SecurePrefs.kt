@@ -1,0 +1,114 @@
+package au.iris.local.security
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import au.iris.local.ui.theme.IrisThemeOption
+
+data class UserPreferences(
+    val themeOption: IrisThemeOption = IrisThemeOption.SYSTEM_DEFAULT,
+    val bodyFontSizeSp: Int = 18,
+    val lowEnergyMode: Boolean = false,
+    val thinkingEnabled: Boolean = false,
+    val hasGeminiKey: Boolean = false,
+)
+
+class SecurePrefs(context: Context) {
+    private val appContext = context.applicationContext
+
+    private val regularPrefs: SharedPreferences =
+        appContext.getSharedPreferences(PREFS_GENERAL, Context.MODE_PRIVATE)
+
+    private val encryptedPrefs: SharedPreferences by lazy {
+        createEncryptedPrefs()
+    }
+
+    private fun createEncryptedPrefs(): SharedPreferences {
+        return try {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                appContext,
+                PREFS_SECURE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        } catch (_: Exception) {
+            // Recover gracefully if Keystore key was invalidated after restore/reinstall
+            appContext.deleteSharedPreferences(PREFS_SECURE)
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                appContext,
+                PREFS_SECURE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
+    }
+
+    fun loadPreferences(): UserPreferences {
+        val themeName = regularPrefs.getString(KEY_THEME, IrisThemeOption.SYSTEM_DEFAULT.name)
+        val theme = runCatching { IrisThemeOption.valueOf(themeName ?: "") }
+            .getOrDefault(IrisThemeOption.SYSTEM_DEFAULT)
+        val fontSize = regularPrefs.getInt(KEY_FONT_SIZE_SP, 18).coerceIn(16, 22)
+        val lowEnergy = regularPrefs.getBoolean(KEY_LOW_ENERGY, false)
+        val thinking = regularPrefs.getBoolean(KEY_THINKING, false)
+        val hasKey = !getGeminiApiKey().isNullOrBlank()
+        return UserPreferences(
+            themeOption = theme,
+            bodyFontSizeSp = fontSize,
+            lowEnergyMode = lowEnergy,
+            thinkingEnabled = thinking,
+            hasGeminiKey = hasKey,
+        )
+    }
+
+    fun saveTheme(option: IrisThemeOption) {
+        regularPrefs.edit().putString(KEY_THEME, option.name).apply()
+    }
+
+    fun saveBodyFontSizeSp(sizeSp: Int) {
+        regularPrefs.edit().putInt(KEY_FONT_SIZE_SP, sizeSp.coerceIn(16, 22)).apply()
+    }
+
+    fun saveLowEnergyMode(enabled: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_LOW_ENERGY, enabled).apply()
+    }
+
+    fun saveThinkingEnabled(enabled: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_THINKING, enabled).apply()
+    }
+
+    fun getGeminiApiKey(): String? {
+        return try {
+            encryptedPrefs.getString(KEY_GEMINI_API_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveGeminiApiKey(apiKey: String?) {
+        val cleaned = apiKey?.trim().orEmpty()
+        if (cleaned.isEmpty()) {
+            encryptedPrefs.edit().remove(KEY_GEMINI_API_KEY).apply()
+        } else {
+            encryptedPrefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
+        }
+    }
+
+    companion object {
+        private const val PREFS_GENERAL = "iris_local_prefs"
+        private const val PREFS_SECURE = "iris_local_secure_prefs"
+        private const val KEY_THEME = "theme_option"
+        private const val KEY_FONT_SIZE_SP = "body_font_size_sp"
+        private const val KEY_LOW_ENERGY = "low_energy_mode"
+        private const val KEY_THINKING = "thinking_enabled"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+    }
+}

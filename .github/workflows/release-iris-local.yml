@@ -1,0 +1,140 @@
+name: Release Iris Local (Android APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        required: false
+        default: 'iris-local-v1.0.0'
+      title:
+        description: 'Release title'
+        required: false
+        default: 'Iris Local 1.0.0-alpha1 (Phase 0 + Phase 1 MVP)'
+  push:
+    branches: [main]
+    paths:
+      - 'iris-local/**'
+      - '.github/workflows/release-iris-local.yml'
+
+concurrency:
+  group: release-iris-local-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Test & Sign Iris Local 1.0.0-alpha1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Locate or install Android SDK 35 & Build Tools 35.0.0
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK_ROOT/build-tools/35.0.0" ] || [ ! -f "$SDK_ROOT/platforms/android-35/android.jar" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "BT=$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle 8.13 & cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Run unit tests and build unsigned release APK
+        run: |
+          chmod +x iris-local/gradlew
+          cd iris-local
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Prepare Android signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          mkdir -p build/sign
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > build/sign/release.jks
+            echo "SIGN_MODE=release" >> "$GITHUB_ENV"
+            echo "KS_PATH=$PWD/build/sign/release.jks" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASS / ANDROID_KEY_ALIAS / ANDROID_KEY_PASS secrets are not configured. Generating an ephemeral CI keystore fallback; add those secrets for consistent production APK updates."
+            keytool -genkeypair -v \
+              -keystore build/sign/ci-fallback.jks \
+              -storepass ci-fallback-pass \
+              -keypass ci-fallback-pass \
+              -alias wattle \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=Iris Local CI, O=Wattle Suite, C=AU"
+            echo "SIGN_MODE=fallback" >> "$GITHUB_ENV"
+            echo "KS_PATH=$PWD/build/sign/ci-fallback.jks" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=wattle" >> "$GITHUB_ENV"
+          fi
+
+      - name: Zipalign, sign & verify Iris-Local-1.0.0-alpha1.apk
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          mkdir -p build dist
+          UNSIGNED_APK="iris-local/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK=$(find iris-local/app/build/outputs/apk/release -maxdepth 2 -name '*-unsigned.apk' | head -n 1)
+          fi
+          test -f "$UNSIGNED_APK"
+
+          "$BT/zipalign" -f -p 4 "$UNSIGNED_APK" build/iris_local_aligned.apk
+          "$BT/zipalign" -c -p 4 build/iris_local_aligned.apk
+
+          if [ "$SIGN_MODE" = "release" ]; then
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
+              --out dist/Iris-Local-1.0.0-alpha1.apk build/iris_local_aligned.apk
+          else
+            "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass pass:ci-fallback-pass --key-pass pass:ci-fallback-pass \
+              --out dist/Iris-Local-1.0.0-alpha1.apk build/iris_local_aligned.apk
+          fi
+
+          "$BT/apksigner" verify --verbose dist/Iris-Local-1.0.0-alpha1.apk
+          (cd dist && sha256sum Iris-Local-1.0.0-alpha1.apk > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Publish GitHub prerelease (iris-local-v1.0.0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || 'iris-local-v1.0.0' }}"
+          TITLE="${{ inputs.title || 'Iris Local 1.0.0-alpha1 (Phase 0 + Phase 1 MVP)' }}"
+
+          NOTES="Automated prerelease build for **${TITLE}** (\`au.iris.local\`).\n\n### Highlights\n- **On-device LLM runtime:** Powered by Google AI Edge LiteRT-LM (\`0.18.0\`) with GPU primary execution and automatic CPU fallback, sized for Galaxy S23 Ultra (8 GB RAM) running **Gemma 4 E2B** (\`gemma-4-E2B-it.litertlm\`, Apache 2.0).\n- **Calm accessible UI (Australian English):** 3 low-stimulation themes (Warm Eucalyptus, Soft Slate, Canberra Evening), 48 dp+ touch targets, adjustable body text (16–22 sp), Low-Energy Mode, instant offline Grounding Sheet, offline Australian Support Contacts, optional opt-in Gemini 2.5 Flash-Lite escalation, and built-in \`iris-eval-v1\` Phase 1 Check.\n\n### Model Weights Setup\n- Model weights are **not** bundled inside the APK (~25–50 MB).\n- Inside the app, open **Model Setup & Storage** to download \`gemma-4-E2B-it.litertlm\` over Wi-Fi (with SHA-256 verification) or import a pre-downloaded \`.litertlm\` file from Downloads."
+          if [ "$SIGN_MODE" != "release" ]; then
+            NOTES="${NOTES}\n\nNote: This APK was signed with an ephemeral CI keystore because production keystore secrets were not configured."
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/Iris-Local-1.0.0-alpha1.apk dist/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --prerelease
+          else
+            gh release create "$TAG" dist/Iris-Local-1.0.0-alpha1.apk dist/SHA256SUMS.txt \
+              --title "$TITLE" \
+              --notes "$(printf '%b' "$NOTES")" \
+              --prerelease
+          fi
