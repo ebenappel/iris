@@ -87,6 +87,13 @@ fun IrisLocalApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showTodaysOneThingDialog by rememberSaveable { mutableStateOf(false) }
+    var dismissedMismatchSha by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.modelStatus) {
+        if (state.modelStatus !is ModelStatus.ChecksumMismatchConfirmationRequired) {
+            dismissedMismatchSha = null
+        }
+    }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -182,6 +189,8 @@ fun IrisLocalApp(
                             onScheduleWifi = viewModel::scheduleWifiBackgroundDownload,
                             onPause = viewModel::pauseModelDownload,
                             onCancel = viewModel::cancelModelDownload,
+                            onConfirmMismatch = viewModel::confirmMismatchedModelDownload,
+                            onRejectMismatch = viewModel::rejectMismatchedModelDownload,
                             onImportFromDownloads = { openDocumentLauncher.launch(arrayOf("*/*")) },
                             onLoadEngine = { path -> viewModel.warmUpEngine(path) },
                             onDeleteModel = viewModel::deleteInstalledModel,
@@ -217,7 +226,7 @@ fun IrisLocalApp(
                 title = { Text("Mobile data warning") },
                 text = {
                     Text(
-                        "You appear to be on mobile or metered data. Gemma 4 E2B is about 2.6 GB. Wait for Wi-Fi, or continue on mobile data?"
+                        "You appear to be on mobile or metered data. Gemma 4 E2B is about 2.5 GB. Wait for Wi-Fi, or continue on mobile data?"
                     )
                 },
                 dismissButton = {
@@ -236,6 +245,47 @@ fun IrisLocalApp(
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Use mobile data")
+                    }
+                },
+            )
+        }
+
+        val mismatchStatus = state.modelStatus as? ModelStatus.ChecksumMismatchConfirmationRequired
+        if (mismatchStatus != null && dismissedMismatchSha != mismatchStatus.actualSha256) {
+            val matchesUpstream = mismatchStatus.upstreamSha256 != null &&
+                Sha256Verifier.verifyHex(mismatchStatus.actualSha256, mismatchStatus.upstreamSha256)
+            val summary = if (matchesUpstream) {
+                "The full downloaded file (${Sha256Verifier.formatGigabytes(mismatchStatus.sizeBytes)}) matches Hugging Face's current X-Linked-ETag checksum, which differs from the checksum pinned in this app release."
+            } else {
+                "The full downloaded file (${Sha256Verifier.formatGigabytes(mismatchStatus.sizeBytes)}) has a different SHA-256 checksum from the one pinned in this app release."
+            }
+            AlertDialog(
+                onDismissRequest = { dismissedMismatchSha = mismatchStatus.actualSha256 },
+                title = { Text("Confirm updated model checksum") },
+                text = {
+                    Text(
+                        "$summary\n\n" +
+                            "Pinned SHA-256: ${mismatchStatus.expectedSha256.take(16)}...\n" +
+                            "Downloaded SHA-256: ${mismatchStatus.actualSha256.take(16)}...\n\n" +
+                            "Use this downloaded file anyway, or discard it?"
+                    )
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = viewModel::rejectMismatchedModelDownload,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Discard")
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = viewModel::confirmMismatchedModelDownload,
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Use this file")
                     }
                 },
             )
@@ -842,6 +892,8 @@ private fun ModelSetupScreen(
     onScheduleWifi: () -> Unit,
     onPause: () -> Unit,
     onCancel: () -> Unit,
+    onConfirmMismatch: () -> Unit,
+    onRejectMismatch: () -> Unit,
     onImportFromDownloads: () -> Unit,
     onLoadEngine: (String) -> Unit,
     onDeleteModel: () -> Unit,
@@ -920,7 +972,7 @@ private fun ModelSetupScreen(
                                 if (modelStatus.partialBytes > 0L) {
                                     "Resume Wi-Fi download"
                                 } else {
-                                    "Download Gemma 4 E2B (~2.6 GB)"
+                                    "Download Gemma 4 E2B (~2.5 GB)"
                                 }
                             )
                         }
@@ -1047,6 +1099,50 @@ private fun ModelSetupScreen(
                         )
                     }
 
+                    is ModelStatus.ChecksumMismatchConfirmationRequired -> {
+                        val matchesUpstream = modelStatus.upstreamSha256 != null &&
+                            Sha256Verifier.verifyHex(modelStatus.actualSha256, modelStatus.upstreamSha256)
+                        Text(
+                            text = "Downloaded ${modelStatus.fileName} (${Sha256Verifier.formatGigabytes(modelStatus.sizeBytes)})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (matchesUpstream) {
+                                "Checksum differs from the pinned value, but matches Hugging Face's current X-Linked-ETag header."
+                            } else {
+                                "Checksum differs from the pinned value for this release."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "Pinned: ${modelStatus.expectedSha256.take(16)}...\nDownloaded: ${modelStatus.actualSha256.take(16)}...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onRejectMismatch,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Discard")
+                            }
+                            Button(
+                                onClick = onConfirmMismatch,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Use this file")
+                            }
+                        }
+                    }
+
                     is ModelStatus.Ready -> {
                         Text(
                             text = "Ready: ${modelStatus.fileName} (${Sha256Verifier.formatGigabytes(modelStatus.sizeBytes)})",
@@ -1055,10 +1151,16 @@ private fun ModelSetupScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = if (modelStatus.checksumVerified) {
-                                "SHA-256 verified against official Gemma 4 E2B release."
-                            } else {
-                                "Imported local bundle · SHA-256: ${modelStatus.sha256.take(16)}..."
+                            text = when {
+                                modelStatus.checksumVerified -> {
+                                    "SHA-256 verified against official Gemma 4 E2B release."
+                                }
+                                modelStatus.userConfirmedOverride -> {
+                                    "User-confirmed update · SHA-256: ${modelStatus.sha256.take(16)}..."
+                                }
+                                else -> {
+                                    "Imported local bundle · SHA-256: ${modelStatus.sha256.take(16)}..."
+                                }
                             },
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -1135,7 +1237,7 @@ private fun ModelSetupScreen(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Remove local model?") },
             text = {
-                Text("This frees ~2.6 GB of internal storage by deleting the local .litertlm weights file. You can re-download or import it later.")
+                Text("This frees ~2.5 GB of internal storage by deleting the local .litertlm weights file. You can re-download or import it later.")
             },
             dismissButton = {
                 OutlinedButton(

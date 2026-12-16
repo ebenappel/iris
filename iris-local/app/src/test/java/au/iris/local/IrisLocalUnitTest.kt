@@ -2,6 +2,7 @@ package au.iris.local
 
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.safety.AustralianSupport
@@ -12,6 +13,7 @@ import au.iris.local.ui.theme.resolveColorScheme
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -27,9 +29,10 @@ class IrisLocalUnitTest {
             spec.downloadUrl,
         )
         assertEquals(
-            "794339191f0e1dc8353b7f84fb205af5e62870ed5647a315eddbf7a9a9c90f06",
+            "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
             spec.expectedSha256,
         )
+        assertEquals(2_481_831_936L, spec.expectedSizeBytes)
         assertEquals("Apache-2.0", spec.licence)
     }
 
@@ -41,6 +44,91 @@ class IrisLocalUnitTest {
         assertTrue(Sha256Verifier.verifyHex(digest.uppercase(), digest))
         assertFalse(Sha256Verifier.verifyHex("0".repeat(64), digest))
         assertFalse(Sha256Verifier.verifyHex("short", digest))
+    }
+
+    @Test
+    fun sha256VerifierParsesEtagAndEvaluatesDownloadChecksum() {
+        val pinned = ModelSpec.GEMMA_4_E2B_IT.expectedSha256
+        val updated = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
+        val size = ModelSpec.GEMMA_4_E2B_IT.expectedSizeBytes
+
+        assertTrue(Sha256Verifier.isValidHex(pinned))
+        assertTrue(Sha256Verifier.isValidHex("  ${pinned.uppercase()}  "))
+        assertFalse(Sha256Verifier.isValidHex("g".repeat(64)))
+        assertFalse(Sha256Verifier.isValidHex("abc123"))
+
+        assertEquals(pinned, Sha256Verifier.parseEtagSha256("\"$pinned\""))
+        assertEquals(pinned, Sha256Verifier.parseEtagSha256("W/\"${pinned.uppercase()}\""))
+        assertEquals(pinned, Sha256Verifier.parseEtagSha256("w/\"$pinned\""))
+        assertNull(Sha256Verifier.parseEtagSha256("\"not-a-sha256\""))
+        assertNull(Sha256Verifier.parseEtagSha256(null))
+
+        assertEquals(
+            ChecksumOutcome.MATCHES_PINNED,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = pinned,
+                pinnedSha256 = pinned,
+                fileSizeBytes = size,
+                expectedRemoteSizeBytes = size,
+                upstreamSha256 = pinned,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REQUIRES_USER_CONFIRMATION,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = updated,
+                pinnedSha256 = pinned,
+                fileSizeBytes = size,
+                expectedRemoteSizeBytes = size,
+                upstreamSha256 = updated,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REQUIRES_USER_CONFIRMATION,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = updated,
+                pinnedSha256 = pinned,
+                fileSizeBytes = size,
+                expectedRemoteSizeBytes = null,
+                upstreamSha256 = null,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REJECTED_CORRUPT_OR_INCOMPLETE,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = updated,
+                pinnedSha256 = pinned,
+                fileSizeBytes = size - 1024L,
+                expectedRemoteSizeBytes = size,
+                upstreamSha256 = updated,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REJECTED_CORRUPT_OR_INCOMPLETE,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = "0".repeat(64),
+                pinnedSha256 = pinned,
+                fileSizeBytes = size,
+                expectedRemoteSizeBytes = size,
+                upstreamSha256 = updated,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REJECTED_CORRUPT_OR_INCOMPLETE,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = pinned,
+                pinnedSha256 = pinned,
+                fileSizeBytes = 512L,
+            ),
+        )
+        assertEquals(
+            ChecksumOutcome.REJECTED_CORRUPT_OR_INCOMPLETE,
+            Sha256Verifier.evaluateDownloadChecksum(
+                actualSha256 = "invalid-hex",
+                pinnedSha256 = pinned,
+                fileSizeBytes = size,
+            ),
+        )
     }
 
     @Test

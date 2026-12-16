@@ -18,9 +18,9 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
   - Manifest declares `libOpenCL.so`, `libOpenGLES.so`, and `libvndksupport.so` with `android:required="false"`.
 - **Model Storage & Downloader (`ModelManager`):**
   - `.litertlm` weights are **never bundled in `assets/` or the APK** (keeping the signed APK ~25–50 MB).
-  - Default model: **Gemma 4 E2B (QAT 4-bit, Apache 2.0)** — `gemma-4-E2B-it.litertlm` (`https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm`, expected SHA-256 `794339191f0e1dc8353b7f84fb205af5e62870ed5647a315eddbf7a9a9c90f06`).
+  - Default model: **Gemma 4 E2B (QAT 4-bit, Apache 2.0)** — `gemma-4-E2B-it.litertlm` (`https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm`, expected SHA-256 `3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415`, `2,481,831,936` bytes / ~2.5 GB).
   - Stored privately inside `context.filesDir/models/`.
-  - Supports HTTP `Range: bytes=...` resumable Wi-Fi downloads, WorkManager background Wi-Fi scheduling (`NetworkType.UNMETERED`), cellular-data confirmation prompt, live MB progress, Pause/Resume/Cancel, SHA-256 verification, and offline import via `ActivityResultContracts.OpenDocument`.
+  - Supports HTTP `Range: bytes=...` resumable Wi-Fi downloads, WorkManager background Wi-Fi scheduling (`NetworkType.UNMETERED`), cellular-data confirmation prompt, live MB progress, Pause/Resume/Cancel, SHA-256 verification (with a user-confirmed override prompt if Hugging Face publishes an updated intact `.litertlm` revision), and offline import via `ActivityResultContracts.OpenDocument`.
 - **Calm, Accessible Australian English UI:**
   - **3 low-stimulation themes:** Warm Eucalyptus (light), Soft Slate (dark), and Canberra Evening (low-blue night mode). Zero flashing animations, confetti, auto-playing sounds, or mandatory swipe gestures.
   - **Touch & typography:** Minimum `48 x 48 dp` touch targets, `>= 12 dp` spacing between cancel/destructive and confirm buttons, and adjustable body text (`16 sp` to `22 sp`).
@@ -36,8 +36,8 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
 
 ### Option A — In-app Wi-Fi download (recommended)
 1. Open **Iris Local** → **Model** tab (**Model Setup & Storage**).
-2. Tap **Download Gemma 4 E2B (~2.6 GB)** over Wi-Fi (or **Schedule background Wi-Fi download**).
-3. Wait for download and automatic SHA-256 checksum verification (`79433919...`).
+2. Tap **Download Gemma 4 E2B (~2.5 GB)** over Wi-Fi (or **Schedule background Wi-Fi download**).
+3. Wait for download and automatic SHA-256 checksum verification (`3bbd6af6...`).
 
 ### Option B — Offline import from Downloads
 1. Download `gemma-4-E2B-it.litertlm` on a computer or phone browser into **Downloads**.
