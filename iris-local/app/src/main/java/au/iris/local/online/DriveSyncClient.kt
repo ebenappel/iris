@@ -15,6 +15,7 @@ import java.net.URL
 class DriveSyncClient {
     suspend fun saveLocalChat(
         bridgeUrl: String,
+        bridgeToken: String = "",
         chatId: String,
         title: String,
         updatedAt: Long,
@@ -27,8 +28,12 @@ class DriveSyncClient {
             )
         }
 
+        val trimmedToken = bridgeToken.trim()
         val payload = JSONObject().apply {
             put("action", ACTION_SAVE_LOCAL_CHAT)
+            if (trimmedToken.isNotEmpty()) {
+                put("token", trimmedToken)
+            }
             put("targetFolder", TARGET_FOLDER)
             put("chatId", chatId)
             put("title", title)
@@ -55,10 +60,15 @@ class DriveSyncClient {
             }
 
             val code = connection.responseCode
+            val stream = if (code in 200..399) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code in 200..399) {
-                Result.success(Unit)
+                parseBridgeResponse(body)
             } else {
-                Result.failure(IOException("Drive bridge returned HTTP $code"))
+                val parsedError = runCatching {
+                    JSONObject(body).optString("error", "").trim()
+                }.getOrNull().orEmpty()
+                Result.failure(IOException(parsedError.ifBlank { "Drive bridge returned HTTP $code" }))
             }
         } catch (t: Throwable) {
             Result.failure(t)
@@ -70,5 +80,24 @@ class DriveSyncClient {
     companion object {
         const val ACTION_SAVE_LOCAL_CHAT = "save_local_chat"
         const val TARGET_FOLDER = "Apps/Iris/Local Chats/"
+
+        fun parseBridgeResponse(responseBody: String): Result<Unit> {
+            val trimmed = responseBody.trim()
+            if (trimmed.isEmpty()) {
+                return Result.failure(IOException("Drive bridge returned an empty response."))
+            }
+            return try {
+                val json = JSONObject(trimmed)
+                if (json.optBoolean("ok", false)) {
+                    Result.success(Unit)
+                } else {
+                    val errorMsg = json.optString("error", "").trim()
+                        .ifBlank { "Drive bridge returned ok=false." }
+                    Result.failure(IOException(errorMsg))
+                }
+            } catch (e: Exception) {
+                Result.failure(IOException("Drive bridge returned invalid JSON response.", e))
+            }
+        }
     }
 }

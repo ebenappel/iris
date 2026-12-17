@@ -818,6 +818,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveBridgeToken(token: String) {
+        securePrefs.saveBridgeToken(token)
+        val cleaned = token.trim()
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(bridgeToken = cleaned),
+                statusBanner = if (cleaned.isNotEmpty()) {
+                    "Bridge token saved."
+                } else {
+                    "Bridge token cleared."
+                },
+            )
+        }
+    }
+
     fun setDriveAutoSaveEnabled(enabled: Boolean) {
         securePrefs.saveDriveAutoSaveEnabled(enabled)
         _uiState.update { state ->
@@ -834,6 +849,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingDrive = true, driveFallbackChat = null) }
             val bridgeUrl = _uiState.value.prefs.wattleBridgeUrl
+            val bridgeToken = _uiState.value.prefs.bridgeToken
             val currentState = _uiState.value
             if (currentState.messages.any { it.role == ChatRole.USER } ||
                 currentState.chatArchive.any { it.id == currentState.activeChatId }
@@ -868,6 +884,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val res = driveSyncClient.saveLocalChat(
                     bridgeUrl = bridgeUrl,
+                    bridgeToken = bridgeToken,
                     chatId = chat.summary.id,
                     title = chat.summary.title,
                     updatedAt = chat.summary.updatedAt,
@@ -911,6 +928,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             )
             val result = driveSyncClient.saveLocalChat(
                 bridgeUrl = prefs.wattleBridgeUrl,
+                bridgeToken = prefs.bridgeToken,
                 chatId = archived.summary.id,
                 title = archived.summary.title,
                 updatedAt = archived.summary.updatedAt,

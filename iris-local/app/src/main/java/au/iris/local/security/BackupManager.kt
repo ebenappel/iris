@@ -24,6 +24,7 @@ data class RestoredSettings(
     val thinkingEnabled: Boolean,
     val geminiApiKey: String?,
     val wattleBridgeUrl: String = "",
+    val bridgeToken: String = "",
     val driveAutoSaveEnabled: Boolean = false,
 )
 
@@ -59,6 +60,7 @@ class BackupManager(
             put("thinkingEnabled", prefs.thinkingEnabled)
             put("geminiApiKey", apiKey ?: JSONObject.NULL)
             put("wattleBridgeUrl", prefs.wattleBridgeUrl)
+            put("bridgeToken", prefs.bridgeToken)
             put("driveAutoSaveEnabled", prefs.driveAutoSaveEnabled)
         }
 
@@ -113,6 +115,7 @@ class BackupManager(
                     s.optString("geminiApiKey", "").trim().takeIf { it.isNotEmpty() }
                 }
                 val bridgeUrl = s.optString("wattleBridgeUrl", "").trim()
+                val bridgeToken = s.optString("bridgeToken", "").trim()
                 val driveAutoSave = s.optBoolean("driveAutoSaveEnabled", false)
                 RestoredSettings(
                     themeOption = theme,
@@ -121,6 +124,7 @@ class BackupManager(
                     thinkingEnabled = thinking,
                     geminiApiKey = apiKey,
                     wattleBridgeUrl = bridgeUrl,
+                    bridgeToken = bridgeToken,
                     driveAutoSaveEnabled = driveAutoSave,
                 )
             }
@@ -187,6 +191,9 @@ class BackupManager(
             }
             if (s.wattleBridgeUrl.isNotBlank()) {
                 securePrefs.saveWattleBridgeUrl(s.wattleBridgeUrl)
+            }
+            if (s.bridgeToken.isNotBlank()) {
+                securePrefs.saveBridgeToken(s.bridgeToken)
             }
             securePrefs.saveDriveAutoSaveEnabled(s.driveAutoSaveEnabled)
         }

@@ -13,6 +13,7 @@ data class UserPreferences(
     val thinkingEnabled: Boolean = false,
     val hasGeminiKey: Boolean = false,
     val wattleBridgeUrl: String = "",
+    val bridgeToken: String = "",
     val driveAutoSaveEnabled: Boolean = false,
 )
 
@@ -63,6 +64,7 @@ class SecurePrefs(context: Context) {
         val thinking = regularPrefs.getBoolean(KEY_THINKING, false)
         val hasKey = !getGeminiApiKey().isNullOrBlank()
         val bridgeUrl = regularPrefs.getString(KEY_WATTLE_BRIDGE_URL, "").orEmpty().trim()
+        val bridgeToken = getBridgeToken().orEmpty()
         val driveAutoSave = regularPrefs.getBoolean(KEY_DRIVE_AUTO_SAVE, false)
         return UserPreferences(
             themeOption = theme,
@@ -71,6 +73,7 @@ class SecurePrefs(context: Context) {
             thinkingEnabled = thinking,
             hasGeminiKey = hasKey,
             wattleBridgeUrl = bridgeUrl,
+            bridgeToken = bridgeToken,
             driveAutoSaveEnabled = driveAutoSave,
         )
     }
@@ -93,6 +96,23 @@ class SecurePrefs(context: Context) {
 
     fun saveWattleBridgeUrl(url: String) {
         regularPrefs.edit().putString(KEY_WATTLE_BRIDGE_URL, url.trim()).apply()
+    }
+
+    fun getBridgeToken(): String? {
+        return try {
+            encryptedPrefs.getString(KEY_BRIDGE_TOKEN, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveBridgeToken(token: String) {
+        val cleaned = token.trim()
+        if (cleaned.isEmpty()) {
+            encryptedPrefs.edit().remove(KEY_BRIDGE_TOKEN).apply()
+        } else {
+            encryptedPrefs.edit().putString(KEY_BRIDGE_TOKEN, cleaned).apply()
+        }
     }
 
     fun saveDriveAutoSaveEnabled(enabled: Boolean) {
@@ -125,6 +145,7 @@ class SecurePrefs(context: Context) {
         private const val KEY_THINKING = "thinking_enabled"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_WATTLE_BRIDGE_URL = "wattle_bridge_url"
+        private const val KEY_BRIDGE_TOKEN = "wattle_bridge_token"
         private const val KEY_DRIVE_AUTO_SAVE = "drive_auto_save_enabled"
     }
 }

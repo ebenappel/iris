@@ -298,6 +298,7 @@ fun IrisLocalApp(
                             onToggleMemoryFact = viewModel::toggleMemoryFact,
                             onDeleteMemoryFact = viewModel::deleteMemoryFact,
                             onSaveWattleBridgeUrl = viewModel::saveWattleBridgeUrl,
+                            onSaveBridgeToken = viewModel::saveBridgeToken,
                             onSetDriveAutoSave = viewModel::setDriveAutoSaveEnabled,
                             onSyncChatsToDriveNow = viewModel::syncChatsToDriveNow,
                             onBuildEncryptedVault = viewModel::buildEncryptedVaultAsync,
@@ -2019,6 +2020,7 @@ private fun SettingsAndEvalScreen(
     onToggleMemoryFact: (String, Boolean) -> Unit,
     onDeleteMemoryFact: (String) -> Unit,
     onSaveWattleBridgeUrl: (String) -> Unit,
+    onSaveBridgeToken: (String) -> Unit,
     onSetDriveAutoSave: (Boolean) -> Unit,
     onSyncChatsToDriveNow: () -> Unit,
     onBuildEncryptedVault: (password: String, onReady: (String) -> Unit) -> Unit,
@@ -2033,6 +2035,9 @@ private fun SettingsAndEvalScreen(
     var editingMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
     var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
         mutableStateOf(state.prefs.wattleBridgeUrl)
+    }
+    var bridgeTokenDraft by rememberSaveable(state.prefs.bridgeToken) {
+        mutableStateOf(state.prefs.bridgeToken)
     }
     var showCreateVaultDialog by remember { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -2387,6 +2392,15 @@ private fun SettingsAndEvalScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = bridgeTokenDraft,
+                    onValueChange = { bridgeTokenDraft = it },
+                    label = { Text("Bridge Token (optional)") },
+                    placeholder = { Text("Shared BRIDGE_TOKEN if configured") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2394,22 +2408,31 @@ private fun SettingsAndEvalScreen(
                     OutlinedButton(
                         onClick = {
                             bridgeUrlDraft = ""
+                            bridgeTokenDraft = ""
                             onSaveWattleBridgeUrl("")
+                            onSaveBridgeToken("")
                         },
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Clear URL")
+                        Text("Clear")
                     }
                     Button(
-                        onClick = { onSaveWattleBridgeUrl(bridgeUrlDraft) },
-                        enabled = bridgeUrlDraft.isNotBlank(),
+                        onClick = {
+                            if (bridgeUrlDraft.trim() != state.prefs.wattleBridgeUrl) {
+                                onSaveWattleBridgeUrl(bridgeUrlDraft)
+                            }
+                            if (bridgeTokenDraft.trim() != state.prefs.bridgeToken) {
+                                onSaveBridgeToken(bridgeTokenDraft)
+                            }
+                        },
+                        enabled = bridgeUrlDraft.isNotBlank() || bridgeTokenDraft.isNotBlank(),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Save URL")
+                        Text("Save")
                     }
                 }
                 Row(

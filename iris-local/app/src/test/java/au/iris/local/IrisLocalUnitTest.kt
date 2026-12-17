@@ -5,6 +5,7 @@ import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.Sha256Verifier
+import au.iris.local.online.DriveSyncClient
 import au.iris.local.safety.AustralianSupport
 import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
@@ -419,5 +420,26 @@ class IrisLocalUnitTest {
         assertEquals("arch-garden", snippets[0].chatId)
         assertEquals("Brisbane Garden Plan", snippets[0].chatTitle)
         assertTrue(snippets[0].snippet.contains("cherry tomatoes"))
+    }
+
+    @Test
+    fun driveSyncClientParseBridgeResponseRequiresOkTrue() {
+        val okResult = DriveSyncClient.parseBridgeResponse("""{"ok": true, "fileId": "123"}""")
+        assertTrue(okResult.isSuccess)
+
+        val unauthorizedResult = DriveSyncClient.parseBridgeResponse(
+            """{"ok": false, "error": "Unauthorized"}"""
+        )
+        assertTrue(unauthorizedResult.isFailure)
+        assertEquals("Unauthorized", unauthorizedResult.exceptionOrNull()?.message)
+
+        val missingOkResult = DriveSyncClient.parseBridgeResponse("""{"fileId": "123"}""")
+        assertTrue(missingOkResult.isFailure)
+
+        val invalidJsonResult = DriveSyncClient.parseBridgeResponse("<html>error</html>")
+        assertTrue(invalidJsonResult.isFailure)
+
+        val emptyResult = DriveSyncClient.parseBridgeResponse("   ")
+        assertTrue(emptyResult.isFailure)
     }
 }
