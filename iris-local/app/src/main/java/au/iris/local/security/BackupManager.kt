@@ -303,7 +303,8 @@ class BackupManager(
             sb.append("---\n\n")
 
             for (msg in messages) {
-                if (msg.text.isBlank()) continue
+                val hasImage = !msg.imageFileName.isNullOrBlank()
+                if (msg.text.isBlank() && !hasImage) continue
                 val speaker = when (msg.role) {
                     ChatRole.USER -> "You"
                     ChatRole.ASSISTANT -> "Iris Local"
@@ -315,7 +316,12 @@ class BackupManager(
                     sb.append(" (").append(badge).append(")")
                 }
                 sb.append("\n\n")
-                sb.append(msg.text.trim()).append("\n\n")
+                if (hasImage) {
+                    sb.append("*[Photo attached: ").append(msg.imageFileName).append("]*\n\n")
+                }
+                if (msg.text.isNotBlank()) {
+                    sb.append(msg.text.trim()).append("\n\n")
+                }
                 if (msg.thoughtText.isNotBlank()) {
                     sb.append("<details>\n<summary>Internal reasoning</summary>\n\n")
                     sb.append(msg.thoughtText.trim()).append("\n\n")

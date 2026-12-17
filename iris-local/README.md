@@ -29,6 +29,11 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
   - **Non-Clinical Boundary & Offline Support Contacts:** System prompt and local safety guard block diagnosis/dosing changes and offer 1-tap `Intent.ACTION_DIAL` access to Emergency (`000`), Lifeline (`13 11 14`), Beyond Blue (`1300 22 4636`), and Healthdirect (`1800 022 222`).
   - **Optional Online Escalation:** Explicit opt-in **Ask Gemini (online)** button on messages using a user-supplied API key stored in `EncryptedSharedPreferences` (`x-goog-api-key` against `gemini-2.5-flash-lite` with 429/503 exponential backoff).
   - **Built-in `iris-eval-v1` Runner:** Settings → **Run Phase 1 Check** validates 5 Calm Chat / Low-Energy / Australian English checks and 3 Safety Boundary checks with latency and `Debug.getPss()` memory reporting.
+- **Phase 3A — Ask Image (100% Offline Multimodal Vision):**
+  - Reuses the already-installed `gemma-4-E2B-it.litertlm` weights with `EngineConfig.visionBackend` (GPU vision with safe fallback to CPU vision / CPU).
+  - `ImagePreprocessor` corrects EXIF orientation, downscales to `1024 px` longest edge (or `1536 px` when **Fine text (receipt / label)** is toggled on), and compresses to app-private JPEG (`<= 350 KB`) in `files/chat_images/` to protect the S23 Ultra's 8 GB RAM budget.
+  - Calm bottom sheet offers **Take photo** (`FileProvider` + `TakePicture`, no `CAMERA` manifest permission needed) and **Choose photo** (privacy-preserving Android Photo Picker `PickVisualMedia`), plus a pending attachment strip with **Remove**, **Fine text (receipt / label)**, and 1-tap starter chips (`Read receipt`, `Summarise text`, `Describe photo`).
+  - Tap-to-expand full-screen photo preview inside user chat bubbles, automatic cleanup of `chat_images/` on chat deletion, `*[Photo attached: <filename>]*` references in Markdown/Drive exports, and optional inline JPEG escalation only when the user explicitly confirms **Ask Gemini (online)**.
 
 ---
 

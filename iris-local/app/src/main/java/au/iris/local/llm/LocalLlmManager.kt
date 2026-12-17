@@ -2,12 +2,14 @@ package au.iris.local.llm
 
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.LogSeverity
+import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
@@ -120,6 +122,7 @@ class LocalLlmManager(
             val gpuResult = tryInitEngine(
                 modelPath = modelPath,
                 backend = Backend.GPU(),
+                visionBackend = Backend.GPU(),
                 cacheDir = cacheDir,
                 systemPrompt = systemPrompt,
                 thinkingEnabled = thinkingEnabled,
@@ -129,12 +132,27 @@ class LocalLlmManager(
                 return EngineState.Ready(modelPath, activeBackendLabel)
             }
             gpuFailure = gpuResult.exceptionOrNull()
+
+            // If GPU vision initialisation fails, try GPU text with CPU vision before full CPU fallback.
+            val hybridResult = tryInitEngine(
+                modelPath = modelPath,
+                backend = Backend.GPU(),
+                visionBackend = Backend.CPU(),
+                cacheDir = cacheDir,
+                systemPrompt = systemPrompt,
+                thinkingEnabled = thinkingEnabled,
+                label = "GPU + CPU vision",
+            )
+            if (hybridResult.isSuccess) {
+                return EngineState.Ready(modelPath, activeBackendLabel)
+            }
         }
 
         val cpuLabel = if (gpuFailure != null) "CPU (fallback)" else "CPU"
         val cpuResult = tryInitEngine(
             modelPath = modelPath,
             backend = Backend.CPU(),
+            visionBackend = Backend.CPU(),
             cacheDir = cacheDir,
             systemPrompt = systemPrompt,
             thinkingEnabled = thinkingEnabled,
@@ -152,6 +170,7 @@ class LocalLlmManager(
     private fun tryInitEngine(
         modelPath: String,
         backend: Backend,
+        visionBackend: Backend?,
         cacheDir: String,
         systemPrompt: String,
         thinkingEnabled: Boolean,
@@ -163,6 +182,7 @@ class LocalLlmManager(
             val config = EngineConfig(
                 modelPath = modelPath,
                 backend = backend,
+                visionBackend = visionBackend,
                 cacheDir = cacheDir,
                 maxNumTokens = DEFAULT_MAX_NUM_TOKENS,
             )
@@ -252,6 +272,7 @@ class LocalLlmManager(
         systemPrompt: String,
         thinkingEnabled: Boolean,
         lowEnergyMode: Boolean,
+        imagePath: String? = null,
     ): Flow<LlmChunk> = flow {
         streamMutex.withLock {
             val effectiveThinking = thinkingEnabled && !lowEnergyMode
@@ -280,10 +301,12 @@ class LocalLlmManager(
 
             var emittedAnyToken = false
             try {
-                activeConv.sendMessageAsync(
-                    text = prompt,
-                    maxOutputToken = maxOutputTokens,
-                    thinkingConfig = turnThinking,
+                buildMessageFlow(
+                    conv = activeConv,
+                    prompt = prompt,
+                    imagePath = imagePath,
+                    maxOutputTokens = maxOutputTokens,
+                    turnThinking = turnThinking,
                 ).collect { message ->
                     val thought = message.channels["thought"]
                         ?: message.channels["thinking"]
@@ -314,6 +337,7 @@ class LocalLlmManager(
                         val cpuResult = tryInitEngine(
                             modelPath = modelPath,
                             backend = Backend.CPU(),
+                            visionBackend = Backend.CPU(),
                             cacheDir = cacheDir,
                             systemPrompt = systemPrompt,
                             thinkingEnabled = effectiveThinking,
@@ -330,10 +354,12 @@ class LocalLlmManager(
                             conversation?.takeIf { it.isAlive }
                         } ?: throw t
                         try {
-                            retryConv.sendMessageAsync(
-                                text = prompt,
-                                maxOutputToken = maxOutputTokens,
-                                thinkingConfig = turnThinking,
+                            buildMessageFlow(
+                                conv = retryConv,
+                                prompt = prompt,
+                                imagePath = imagePath,
+                                maxOutputTokens = maxOutputTokens,
+                                turnThinking = turnThinking,
                             ).collect { message ->
                                 val thought = message.channels["thought"]
                                     ?: message.channels["thinking"]
@@ -362,6 +388,31 @@ class LocalLlmManager(
             }
         }
     }.flowOn(engineDispatcher)
+
+    private fun buildMessageFlow(
+        conv: Conversation,
+        prompt: String,
+        imagePath: String?,
+        maxOutputTokens: Int,
+        turnThinking: ThinkingConfig,
+    ): Flow<Message> {
+        return if (!imagePath.isNullOrBlank()) {
+            conv.sendMessageAsync(
+                Contents.of(
+                    Content.ImageFile(imagePath),
+                    Content.Text(prompt),
+                ),
+                maxOutputToken = maxOutputTokens,
+                thinkingConfig = turnThinking,
+            )
+        } else {
+            conv.sendMessageAsync(
+                text = prompt,
+                maxOutputToken = maxOutputTokens,
+                thinkingConfig = turnThinking,
+            )
+        }
+    }
 
     private suspend fun invalidateConversationAfterCancel(targetConv: Conversation) {
         lifecycleMutex.withLock {

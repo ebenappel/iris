@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
+import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
@@ -56,6 +57,21 @@ data class ChatMessage(
     val isOnlineGemini: Boolean = false,
     val backendBadge: String? = null,
     val sourcePromptForOnline: String? = null,
+    val imageFileName: String? = null,
+    val sourceImageFileNameForOnline: String? = null,
+)
+
+data class PendingImageAttachment(
+    val fileName: String,
+    val filePath: String,
+    val fineTextMode: Boolean = false,
+    val sourceUri: Uri? = null,
+    val tempCameraFilePath: String? = null,
+)
+
+data class PendingOnlineRequest(
+    val prompt: String,
+    val imageFileName: String? = null,
 )
 
 data class IrisUiState(
@@ -72,9 +88,11 @@ data class IrisUiState(
     val chatArchive: List<ChatSummary> = emptyList(),
     val memoryItems: List<MemoryItem> = emptyList(),
     val isGenerating: Boolean = false,
+    val isPreparingImage: Boolean = false,
+    val pendingImage: PendingImageAttachment? = null,
     val isSyncingDrive: Boolean = false,
     val driveFallbackChat: Pair<String, String>? = null,
-    val pendingOnlinePrompt: String? = null,
+    val pendingOnlineRequest: PendingOnlineRequest? = null,
     val evalRunning: Boolean = false,
     val evalProgressText: String? = null,
     val evalReport: EvalSuiteReport? = null,
@@ -342,16 +360,130 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun attachImageFromUri(uri: Uri, tempCameraFilePath: String? = null) {
+        if (_uiState.value.isPreparingImage || _uiState.value.isGenerating) return
+        val previous = _uiState.value.pendingImage
+        _uiState.update { it.copy(isPreparingImage = true, statusBanner = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ImagePreprocessor.preprocessToPrivateJpeg(
+                    context = getApplication(),
+                    sourceUri = uri,
+                    fineTextMode = false,
+                )
+            }
+            result.onSuccess { processed ->
+                withContext(Dispatchers.IO) {
+                    if (previous != null) {
+                        ImagePreprocessor.deleteChatImage(getApplication(), previous.fileName)
+                        deleteTempFileQuietly(previous.tempCameraFilePath)
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        isPreparingImage = false,
+                        pendingImage = PendingImageAttachment(
+                            fileName = processed.fileName,
+                            filePath = processed.file.absolutePath,
+                            fineTextMode = false,
+                            sourceUri = uri,
+                            tempCameraFilePath = tempCameraFilePath,
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.IO) {
+                    deleteTempFileQuietly(tempCameraFilePath)
+                }
+                _uiState.update {
+                    it.copy(
+                        isPreparingImage = false,
+                        statusBanner = "Could not prepare that photo: ${err.message ?: "unknown error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePendingImageFineText() {
+        val current = _uiState.value.pendingImage ?: return
+        if (_uiState.value.isPreparingImage || _uiState.value.isGenerating) return
+        val nextFineText = !current.fineTextMode
+        val sourceUri = current.sourceUri
+        if (sourceUri == null) {
+            _uiState.update { it.copy(pendingImage = current.copy(fineTextMode = nextFineText)) }
+            return
+        }
+        _uiState.update { it.copy(isPreparingImage = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ImagePreprocessor.preprocessToPrivateJpeg(
+                    context = getApplication(),
+                    sourceUri = sourceUri,
+                    fineTextMode = nextFineText,
+                )
+            }
+            result.onSuccess { processed ->
+                withContext(Dispatchers.IO) {
+                    ImagePreprocessor.deleteChatImage(getApplication(), current.fileName)
+                }
+                _uiState.update {
+                    it.copy(
+                        isPreparingImage = false,
+                        pendingImage = current.copy(
+                            fileName = processed.fileName,
+                            filePath = processed.file.absolutePath,
+                            fineTextMode = nextFineText,
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isPreparingImage = false,
+                        statusBanner = "Could not adjust photo detail: ${err.message ?: "unknown error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPendingImage() {
+        val current = _uiState.value.pendingImage ?: return
+        _uiState.update { it.copy(pendingImage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            ImagePreprocessor.deleteChatImage(getApplication(), current.fileName)
+            deleteTempFileQuietly(current.tempCameraFilePath)
+        }
+    }
+
+    private fun deleteTempFileQuietly(path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching { java.io.File(path).delete() }
+    }
+
     fun sendLocalMessage(rawInput: String) {
-        val input = rawInput.trim()
-        if (input.isEmpty() || _uiState.value.isGenerating) return
+        if (_uiState.value.isGenerating || _uiState.value.isPreparingImage) return
+        val attachment = _uiState.value.pendingImage
+        val rawTrimmed = rawInput.trim()
+        if (rawTrimmed.isEmpty() && attachment == null) return
+        val input = rawTrimmed.ifEmpty { DEFAULT_IMAGE_PROMPT }
 
         val lowEnergy = _uiState.value.prefs.lowEnergyMode
         val userMsg = ChatMessage(
             role = ChatRole.USER,
             text = input,
             sourcePromptForOnline = input,
+            imageFileName = attachment?.fileName,
+            sourceImageFileNameForOnline = attachment?.fileName,
         )
+
+        if (attachment != null) {
+            _uiState.update { it.copy(pendingImage = null) }
+            viewModelScope.launch(Dispatchers.IO) {
+                deleteTempFileQuietly(attachment.tempCameraFilePath)
+            }
+        }
 
         val safety = PromptPolicy.evaluateSafetyBoundary(input)
         if (safety.blocked && safety.safeResponse != null) {
@@ -372,6 +504,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 role = ChatRole.NOTICE,
                 text = "Gemma 4 E2B is not installed yet. Open Model Setup to download over Wi-Fi or import a .litertlm file from Downloads. You can also tap Ask Gemini (online) below if you saved an API key.",
                 sourcePromptForOnline = input,
+                sourceImageFileNameForOnline = attachment?.fileName,
             )
             _uiState.update { state ->
                 state.copy(messages = state.messages + userMsg + notice)
@@ -387,6 +520,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             isStreaming = true,
             backendBadge = "On-device",
             sourcePromptForOnline = input,
+            sourceImageFileNameForOnline = attachment?.fileName,
         )
         _uiState.update { state ->
             state.copy(
@@ -431,6 +565,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     systemPrompt = systemPrompt,
                     thinkingEnabled = thinking,
                     lowEnergyMode = lowEnergy,
+                    imagePath = attachment?.filePath,
                 ).collect { chunk ->
                     textBuffer.append(chunk.textDelta)
                     thoughtBuffer.append(chunk.thoughtDelta)
@@ -971,7 +1106,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun requestAskGeminiOnline(prompt: String) {
+    fun requestAskGeminiOnline(prompt: String, imageFileName: String? = null) {
         val cleaned = prompt.trim()
         if (cleaned.isEmpty()) return
         if (securePrefs.getGeminiApiKey().isNullOrBlank()) {
@@ -982,16 +1117,24 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        _uiState.update { it.copy(pendingOnlinePrompt = cleaned) }
+        _uiState.update {
+            it.copy(
+                pendingOnlineRequest = PendingOnlineRequest(
+                    prompt = cleaned,
+                    imageFileName = imageFileName,
+                )
+            )
+        }
     }
 
     fun dismissAskGeminiConfirm() {
-        _uiState.update { it.copy(pendingOnlinePrompt = null) }
+        _uiState.update { it.copy(pendingOnlineRequest = null) }
     }
 
     fun confirmAskGeminiOnline() {
-        val prompt = _uiState.value.pendingOnlinePrompt ?: return
-        _uiState.update { it.copy(pendingOnlinePrompt = null) }
+        val request = _uiState.value.pendingOnlineRequest ?: return
+        val prompt = request.prompt
+        _uiState.update { it.copy(pendingOnlineRequest = null) }
 
         val key = securePrefs.getGeminiApiKey()
         if (key.isNullOrBlank()) {
@@ -1019,15 +1162,28 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
+                val imageBase64 = if (!request.imageFileName.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) {
+                        ImagePreprocessor.readBase64Jpeg(getApplication(), request.imageFileName)
+                    }
+                } else {
+                    null
+                }
+                val missingImageNote = if (!request.imageFileName.isNullOrBlank() && imageBase64 == null) {
+                    "Note: The original photo file is no longer on this device, so Gemini answered from your text prompt only.\n\n"
+                } else {
+                    ""
+                }
                 val result = geminiClient.askGeminiOnline(
                     apiKey = key,
                     userPrompt = prompt,
                     lowEnergyMode = _uiState.value.prefs.lowEnergyMode,
+                    imageBase64Jpeg = imageBase64,
                 )
                 result.onSuccess { reply ->
                     updateAssistantMessage(
                         messageId = replyId,
-                        text = reply.text,
+                        text = missingImageNote + reply.text,
                         thought = "",
                         streaming = false,
                         badge = if (reply.modelName == "local-safety-guard") {
@@ -1120,5 +1276,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         generationJob?.cancel()
         llmManager.shutdown()
         super.onCleared()
+    }
+
+    companion object {
+        const val DEFAULT_IMAGE_PROMPT = "Describe this image clearly."
     }
 }
