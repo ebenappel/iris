@@ -107,21 +107,26 @@ class GeminiOnlineClient {
                 }
 
                 val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                val apiDetail = extractApiErrorMessage(errorBody)
                 if ((code == 429 || code == 503) && attempt < maxAttempts) {
                     val backoffMs = (1000L shl (attempt - 1)).coerceAtMost(8000L)
-                    lastError = IOException("HTTP $code (rate limited or temporarily unavailable)")
+                    lastError = IOException(
+                        "HTTP $code (rate limited or temporarily unavailable)${apiDetail?.let { ": $it" } ?: ""}"
+                    )
                     connection.disconnect()
                     connection = null
                     delay(backoffMs)
                     continue
                 }
 
+                val detailSuffix = apiDetail?.let { ": $it" } ?: ""
                 val safeMessage = when (code) {
-                    400 -> "Gemini request was rejected (HTTP 400)."
-                    401, 403 -> "Gemini API key was not accepted (HTTP $code). Check your key in Settings."
-                    429 -> "Gemini free-tier quota limit reached (HTTP 429). Please wait and try again later."
-                    503 -> "Gemini service is temporarily busy (HTTP 503)."
-                    else -> "Gemini returned HTTP $code${if (errorBody.isNotBlank()) " (${errorBody.take(120)})" else ""}."
+                    400 -> "Gemini request was rejected (HTTP 400$detailSuffix)."
+                    401, 403 -> "Gemini API key was not accepted (HTTP $code$detailSuffix). Check your key in Settings."
+                    404 -> "Gemini model or endpoint not found (HTTP 404$detailSuffix)."
+                    429 -> "Gemini free-tier quota limit reached (HTTP 429$detailSuffix). Please wait and try again later."
+                    503 -> "Gemini service is temporarily busy (HTTP 503$detailSuffix)."
+                    else -> "Gemini returned HTTP $code$detailSuffix."
                 }
                 return@withContext Result.failure(IOException(safeMessage))
             } catch (ce: CancellationException) {
@@ -139,20 +144,58 @@ class GeminiOnlineClient {
         Result.failure(lastError ?: IOException("Unable to reach Gemini online."))
     }
 
+    internal fun extractApiErrorMessage(errorBody: String): String? {
+        if (errorBody.isBlank()) return null
+        return try {
+            val root = JSONObject(errorBody)
+            val err = root.optJSONObject("error")
+            val msg = err?.optString("message", "")?.takeIf { it.isNotBlank() }
+            val status = err?.optString("status", "")?.takeIf { it.isNotBlank() }
+            when {
+                msg != null && status != null -> "$status - $msg"
+                msg != null -> msg
+                else -> errorBody.trim().take(180)
+            }
+        } catch (_: Exception) {
+            errorBody.trim().take(180)
+        }
+    }
+
     internal fun extractCandidateText(jsonBody: String): String {
         val root = JSONObject(jsonBody)
-        val candidates = root.optJSONArray("candidates") ?: return ""
-        if (candidates.length() == 0) return ""
-        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
-        val parts = content.optJSONArray("parts") ?: return ""
+        val candidates = root.optJSONArray("candidates")
+        if (candidates == null || candidates.length() == 0) {
+            val blockReason = root.optJSONObject("promptFeedback")
+                ?.optString("blockReason", "")
+                ?.takeIf { it.isNotBlank() }
+            if (blockReason != null) {
+                throw IOException("Gemini could not answer this prompt (blocked: $blockReason).")
+            }
+            return ""
+        }
+        val firstCandidate = candidates.optJSONObject(0) ?: return ""
+        val content = firstCandidate.optJSONObject("content")
+        val parts = content?.optJSONArray("parts")
         val sb = StringBuilder()
-        for (i in 0 until parts.length()) {
-            val partText = parts.optJSONObject(i)?.optString("text", "").orEmpty()
-            if (partText.isNotEmpty()) {
-                sb.append(partText)
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val partText = part.optString("text", "")
+                if (partText.isNotEmpty()) {
+                    sb.append(partText)
+                }
             }
         }
-        return sb.toString().trim()
+        val result = sb.toString().trim()
+        if (result.isEmpty()) {
+            val finishReason = firstCandidate.optString("finishReason", "")
+                .takeIf { it.isNotBlank() && it != "STOP" }
+            if (finishReason != null) {
+                throw IOException("Gemini returned no text (finishReason: $finishReason).")
+            }
+        }
+        return result
     }
 
     companion object {

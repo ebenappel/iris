@@ -16,10 +16,14 @@ import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.ui.theme.IrisThemeOption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -75,6 +79,7 @@ private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
 
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
+    private val chatHistoryStore = ChatHistoryStore(application)
     private val modelManager = ModelManager.getInstance(application)
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
@@ -87,6 +92,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             prefs = securePrefs.loadPreferences(),
             modelStatus = modelManager.status.value,
             showLowEnergyHome = securePrefs.loadPreferences().lowEnergyMode,
+            messages = chatHistoryStore.load() ?: defaultWelcomeMessages(),
         )
     )
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
@@ -99,6 +105,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     warmUpEngine(status.modelPath)
                 }
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState
+                .map { it.messages }
+                .distinctUntilChanged()
+                .conflate()
+                .collect { messages ->
+                    chatHistoryStore.save(messages)
+                }
         }
     }
 
@@ -210,6 +225,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         sendLocalMessage("For today's one thing, I am focusing on: $cleaned. Give me one calm first step.")
+    }
+
+    fun showBanner(message: String) {
+        _uiState.update { it.copy(statusBanner = message) }
     }
 
     fun clearBanner() {
@@ -478,33 +497,46 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            val result = geminiClient.askGeminiOnline(
-                apiKey = key,
-                userPrompt = prompt,
-                lowEnergyMode = _uiState.value.prefs.lowEnergyMode,
-            )
-            result.onSuccess { reply ->
-                updateAssistantMessage(
-                    messageId = replyId,
-                    text = reply.text,
-                    thought = "",
-                    streaming = false,
-                    badge = if (reply.modelName == "local-safety-guard") {
-                        "Local safety guard"
-                    } else {
-                        "Online · Gemini 2.5 Flash-Lite"
-                    },
+            try {
+                val result = geminiClient.askGeminiOnline(
+                    apiKey = key,
+                    userPrompt = prompt,
+                    lowEnergyMode = _uiState.value.prefs.lowEnergyMode,
                 )
-            }.onFailure { err ->
+                result.onSuccess { reply ->
+                    updateAssistantMessage(
+                        messageId = replyId,
+                        text = reply.text,
+                        thought = "",
+                        streaming = false,
+                        badge = if (reply.modelName == "local-safety-guard") {
+                            "Local safety guard"
+                        } else {
+                            "Online · Gemini 2.5 Flash-Lite"
+                        },
+                    )
+                }.onFailure { err ->
+                    updateAssistantMessage(
+                        messageId = replyId,
+                        text = err.message ?: "Online Gemini request did not complete.",
+                        thought = "",
+                        streaming = false,
+                        badge = "Online error",
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
                 updateAssistantMessage(
                     messageId = replyId,
-                    text = err.message ?: "Online Gemini request did not complete.",
+                    text = t.message ?: "Online Gemini request failed unexpectedly.",
                     thought = "",
                     streaming = false,
                     badge = "Online error",
                 )
+            } finally {
+                _uiState.update { it.copy(isGenerating = false) }
             }
-            _uiState.update { it.copy(isGenerating = false) }
         }
     }
 

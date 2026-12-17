@@ -1,6 +1,10 @@
 package au.iris.local.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,16 +28,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -43,6 +52,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,10 +75,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import au.iris.local.eval.EvalSuiteReport
@@ -180,6 +195,9 @@ fun IrisLocalApp(
                             onRequestGeminiOnline = viewModel::requestAskGeminiOnline,
                             onOpenModelSetup = { viewModel.selectSection(AppSection.MODEL_SETUP) },
                             onReturnToLowEnergyHome = viewModel::openLowEnergyHome,
+                            onVoiceInputUnavailable = {
+                                viewModel.showBanner("Voice recognition is not available on this device.")
+                            },
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -610,10 +628,27 @@ private fun ChatScreen(
     onRequestGeminiOnline: (String) -> Unit,
     onOpenModelSetup: () -> Unit,
     onReturnToLowEnergyHome: () -> Unit,
+    onVoiceInputUnavailable: () -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showClearDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                inputText = if (inputText.isBlank()) {
+                    spoken
+                } else {
+                    "${inputText.trimEnd()} $spoken"
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -701,7 +736,7 @@ private fun ChatScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedTextField(
                 value = inputText,
@@ -715,11 +750,41 @@ private fun ChatScreen(
                         }
                     )
                 },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    autoCorrectEnabled = true,
+                    keyboardType = KeyboardType.Text,
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 52.dp),
                 maxLines = 5,
             )
+
+            IconButton(
+                onClick = {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(
+                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                        )
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak calmly to Iris Local")
+                    }
+                    try {
+                        speechLauncher.launch(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        onVoiceInputUnavailable()
+                    }
+                },
+                enabled = !state.isGenerating,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice input",
+                )
+            }
 
             if (state.isGenerating) {
                 OutlinedButton(
@@ -786,6 +851,15 @@ private fun ChatMessageCard(
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     var thoughtExpanded by remember(message.id) { mutableStateOf(false) }
+    var copied by remember(message.id) { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -810,17 +884,42 @@ private fun ChatMessageCard(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    message.backendBadge?.let { badge ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                text = badge,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        message.backendBadge?.let { badge ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (message.text.isNotBlank() && !message.isStreaming) {
+                            IconButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(message.text))
+                                    copied = true
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                    contentDescription = if (copied) "Copied" else "Copy message",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (copied) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -861,14 +960,16 @@ private fun ChatMessageCard(
                     }
                 }
 
-                Text(
-                    text = if (message.text.isBlank() && message.isStreaming) {
-                        "Thinking calmly..."
-                    } else {
-                        message.text
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                SelectionContainer {
+                    Text(
+                        text = if (message.text.isBlank() && message.isStreaming) {
+                            "Thinking calmly..."
+                        } else {
+                            message.text
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
 
                 val promptForOnline = message.sourcePromptForOnline
                 if (promptForOnline != null && !message.isStreaming && !message.isOnlineGemini) {

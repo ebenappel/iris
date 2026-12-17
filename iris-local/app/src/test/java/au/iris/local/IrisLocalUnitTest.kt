@@ -139,6 +139,8 @@ class IrisLocalUnitTest {
         assertTrue(regularPrompt.contains("practise"))
         assertTrue(regularPrompt.contains("Never diagnose"))
         assertTrue(regularPrompt.contains("alter medication doses"))
+        assertTrue(regularPrompt.contains("verbatim lyrics"))
+        assertTrue(regularPrompt.contains("aren't sure"))
         assertTrue(PromptPolicy.containsAustralianSpellingHints(regularPrompt))
 
         val lowEnergyPrompt = PromptPolicy.buildSystemPrompt(lowEnergyMode = true)

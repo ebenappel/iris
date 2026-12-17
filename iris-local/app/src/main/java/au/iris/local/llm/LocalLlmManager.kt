@@ -12,6 +12,7 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -98,7 +99,7 @@ class LocalLlmManager(
 
         if (engine != null &&
             loadedModelPath == modelPath &&
-            conversation != null &&
+            conversation?.isAlive == true &&
             loadedSystemPrompt == systemPrompt &&
             loadedThinkingEnabled == thinkingEnabled
         ) {
@@ -205,6 +206,7 @@ class LocalLlmManager(
             conversation?.let { conv ->
                 if (conv.isAlive) conv.close()
             }
+        } catch (_: Throwable) {
         } finally {
             conversation = null
         }
@@ -299,11 +301,8 @@ class LocalLlmManager(
                     }
                 }
             } catch (ce: CancellationException) {
-                try {
-                    if (activeConv.isAlive) {
-                        activeConv.cancelProcess()
-                    }
-                } catch (_: Throwable) {
+                withContext(NonCancellable) {
+                    invalidateConversationAfterCancel(activeConv)
                 }
                 throw ce
             } catch (t: Throwable) {
@@ -351,11 +350,8 @@ class LocalLlmManager(
                                 }
                             }
                         } catch (ce: CancellationException) {
-                            try {
-                                if (retryConv.isAlive) {
-                                    retryConv.cancelProcess()
-                                }
-                            } catch (_: Throwable) {
+                            withContext(NonCancellable) {
+                                invalidateConversationAfterCancel(retryConv)
                             }
                             throw ce
                         }
@@ -367,14 +363,37 @@ class LocalLlmManager(
         }
     }.flowOn(engineDispatcher)
 
+    private suspend fun invalidateConversationAfterCancel(targetConv: Conversation) {
+        lifecycleMutex.withLock {
+            invalidateConversationAfterCancelLocked(targetConv)
+        }
+    }
+
+    private fun invalidateConversationAfterCancelLocked(targetConv: Conversation) {
+        try {
+            if (targetConv.isAlive) {
+                targetConv.cancelProcess()
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            if (targetConv.isAlive) {
+                targetConv.close()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            if (conversation === targetConv) {
+                conversation = null
+            }
+        }
+    }
+
     fun cancelGeneration() {
         scope.launch {
-            try {
-                val conv = conversation
-                if (conv != null && conv.isAlive) {
-                    conv.cancelProcess()
+            lifecycleMutex.withLock {
+                conversation?.let { conv ->
+                    invalidateConversationAfterCancelLocked(conv)
                 }
-            } catch (_: Throwable) {
             }
         }
     }
