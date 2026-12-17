@@ -12,11 +12,9 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -26,7 +24,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class LlmChunk(
     val textDelta: String = "",
@@ -50,10 +47,12 @@ class LocalLlmManager(
     }
     private val engineDispatcher = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + engineDispatcher)
+    // Lock ordering: always acquire streamMutex before lifecycleMutex.
+    private val streamMutex = Mutex()
     private val lifecycleMutex = Mutex()
-    private val isStreaming = AtomicBoolean(false)
 
     private var engine: Engine? = null
+    @Volatile
     private var conversation: Conversation? = null
     private var loadedModelPath: String? = null
     private var loadedSystemPrompt: String? = null
@@ -74,62 +73,78 @@ class LocalLlmManager(
         thinkingEnabled: Boolean,
         preferGpu: Boolean = true,
     ): EngineState = withContext(engineDispatcher) {
-        lifecycleMutex.withLock {
-            val file = File(modelPath)
-            if (!file.exists() || !file.isFile) {
-                return@withLock EngineState.Error("Model file is missing from storage.")
-            }
-
-            if (engine != null &&
-                loadedModelPath == modelPath &&
-                conversation != null &&
-                loadedSystemPrompt == systemPrompt &&
-                loadedThinkingEnabled == thinkingEnabled
-            ) {
-                return@withLock EngineState.Ready(modelPath, activeBackendLabel)
-            }
-
-            if (engine != null && loadedModelPath == modelPath) {
-                recreateConversationLocked(systemPrompt, thinkingEnabled)
-                return@withLock EngineState.Ready(modelPath, activeBackendLabel)
-            }
-
-            releaseLocked()
-
-            val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
-            var gpuFailure: Throwable? = null
-
-            if (preferGpu) {
-                val gpuResult = tryInitEngine(
+        streamMutex.withLock {
+            lifecycleMutex.withLock {
+                ensureLoadedLocked(
                     modelPath = modelPath,
-                    backend = Backend.GPU(),
-                    cacheDir = cacheDir,
                     systemPrompt = systemPrompt,
                     thinkingEnabled = thinkingEnabled,
-                    label = "GPU (OpenCL)",
+                    preferGpu = preferGpu,
                 )
-                if (gpuResult.isSuccess) {
-                    return@withLock EngineState.Ready(modelPath, activeBackendLabel)
-                }
-                gpuFailure = gpuResult.exceptionOrNull()
             }
+        }
+    }
 
-            val cpuLabel = if (gpuFailure != null) "CPU (fallback)" else "CPU"
-            val cpuResult = tryInitEngine(
+    private fun ensureLoadedLocked(
+        modelPath: String,
+        systemPrompt: String,
+        thinkingEnabled: Boolean,
+        preferGpu: Boolean,
+    ): EngineState {
+        val file = File(modelPath)
+        if (!file.exists() || !file.isFile) {
+            return EngineState.Error("Model file is missing from storage.")
+        }
+
+        if (engine != null &&
+            loadedModelPath == modelPath &&
+            conversation != null &&
+            loadedSystemPrompt == systemPrompt &&
+            loadedThinkingEnabled == thinkingEnabled
+        ) {
+            return EngineState.Ready(modelPath, activeBackendLabel)
+        }
+
+        if (engine != null && loadedModelPath == modelPath) {
+            recreateConversationLocked(systemPrompt, thinkingEnabled)
+            return EngineState.Ready(modelPath, activeBackendLabel)
+        }
+
+        releaseLocked()
+
+        val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
+        var gpuFailure: Throwable? = null
+
+        if (preferGpu) {
+            val gpuResult = tryInitEngine(
                 modelPath = modelPath,
-                backend = Backend.CPU(),
+                backend = Backend.GPU(),
                 cacheDir = cacheDir,
                 systemPrompt = systemPrompt,
                 thinkingEnabled = thinkingEnabled,
-                label = cpuLabel,
+                label = "GPU (OpenCL)",
             )
-
-            return@withLock if (cpuResult.isSuccess) {
-                EngineState.Ready(modelPath, activeBackendLabel)
-            } else {
-                val err = cpuResult.exceptionOrNull() ?: gpuFailure
-                EngineState.Error("Could not start local runtime: ${err?.message ?: "unknown error"}")
+            if (gpuResult.isSuccess) {
+                return EngineState.Ready(modelPath, activeBackendLabel)
             }
+            gpuFailure = gpuResult.exceptionOrNull()
+        }
+
+        val cpuLabel = if (gpuFailure != null) "CPU (fallback)" else "CPU"
+        val cpuResult = tryInitEngine(
+            modelPath = modelPath,
+            backend = Backend.CPU(),
+            cacheDir = cacheDir,
+            systemPrompt = systemPrompt,
+            thinkingEnabled = thinkingEnabled,
+            label = cpuLabel,
+        )
+
+        return if (cpuResult.isSuccess) {
+            EngineState.Ready(modelPath, activeBackendLabel)
+        } else {
+            val err = cpuResult.exceptionOrNull() ?: gpuFailure
+            EngineState.Error("Could not start local runtime: ${err?.message ?: "unknown error"}")
         }
     }
 
@@ -221,9 +236,10 @@ class LocalLlmManager(
 
     fun resetConversation(systemPrompt: String, thinkingEnabled: Boolean) {
         scope.launch {
-            lifecycleMutex.withLock {
-                stopStreamingIfNeeded()
-                recreateConversationLocked(systemPrompt, thinkingEnabled)
+            streamMutex.withLock {
+                lifecycleMutex.withLock {
+                    recreateConversationLocked(systemPrompt, thinkingEnabled)
+                }
             }
         }
     }
@@ -235,60 +251,65 @@ class LocalLlmManager(
         thinkingEnabled: Boolean,
         lowEnergyMode: Boolean,
     ): Flow<LlmChunk> = flow {
-        val effectiveThinking = thinkingEnabled && !lowEnergyMode
-        val state = ensureLoaded(
-            modelPath = modelPath,
-            systemPrompt = systemPrompt,
-            thinkingEnabled = effectiveThinking,
-            preferGpu = !activeBackendLabel.startsWith("CPU"),
-        )
-        if (state is EngineState.Error) {
-            throw IllegalStateException(state.message)
-        }
+        streamMutex.withLock {
+            val effectiveThinking = thinkingEnabled && !lowEnergyMode
+            val state = lifecycleMutex.withLock {
+                ensureLoadedLocked(
+                    modelPath = modelPath,
+                    systemPrompt = systemPrompt,
+                    thinkingEnabled = effectiveThinking,
+                    preferGpu = !activeBackendLabel.startsWith("CPU"),
+                )
+            }
+            if (state is EngineState.Error) {
+                throw IllegalStateException(state.message)
+            }
 
-        val activeConv = withContext(engineDispatcher) {
-            lifecycleMutex.withLock {
+            val activeConv = lifecycleMutex.withLock {
                 conversation?.takeIf { it.isAlive }
                     ?: throw IllegalStateException("Conversation is not active.")
             }
-        }
 
-        val maxOutputTokens = if (lowEnergyMode) 180 else if (effectiveThinking) 1024 else 512
-        val turnThinking = ThinkingConfig(
-            enableThinking = effectiveThinking,
-            thinkingTokenBudget = if (effectiveThinking) 512 else 0,
-        )
+            val maxOutputTokens = if (lowEnergyMode) 180 else if (effectiveThinking) 1024 else 512
+            val turnThinking = ThinkingConfig(
+                enableThinking = effectiveThinking,
+                thinkingTokenBudget = if (effectiveThinking) 512 else 0,
+            )
 
-        var emittedAnyToken = false
-        isStreaming.set(true)
-        try {
-            activeConv.sendMessageAsync(
-                text = prompt,
-                maxOutputToken = maxOutputTokens,
-                thinkingConfig = turnThinking,
-            ).collect { message ->
-                val thought = message.channels["thought"]
-                    ?: message.channels["thinking"]
-                    ?: ""
-                val text = message.toString()
-                if (text.isNotEmpty() || thought.isNotEmpty()) {
-                    emittedAnyToken = true
-                    emit(
-                        LlmChunk(
-                            textDelta = text,
-                            thoughtDelta = thought,
-                            activeBackend = activeBackendLabel,
+            var emittedAnyToken = false
+            try {
+                activeConv.sendMessageStream(
+                    text = prompt,
+                    maxOutputToken = maxOutputTokens,
+                    thinkingConfig = turnThinking,
+                ).collect { message ->
+                    val thought = message.channels["thought"]
+                        ?: message.channels["thinking"]
+                        ?: ""
+                    val text = message.toString()
+                    if (text.isNotEmpty() || thought.isNotEmpty()) {
+                        emittedAnyToken = true
+                        emit(
+                            LlmChunk(
+                                textDelta = text,
+                                thoughtDelta = thought,
+                                activeBackend = activeBackendLabel,
+                            )
                         )
-                    )
+                    }
                 }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            // If GPU fails before first token (e.g. missing OpenCL on device), automatically fall back to CPU
-            if (!emittedAnyToken && activeBackendLabel.startsWith("GPU")) {
-                val fallbackState = withContext(engineDispatcher) {
-                    lifecycleMutex.withLock {
+            } catch (ce: CancellationException) {
+                try {
+                    if (activeConv.isAlive) {
+                        activeConv.cancelProcess()
+                    }
+                } catch (_: Throwable) {
+                }
+                throw ce
+            } catch (t: Throwable) {
+                // If GPU fails before first token (e.g. missing OpenCL on device), automatically fall back to CPU
+                if (!emittedAnyToken && activeBackendLabel.startsWith("GPU")) {
+                    val fallbackState = lifecycleMutex.withLock {
                         releaseLocked()
                         val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
                         val cpuResult = tryInitEngine(
@@ -305,38 +326,46 @@ class LocalLlmManager(
                             EngineState.Error(cpuResult.exceptionOrNull()?.message ?: "CPU fallback failed")
                         }
                     }
-                }
-                if (fallbackState is EngineState.Ready) {
-                    val retryConv = withContext(engineDispatcher) {
-                        conversation?.takeIf { it.isAlive }
-                    } ?: throw t
-                    retryConv.sendMessageAsync(
-                        text = prompt,
-                        maxOutputToken = maxOutputTokens,
-                        thinkingConfig = turnThinking,
-                    ).collect { message ->
-                        val thought = message.channels["thought"]
-                            ?: message.channels["thinking"]
-                            ?: ""
-                        val text = message.toString()
-                        if (text.isNotEmpty() || thought.isNotEmpty()) {
-                            emit(
-                                LlmChunk(
-                                    textDelta = text,
-                                    thoughtDelta = thought,
-                                    activeBackend = activeBackendLabel,
-                                )
-                            )
+                    if (fallbackState is EngineState.Ready) {
+                        val retryConv = lifecycleMutex.withLock {
+                            conversation?.takeIf { it.isAlive }
+                        } ?: throw t
+                        try {
+                            retryConv.sendMessageStream(
+                                text = prompt,
+                                maxOutputToken = maxOutputTokens,
+                                thinkingConfig = turnThinking,
+                            ).collect { message ->
+                                val thought = message.channels["thought"]
+                                    ?: message.channels["thinking"]
+                                    ?: ""
+                                val text = message.toString()
+                                if (text.isNotEmpty() || thought.isNotEmpty()) {
+                                    emit(
+                                        LlmChunk(
+                                            textDelta = text,
+                                            thoughtDelta = thought,
+                                            activeBackend = activeBackendLabel,
+                                        )
+                                    )
+                                }
+                            }
+                        } catch (ce: CancellationException) {
+                            try {
+                                if (retryConv.isAlive) {
+                                    retryConv.cancelProcess()
+                                }
+                            } catch (_: Throwable) {
+                            }
+                            throw ce
                         }
+                        return@withLock
                     }
-                    return@flow
                 }
+                throw t
             }
-            throw t
-        } finally {
-            isStreaming.set(false)
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(engineDispatcher)
 
     fun cancelGeneration() {
         scope.launch {
@@ -350,23 +379,7 @@ class LocalLlmManager(
         }
     }
 
-    private suspend fun stopStreamingIfNeeded() {
-        var attempts = 0
-        while (isStreaming.get() && attempts < 20) {
-            try {
-                val conv = conversation
-                if (conv != null && conv.isAlive) {
-                    conv.cancelProcess()
-                }
-            } catch (_: Throwable) {
-            }
-            delay(75)
-            attempts++
-        }
-    }
-
-    private suspend fun releaseLocked() {
-        stopStreamingIfNeeded()
+    private fun releaseLocked() {
         try {
             conversation?.let { conv ->
                 if (conv.isAlive) {
@@ -396,15 +409,19 @@ class LocalLlmManager(
     }
 
     suspend fun release() = withContext(engineDispatcher) {
-        lifecycleMutex.withLock {
-            releaseLocked()
+        streamMutex.withLock {
+            lifecycleMutex.withLock {
+                releaseLocked()
+            }
         }
     }
 
     fun shutdown() {
         scope.launch {
-            lifecycleMutex.withLock {
-                releaseLocked()
+            streamMutex.withLock {
+                lifecycleMutex.withLock {
+                    releaseLocked()
+                }
             }
             executor.shutdown()
         }.invokeOnCompletion {

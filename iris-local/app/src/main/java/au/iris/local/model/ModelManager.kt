@@ -1,13 +1,20 @@
 package au.iris.local.model
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
+import android.os.StatFs
 import android.provider.OpenableColumns
+import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -22,12 +29,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface ModelStatus {
     data class NotInstalled(
@@ -94,7 +104,17 @@ class ModelManager(
         val upstreamSha256: String?,
     )
 
+    internal enum class DownloadOutcome {
+        SUCCESS,
+        TRANSIENT_FAILURE,
+        PERMANENT_FAILURE,
+    }
+
+    private class PermanentDownloadException(message: String) : IOException(message)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val downloadMutex = Mutex()
+    private val activeConnection = AtomicReference<HttpURLConnection?>(null)
     private var activeJob: Job? = null
 
     val modelsDir: File = File(context.filesDir, "models").apply { mkdirs() }
@@ -199,209 +219,280 @@ class ModelManager(
     }
 
     fun pauseDownload() {
-        activeJob?.cancel()
+        val jobToCancel = activeJob
         activeJob = null
-        val partial = if (partFile.exists()) partFile.length() else 0L
-        _status.value = if (partial > 0L) {
-            ModelStatus.Paused(partial, spec.expectedSizeBytes)
-        } else {
-            ModelStatus.NotInstalled(0L)
+        jobToCancel?.cancel()
+        activeConnection.getAndSet(null)?.disconnect()
+        scope.launch {
+            jobToCancel?.join()
+            downloadMutex.withLock {
+                val partial = if (partFile.exists()) partFile.length() else 0L
+                _status.value = if (partial > 0L) {
+                    ModelStatus.Paused(partial, spec.expectedSizeBytes)
+                } else {
+                    ModelStatus.NotInstalled(0L)
+                }
+            }
         }
     }
 
     fun cancelDownload() {
-        activeJob?.cancel()
-        activeJob = null
         WorkManager.getInstance(context).cancelUniqueWork(WIFI_WORK_NAME)
-        clearPendingMismatchMeta()
-        if (partFile.exists()) {
-            partFile.delete()
+        val jobToCancel = activeJob
+        activeJob = null
+        jobToCancel?.cancel()
+        activeConnection.getAndSet(null)?.disconnect()
+        scope.launch {
+            jobToCancel?.join()
+            downloadMutex.withLock {
+                clearPendingMismatchMeta()
+                if (partFile.exists()) {
+                    partFile.delete()
+                }
+                _status.value = ModelStatus.NotInstalled(0L)
+            }
         }
-        _status.value = ModelStatus.NotInstalled(0L)
     }
 
     fun deleteInstalledModel() {
-        activeJob?.cancel()
+        WorkManager.getInstance(context).cancelUniqueWork(WIFI_WORK_NAME)
+        val jobToCancel = activeJob
         activeJob = null
-        modelsDir.listFiles()?.forEach { file ->
-            if (file.isFile) file.delete()
+        jobToCancel?.cancel()
+        activeConnection.getAndSet(null)?.disconnect()
+        scope.launch {
+            jobToCancel?.join()
+            downloadMutex.withLock {
+                modelsDir.listFiles()?.forEach { file ->
+                    if (file.isFile) file.delete()
+                }
+                metaPrefs.edit().clear().apply()
+                _status.value = ModelStatus.NotInstalled(0L)
+            }
         }
-        metaPrefs.edit().clear().apply()
-        _status.value = ModelStatus.NotInstalled(0L)
     }
 
     fun confirmMismatchedDownload() {
         if (activeJob?.isActive == true) return
         activeJob = scope.launch {
-            try {
-                if (!partFile.exists() || partFile.length() < 1_000_000L) {
-                    clearPendingMismatchMeta()
-                    _status.value = ModelStatus.NotInstalled(
-                        partialBytes = 0L,
-                        errorMessage = "Downloaded model file is no longer available. Please download again.",
-                    )
-                    return@launch
-                }
-                val partLen = partFile.length()
-                val pendingSha = metaPrefs.getString(KEY_PENDING_SHA256, "") ?: ""
-                val pendingSize = metaPrefs.getLong(KEY_PENDING_SIZE, -1L)
-                val resolvedSha = if (Sha256Verifier.isValidHex(pendingSha) && pendingSize == partLen) {
-                    pendingSha
-                } else {
-                    _status.value = ModelStatus.Verifying(0L, partLen)
-                    var lastEmit = 0L
-                    Sha256Verifier.computeSha256(partFile) { read ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 200L) {
-                            lastEmit = now
-                            _status.value = ModelStatus.Verifying(read, partLen)
+            downloadMutex.withLock {
+                try {
+                    if (!partFile.exists() || partFile.length() < 1_000_000L) {
+                        clearPendingMismatchMeta()
+                        _status.value = ModelStatus.NotInstalled(
+                            partialBytes = 0L,
+                            errorMessage = "Downloaded model file is no longer available. Please download again.",
+                        )
+                        return@withLock
+                    }
+                    val partLen = partFile.length()
+                    val pendingSha = metaPrefs.getString(KEY_PENDING_SHA256, "") ?: ""
+                    val pendingSize = metaPrefs.getLong(KEY_PENDING_SIZE, -1L)
+                    val resolvedSha = if (Sha256Verifier.isValidHex(pendingSha) && pendingSize == partLen) {
+                        pendingSha
+                    } else {
+                        _status.value = ModelStatus.Verifying(0L, partLen)
+                        var lastEmit = 0L
+                        Sha256Verifier.computeSha256(partFile) { read ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 200L) {
+                                lastEmit = now
+                                _status.value = ModelStatus.Verifying(read, partLen)
+                            }
                         }
                     }
+                    promotePartToReady(
+                        sourcePart = partFile,
+                        finalFileName = spec.fileName,
+                        actualSha = resolvedSha,
+                        matchesDefault = false,
+                        userConfirmedOverride = true,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    clearPendingMismatchMeta()
+                    _status.value = ModelStatus.NotInstalled(
+                        partialBytes = if (partFile.exists()) partFile.length() else 0L,
+                        errorMessage = "Could not activate downloaded model: ${e.message ?: "storage error"}",
+                    )
                 }
-                promotePartToReady(
-                    sourcePart = partFile,
-                    finalFileName = spec.fileName,
-                    actualSha = resolvedSha,
-                    matchesDefault = false,
-                    userConfirmedOverride = true,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                clearPendingMismatchMeta()
-                _status.value = ModelStatus.NotInstalled(
-                    partialBytes = if (partFile.exists()) partFile.length() else 0L,
-                    errorMessage = "Could not activate downloaded model: ${e.message ?: "storage error"}",
-                )
             }
         }
     }
 
     fun rejectMismatchedDownload() {
-        activeJob?.cancel()
+        val jobToCancel = activeJob
         activeJob = null
-        clearPendingMismatchMeta()
-        if (partFile.exists()) {
-            partFile.delete()
+        jobToCancel?.cancel()
+        activeConnection.getAndSet(null)?.disconnect()
+        scope.launch {
+            jobToCancel?.join()
+            downloadMutex.withLock {
+                clearPendingMismatchMeta()
+                if (partFile.exists()) {
+                    partFile.delete()
+                }
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = 0L,
+                    errorMessage = "Discarded downloaded file whose SHA-256 did not match the pinned checksum.",
+                )
+            }
         }
-        _status.value = ModelStatus.NotInstalled(
-            partialBytes = 0L,
-            errorMessage = "Discarded downloaded file whose SHA-256 did not match the pinned checksum.",
-        )
     }
 
     fun importFromUri(uri: Uri) {
         if (activeJob?.isActive == true) return
         activeJob = scope.launch {
-            runImport(uri)
+            downloadMutex.withLock {
+                runImport(uri)
+            }
         }
     }
 
-    internal suspend fun runResumableDownload(): Boolean = withContext(Dispatchers.IO) {
-        modelsDir.mkdirs()
-        clearPendingMismatchMeta()
-        var existingBytes = if (partFile.exists()) partFile.length() else 0L
-        var connection: HttpURLConnection? = null
-        try {
-            var redirect = openConnectionWithRedirects(spec.downloadUrl, existingBytes)
-            connection = redirect.connection
-            var code = connection.responseCode
+    internal suspend fun runResumableDownload(): DownloadOutcome = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            modelsDir.mkdirs()
+            clearPendingMismatchMeta()
+            var existingBytes = if (partFile.exists()) partFile.length() else 0L
+            val neededBytes = (spec.expectedSizeBytes - existingBytes).coerceAtLeast(0L) + MIN_FREE_SPACE_BUFFER_BYTES
+            val availableBytes = StatFs(modelsDir.absolutePath).availableBytes
+            if (availableBytes < neededBytes) {
+                val neededMb = (neededBytes / (1024L * 1024L)).coerceAtLeast(1L)
+                val availMb = availableBytes / (1024L * 1024L)
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = existingBytes,
+                    errorMessage = "Not enough storage space to download model (need ~${neededMb} MB free, only ${availMb} MB available).",
+                )
+                return@withLock DownloadOutcome.PERMANENT_FAILURE
+            }
 
-            if (code == 416) {
-                // Local .part size exceeds or equals remote range; verify or reset
-                connection.disconnect()
-                connection = null
-                val upstreamSize = redirect.upstreamSizeBytes
-                val remoteMeta = if (upstreamSize != null && upstreamSize > 0L) {
-                    RemoteMetadata(upstreamSize, redirect.upstreamSha256)
-                } else {
-                    queryRemoteMetadata(spec.downloadUrl)
-                }
-                if (remoteMeta.totalBytes > 0L && existingBytes == remoteMeta.totalBytes) {
-                    return@withContext verifyAndPromotePart(
-                        sourcePart = partFile,
-                        finalFileName = spec.fileName,
-                        strictChecksum = true,
-                        expectedRemoteSizeBytes = remoteMeta.totalBytes,
-                        upstreamSha256 = remoteMeta.upstreamSha256,
-                    )
-                }
-                if (partFile.exists()) partFile.delete()
-                existingBytes = 0L
-                redirect = openConnectionWithRedirects(spec.downloadUrl, 0L)
+            var connection: HttpURLConnection? = null
+            try {
+                var redirect = openConnectionWithRedirects(spec.downloadUrl, existingBytes)
                 connection = redirect.connection
-                code = connection.responseCode
-            }
+                activeConnection.set(connection)
+                var code = connection.responseCode
 
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                throw IOException("Server returned HTTP $code while downloading model.")
-            }
-
-            val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
-            if (!append && existingBytes > 0L) {
-                existingBytes = 0L
-            }
-
-            val exactRemoteTotal = parseExactTotalBytes(connection, existingBytes, redirect.upstreamSizeBytes)
-            val reportedTotal = exactRemoteTotal ?: spec.expectedSizeBytes
-            _status.value = ModelStatus.Downloading(existingBytes, reportedTotal)
-
-            var finalDownloaded = existingBytes
-            connection.inputStream.use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var downloaded = existingBytes
-                    var lastEmitTime = 0L
-                    while (isActive) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitTime >= 200L) {
-                            lastEmitTime = now
-                            _status.value = ModelStatus.Downloading(downloaded, maxOf(reportedTotal, downloaded))
-                        }
+                if (code == 416) {
+                    // Local .part size exceeds or equals remote range; verify or reset
+                    activeConnection.compareAndSet(connection, null)
+                    connection.disconnect()
+                    connection = null
+                    val upstreamSize = redirect.upstreamSizeBytes
+                    val remoteMeta = if (upstreamSize != null && upstreamSize > 0L) {
+                        RemoteMetadata(upstreamSize, redirect.upstreamSha256)
+                    } else {
+                        queryRemoteMetadata(spec.downloadUrl)
                     }
-                    output.flush()
-                    finalDownloaded = downloaded
-                    if (!isActive) {
-                        _status.value = ModelStatus.Paused(downloaded, maxOf(reportedTotal, downloaded))
-                        return@withContext false
+                    if (remoteMeta.totalBytes > 0L && existingBytes == remoteMeta.totalBytes) {
+                        val ok = verifyAndPromotePart(
+                            sourcePart = partFile,
+                            finalFileName = spec.fileName,
+                            strictChecksum = true,
+                            expectedRemoteSizeBytes = remoteMeta.totalBytes,
+                            upstreamSha256 = remoteMeta.upstreamSha256,
+                        )
+                        return@withLock if (ok) DownloadOutcome.SUCCESS else DownloadOutcome.PERMANENT_FAILURE
                     }
-                    _status.value = ModelStatus.Downloading(downloaded, maxOf(reportedTotal, downloaded))
+                    if (partFile.exists()) partFile.delete()
+                    existingBytes = 0L
+                    redirect = openConnectionWithRedirects(spec.downloadUrl, 0L)
+                    connection = redirect.connection
+                    activeConnection.set(connection)
+                    code = connection.responseCode
                 }
-            }
 
-            if (exactRemoteTotal != null && finalDownloaded < exactRemoteTotal) {
-                _status.value = ModelStatus.Paused(finalDownloaded, exactRemoteTotal)
-                return@withContext false
-            }
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    val isPermanentHttp = code in 400..499 && code != 408 && code != 429
+                    if (isPermanentHttp) {
+                        throw PermanentDownloadException("Server returned HTTP $code while downloading model.")
+                    }
+                    throw IOException("Server returned HTTP $code while downloading model.")
+                }
 
-            return@withContext verifyAndPromotePart(
-                sourcePart = partFile,
-                finalFileName = spec.fileName,
-                strictChecksum = true,
-                expectedRemoteSizeBytes = exactRemoteTotal,
-                upstreamSha256 = redirect.upstreamSha256,
-            )
-        } catch (ce: CancellationException) {
-            val currentBytes = if (partFile.exists()) partFile.length() else 0L
-            _status.value = if (currentBytes > 0L) {
-                ModelStatus.Paused(currentBytes, spec.expectedSizeBytes)
-            } else {
-                ModelStatus.NotInstalled(0L)
+                val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+                if (!append && existingBytes > 0L) {
+                    existingBytes = 0L
+                }
+
+                val exactRemoteTotal = parseExactTotalBytes(connection, existingBytes, redirect.upstreamSizeBytes)
+                val reportedTotal = exactRemoteTotal ?: spec.expectedSizeBytes
+                _status.value = ModelStatus.Downloading(existingBytes, reportedTotal)
+
+                var finalDownloaded = existingBytes
+                connection.inputStream.use { input ->
+                    FileOutputStream(partFile, append).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var downloaded = existingBytes
+                        var lastEmitTime = 0L
+                        while (isActive) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitTime >= 200L) {
+                                lastEmitTime = now
+                                _status.value = ModelStatus.Downloading(downloaded, maxOf(reportedTotal, downloaded))
+                            }
+                        }
+                        output.flush()
+                        finalDownloaded = downloaded
+                        if (!isActive) {
+                            _status.value = ModelStatus.Paused(downloaded, maxOf(reportedTotal, downloaded))
+                            return@withLock DownloadOutcome.TRANSIENT_FAILURE
+                        }
+                        _status.value = ModelStatus.Downloading(downloaded, maxOf(reportedTotal, downloaded))
+                    }
+                }
+
+                if (exactRemoteTotal != null && finalDownloaded < exactRemoteTotal) {
+                    _status.value = ModelStatus.Paused(finalDownloaded, exactRemoteTotal)
+                    return@withLock DownloadOutcome.TRANSIENT_FAILURE
+                }
+
+                val verified = verifyAndPromotePart(
+                    sourcePart = partFile,
+                    finalFileName = spec.fileName,
+                    strictChecksum = true,
+                    expectedRemoteSizeBytes = exactRemoteTotal,
+                    upstreamSha256 = redirect.upstreamSha256,
+                )
+                return@withLock if (verified) DownloadOutcome.SUCCESS else DownloadOutcome.PERMANENT_FAILURE
+            } catch (ce: CancellationException) {
+                val currentBytes = if (partFile.exists()) partFile.length() else 0L
+                _status.value = if (currentBytes > 0L) {
+                    ModelStatus.Paused(currentBytes, spec.expectedSizeBytes)
+                } else {
+                    ModelStatus.NotInstalled(0L)
+                }
+                throw ce
+            } catch (e: PermanentDownloadException) {
+                val currentBytes = if (partFile.exists()) partFile.length() else 0L
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = currentBytes,
+                    errorMessage = e.message ?: "Model download failed.",
+                )
+                return@withLock DownloadOutcome.PERMANENT_FAILURE
+            } catch (e: IllegalArgumentException) {
+                val currentBytes = if (partFile.exists()) partFile.length() else 0L
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = currentBytes,
+                    errorMessage = e.message ?: "Invalid model download URL.",
+                )
+                return@withLock DownloadOutcome.PERMANENT_FAILURE
+            } catch (e: Exception) {
+                val currentBytes = if (partFile.exists()) partFile.length() else 0L
+                _status.value = ModelStatus.NotInstalled(
+                    partialBytes = currentBytes,
+                    errorMessage = "Download paused: ${e.message ?: "check Wi-Fi connection"}",
+                )
+                return@withLock DownloadOutcome.TRANSIENT_FAILURE
+            } finally {
+                activeConnection.getAndSet(null)?.disconnect()
+                connection?.disconnect()
             }
-            throw ce
-        } catch (e: Exception) {
-            val currentBytes = if (partFile.exists()) partFile.length() else 0L
-            _status.value = ModelStatus.NotInstalled(
-                partialBytes = currentBytes,
-                errorMessage = "Download paused: ${e.message ?: "check Wi-Fi connection"}",
-            )
-            return@withContext false
-        } finally {
-            connection?.disconnect()
         }
     }
 
@@ -692,6 +783,16 @@ class ModelManager(
         private const val KEY_PENDING_UPSTREAM_SHA256 = "model_pending_upstream_sha256"
         private const val KEY_PENDING_SIZE = "model_pending_size"
         private const val WIFI_WORK_NAME = "iris_local_gemma4_wifi_download"
+        private const val MIN_FREE_SPACE_BUFFER_BYTES = 64L * 1024L * 1024L
+
+        @Volatile
+        private var instance: ModelManager? = null
+
+        fun getInstance(context: Context): ModelManager {
+            return instance ?: synchronized(this) {
+                instance ?: ModelManager(context.applicationContext).also { instance = it }
+            }
+        }
     }
 }
 
@@ -700,11 +801,55 @@ class ModelDownloadWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        val manager = ModelManager(applicationContext)
-        return if (manager.runResumableDownload()) {
-            Result.success()
-        } else {
-            Result.retry()
+        try {
+            setForeground(createForegroundInfo())
+        } catch (_: Exception) {
+            // Proceed even if foreground promotion is rejected by OS background restrictions
         }
+        val manager = ModelManager.getInstance(applicationContext)
+        return when (manager.runResumableDownload()) {
+            ModelManager.DownloadOutcome.SUCCESS -> Result.success()
+            ModelManager.DownloadOutcome.PERMANENT_FAILURE -> Result.failure()
+            ModelManager.DownloadOutcome.TRANSIENT_FAILURE -> Result.retry()
+        }
+    }
+
+    private fun createForegroundInfo(): ForegroundInfo {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Model downloads",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Background download progress for on-device Gemma 4 model weights."
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setContentTitle("Downloading Gemma 4 E2B")
+            .setContentText("Downloading on-device AI model over Wi-Fi…")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "iris_model_download"
+        private const val NOTIFICATION_ID = 4001
     }
 }

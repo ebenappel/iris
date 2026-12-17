@@ -75,7 +75,7 @@ private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
 
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
-    private val modelManager = ModelManager(application)
+    private val modelManager = ModelManager.getInstance(application)
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
     private val evalRunner = Phase1EvalRunner()
