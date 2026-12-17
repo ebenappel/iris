@@ -37,13 +37,21 @@ object ImagePreprocessor {
     const val STANDARD_MAX_EDGE_PX = 1024
     const val FINE_TEXT_MAX_EDGE_PX = 1536
     const val MAX_PERSISTED_BYTES = 350 * 1024
+    const val FINE_TEXT_MAX_PERSISTED_BYTES = 500 * 1024
     const val CHAT_IMAGES_DIR = "chat_images"
     const val CAMERA_CAPTURES_DIR = "camera_captures"
 
-    private val JPEG_QUALITY_STEPS = intArrayOf(88, 80, 72, 64, 55, 45)
+    private val STANDARD_JPEG_QUALITY_STEPS = intArrayOf(88, 80, 72, 64, 55, 45)
+    private val FINE_TEXT_JPEG_QUALITY_STEPS = intArrayOf(88, 80, 72, 64)
 
     fun maxEdgeForMode(fineTextMode: Boolean): Int =
         if (fineTextMode) FINE_TEXT_MAX_EDGE_PX else STANDARD_MAX_EDGE_PX
+
+    fun maxPersistedBytesForMode(fineTextMode: Boolean): Int =
+        if (fineTextMode) FINE_TEXT_MAX_PERSISTED_BYTES else MAX_PERSISTED_BYTES
+
+    fun jpegQualityStepsForMode(fineTextMode: Boolean): IntArray =
+        if (fineTextMode) FINE_TEXT_JPEG_QUALITY_STEPS.copyOf() else STANDARD_JPEG_QUALITY_STEPS.copyOf()
 
     fun calculateTargetDimensions(
         srcWidth: Int,
@@ -110,6 +118,26 @@ object ImagePreprocessor {
         return uri to tempFile
     }
 
+    fun cleanupStaleCameraCaptures(
+        context: Context,
+        excludePath: String? = null,
+        maxAgeMs: Long = 0L,
+    ) {
+        val dir = File(context.applicationContext.cacheDir, CAMERA_CAPTURES_DIR)
+        if (!dir.exists() || !dir.isDirectory) return
+        val cutoff = if (maxAgeMs > 0L) System.currentTimeMillis() - maxAgeMs else Long.MAX_VALUE
+        runCatching {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile &&
+                    file.absolutePath != excludePath &&
+                    file.lastModified() <= cutoff
+                ) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     fun readBase64Jpeg(context: Context, fileName: String): String? {
         val file = imageFileFor(context, fileName)
         if (!file.exists() || !file.isFile) return null
@@ -168,7 +196,7 @@ object ImagePreprocessor {
                 oriented.recycle()
             }
 
-            val jpegBytes = compressWithinBudget(scaled)
+            val jpegBytes = compressWithinBudget(scaled, fineTextMode)
             val fileName = "img_${UUID.randomUUID()}.jpg"
             val imagesDir = chatImagesDir(appContext).apply { mkdirs() }
             val outFile = File(imagesDir, fileName)
@@ -229,13 +257,15 @@ object ImagePreprocessor {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
-    private fun compressWithinBudget(bitmap: Bitmap): ByteArray {
+    private fun compressWithinBudget(bitmap: Bitmap, fineTextMode: Boolean): ByteArray {
+        val maxBytes = maxPersistedBytesForMode(fineTextMode)
+        val qualitySteps = if (fineTextMode) FINE_TEXT_JPEG_QUALITY_STEPS else STANDARD_JPEG_QUALITY_STEPS
         var bestBytes = ByteArray(0)
-        for (quality in JPEG_QUALITY_STEPS) {
+        for (quality in qualitySteps) {
             val baos = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
             bestBytes = baos.toByteArray()
-            if (bestBytes.size <= MAX_PERSISTED_BYTES) {
+            if (bestBytes.size <= maxBytes) {
                 return bestBytes
             }
         }

@@ -514,6 +514,17 @@ class ModelManager(
         }
         val importPart = File(modelsDir, "$targetName.import.part")
         val reportedSize = resolveFileSize(uri)
+        val neededBytes = (if (reportedSize > 0L) reportedSize else spec.expectedSizeBytes) + MIN_FREE_SPACE_BUFFER_BYTES
+        val availableBytes = StatFs(modelsDir.absolutePath).availableBytes
+        if (availableBytes < neededBytes) {
+            val neededMb = (neededBytes / (1024L * 1024L)).coerceAtLeast(1L)
+            val availMb = availableBytes / (1024L * 1024L)
+            _status.value = ModelStatus.NotInstalled(
+                partialBytes = if (partFile.exists()) partFile.length() else 0L,
+                errorMessage = "Not enough storage space to import model (need ~${neededMb} MB free, only ${availMb} MB available).",
+            )
+            return@withContext
+        }
 
         try {
             val stream = context.contentResolver.openInputStream(uri)
@@ -632,9 +643,13 @@ class ModelManager(
         matchesDefault: Boolean,
         userConfirmedOverride: Boolean,
     ) {
-        // Clean older model bundles so internal storage holds only the active model
+        // Clean older model bundles and stale .part files so internal storage holds only the active model
         modelsDir.listFiles()?.forEach { existing ->
-            if (existing.isFile && existing != sourcePart && existing.name.endsWith(".litertlm", ignoreCase = true)) {
+            if (existing.isFile &&
+                existing != sourcePart &&
+                (existing.name.endsWith(".litertlm", ignoreCase = true) ||
+                    existing.name.endsWith(".part", ignoreCase = true))
+            ) {
                 existing.delete()
             }
         }

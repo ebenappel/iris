@@ -285,7 +285,7 @@ fun IrisLocalApp(
                             onNewChat = viewModel::startNewChat,
                             onOpenChat = viewModel::openArchivedChat,
                             onDeleteChat = viewModel::deleteArchivedChat,
-                            onBuildExport = viewModel::buildChatExportContent,
+                            onBuildExport = viewModel::buildChatExportContentAsync,
                             onSaveExportToUri = viewModel::saveExportContentToUri,
                             onStageShareExport = viewModel::stageShareExportFile,
                             onSaveToMemory = viewModel::addMemoryFact,
@@ -477,7 +477,7 @@ fun IrisLocalApp(
                 chatTitle = currentFallbackExport.second,
                 context = rootContext,
                 onDismiss = { fallbackExportTarget = null },
-                onBuildExport = viewModel::buildChatExportContent,
+                onBuildExport = viewModel::buildChatExportContentAsync,
                 onSaveExportToUri = viewModel::saveExportContentToUri,
                 onStageShareExport = viewModel::stageShareExportFile,
             )
@@ -759,7 +759,7 @@ private fun ChatScreen(
     onNewChat: () -> Unit,
     onOpenChat: (String) -> Unit,
     onDeleteChat: (String) -> Unit,
-    onBuildExport: (chatId: String?, encrypted: Boolean, password: String) -> Pair<String, String>,
+    onBuildExport: (chatId: String?, encrypted: Boolean, password: String, onReady: (Pair<String, String>) -> Unit) -> Unit,
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
     onSaveToMemory: (String) -> Unit,
@@ -772,12 +772,22 @@ private fun ChatScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showPhotoSourceSheet by remember { mutableStateOf(false) }
-    var pendingCameraCapture by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var exportTargetChat by remember { mutableStateOf<Pair<String?, String>?>(null) }
     var memoryDraftToSave by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ImagePreprocessor.cleanupStaleCameraCaptures(
+                context = context,
+                excludePath = pendingCameraPath,
+            )
+        }
+    }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -790,12 +800,14 @@ private fun ChatScreen(
     val takePhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { saved ->
-        val capture = pendingCameraCapture
-        pendingCameraCapture = null
-        if (saved && capture != null) {
-            onAttachImage(capture.first, capture.second)
-        } else if (capture != null) {
-            runCatching { File(capture.second).delete() }
+        val uriString = pendingCameraUriString
+        val path = pendingCameraPath
+        pendingCameraUriString = null
+        pendingCameraPath = null
+        if (saved && uriString != null && path != null) {
+            onAttachImage(Uri.parse(uriString), path)
+        } else if (path != null) {
+            runCatching { File(path).delete() }
         }
     }
 
@@ -964,6 +976,7 @@ private fun ChatScreen(
                             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                         )
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
+                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak calmly to Iris Local")
                     }
                     try {
@@ -1056,13 +1069,16 @@ private fun ChatScreen(
                 showPhotoSourceSheet = false
                 try {
                     val (uri, tempFile) = ImagePreprocessor.createTempCameraUri(context)
-                    pendingCameraCapture = uri to tempFile.absolutePath
+                    pendingCameraUriString = uri.toString()
+                    pendingCameraPath = tempFile.absolutePath
                     takePhotoLauncher.launch(uri)
                 } catch (_: ActivityNotFoundException) {
-                    pendingCameraCapture = null
+                    pendingCameraUriString = null
+                    pendingCameraPath = null
                     onImageUnavailable("No camera app is available on this device.")
                 } catch (_: Exception) {
-                    pendingCameraCapture = null
+                    pendingCameraUriString = null
+                    pendingCameraPath = null
                     onImageUnavailable("Could not open the camera.")
                 }
             },
@@ -1157,6 +1173,11 @@ private fun PendingAttachmentStrip(
                             enabled = !isPreparing && !isGenerating,
                             label = { Text("Fine text (receipt / label)") },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                        Text(
+                            text = "For very long receipts, two closer half-receipt photos read more clearly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (isPreparing) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -1675,7 +1696,7 @@ private fun ExportChatDialog(
     chatTitle: String,
     context: Context,
     onDismiss: () -> Unit,
-    onBuildExport: (chatId: String?, encrypted: Boolean, password: String) -> Pair<String, String>,
+    onBuildExport: (chatId: String?, encrypted: Boolean, password: String, onReady: (Pair<String, String>) -> Unit) -> Unit,
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
 ) {
@@ -1683,6 +1704,7 @@ private fun ExportChatDialog(
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var isBuilding by remember { mutableStateOf(false) }
     var pendingSaveContent by remember { mutableStateOf<String?>(null) }
 
     val createMarkdownLauncher = rememberLauncherForActivityResult(
@@ -1707,19 +1729,23 @@ private fun ExportChatDialog(
         }
     }
 
-    fun validateAndBuild(): Pair<String, String>? {
+    fun validateAndBuild(onReady: (Pair<String, String>) -> Unit) {
         if (encrypted) {
             if (password.isEmpty()) {
                 errorText = "Enter a password to encrypt this backup."
-                return null
+                return
             }
             if (password != confirmPassword) {
                 errorText = "Passwords do not match."
-                return null
+                return
             }
         }
         errorText = null
-        return onBuildExport(chatId, encrypted, password)
+        isBuilding = true
+        onBuildExport(chatId, encrypted, password) { result ->
+            isBuilding = false
+            onReady(result)
+        }
     }
 
     AlertDialog(
@@ -1786,35 +1812,39 @@ private fun ExportChatDialog(
             ) {
                 Button(
                     onClick = {
-                        val (fileName, content) = validateAndBuild() ?: return@Button
-                        pendingSaveContent = content
-                        if (encrypted) {
-                            createEncryptedLauncher.launch(fileName)
-                        } else {
-                            createMarkdownLauncher.launch(fileName)
+                        validateAndBuild { (fileName, content) ->
+                            pendingSaveContent = content
+                            if (encrypted) {
+                                createEncryptedLauncher.launch(fileName)
+                            } else {
+                                createMarkdownLauncher.launch(fileName)
+                            }
                         }
                     },
+                    enabled = !isBuilding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Save")
+                    Text(if (isBuilding) "Preparing..." else "Save")
                 }
                 OutlinedButton(
                     onClick = {
-                        val (fileName, content) = validateAndBuild() ?: return@OutlinedButton
-                        val mime = if (encrypted) "application/octet-stream" else "text/markdown"
-                        onStageShareExport(fileName, content) { uri ->
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = mime
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                putExtra(Intent.EXTRA_SUBJECT, chatTitle)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        validateAndBuild { (fileName, content) ->
+                            val mime = if (encrypted) "application/octet-stream" else "text/markdown"
+                            onStageShareExport(fileName, content) { uri ->
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, chatTitle)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share chat export"))
+                                onDismiss()
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share chat export"))
-                            onDismiss()
                         }
                     },
+                    enabled = !isBuilding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
@@ -2464,8 +2494,8 @@ private fun SettingsAndEvalScreen(
     var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
         mutableStateOf(state.prefs.wattleBridgeUrl)
     }
-    var bridgeTokenDraft by rememberSaveable(state.prefs.bridgeToken) {
-        mutableStateOf(state.prefs.bridgeToken)
+    var bridgeTokenDraft by remember {
+        mutableStateOf("")
     }
     var showCreateVaultDialog by remember { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -2872,7 +2902,15 @@ private fun SettingsAndEvalScreen(
                     value = bridgeTokenDraft,
                     onValueChange = { bridgeTokenDraft = it },
                     label = { Text("Bridge Token (optional)") },
-                    placeholder = { Text("Shared BRIDGE_TOKEN if configured") },
+                    placeholder = {
+                        Text(
+                            if (state.prefs.bridgeToken.isNotBlank()) {
+                                "Token saved on device — paste new token to replace"
+                            } else {
+                                "Shared BRIDGE_TOKEN if configured"
+                            },
+                        )
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2899,8 +2937,10 @@ private fun SettingsAndEvalScreen(
                             if (bridgeUrlDraft.trim() != state.prefs.wattleBridgeUrl) {
                                 onSaveWattleBridgeUrl(bridgeUrlDraft)
                             }
-                            if (bridgeTokenDraft.trim() != state.prefs.bridgeToken) {
-                                onSaveBridgeToken(bridgeTokenDraft)
+                            if (bridgeTokenDraft.isNotBlank()) {
+                                val toSave = bridgeTokenDraft
+                                bridgeTokenDraft = ""
+                                onSaveBridgeToken(toSave)
                             }
                         },
                         enabled = bridgeUrlDraft.isNotBlank() || bridgeTokenDraft.isNotBlank(),
@@ -2959,7 +2999,7 @@ private fun SettingsAndEvalScreen(
                     )
                 }
                 Text(
-                    text = "Create a password-protected .irisvault backup of your settings, Gemini API key, and all archived chats, or restore from a saved vault.",
+                    text = "Create a password-protected .irisvault backup of your settings, Gemini API key, and all archived chats, or restore from a saved vault. Photos are not included in vault backups.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

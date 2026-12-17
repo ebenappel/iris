@@ -301,93 +301,122 @@ class LocalLlmManager(
 
             var emittedAnyToken = false
             try {
-                buildMessageFlow(
+                collectMessageFlow(
                     conv = activeConv,
                     prompt = prompt,
                     imagePath = imagePath,
                     maxOutputTokens = maxOutputTokens,
                     turnThinking = turnThinking,
-                ).collect { message ->
-                    val thought = message.channels["thought"]
-                        ?: message.channels["thinking"]
-                        ?: ""
-                    val text = message.toString()
-                    if (text.isNotEmpty() || thought.isNotEmpty()) {
-                        emittedAnyToken = true
-                        emit(
-                            LlmChunk(
-                                textDelta = text,
-                                thoughtDelta = thought,
-                                activeBackend = activeBackendLabel,
-                            )
-                        )
-                    }
-                }
+                    onToken = { emittedAnyToken = true },
+                )
             } catch (ce: CancellationException) {
                 withContext(NonCancellable) {
                     invalidateConversationAfterCancel(activeConv)
                 }
                 throw ce
             } catch (t: Throwable) {
-                // If GPU fails before first token (e.g. missing OpenCL on device), automatically fall back to CPU
+                withContext(NonCancellable) {
+                    invalidateConversationAfterCancel(activeConv)
+                }
+                // If GPU fails before first token (e.g. OpenCL vision or missing OpenCL), try hybrid GPU+CPU vision then full CPU
                 if (!emittedAnyToken && activeBackendLabel.startsWith("GPU")) {
-                    val fallbackState = lifecycleMutex.withLock {
-                        releaseLocked()
-                        val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
-                        val cpuResult = tryInitEngine(
-                            modelPath = modelPath,
-                            backend = Backend.CPU(),
-                            visionBackend = Backend.CPU(),
-                            cacheDir = cacheDir,
-                            systemPrompt = systemPrompt,
-                            thinkingEnabled = effectiveThinking,
-                            label = "CPU (fallback)",
-                        )
-                        if (cpuResult.isSuccess) {
-                            EngineState.Ready(modelPath, activeBackendLabel)
-                        } else {
-                            EngineState.Error(cpuResult.exceptionOrNull()?.message ?: "CPU fallback failed")
+                    val fallbackConfigs = buildList {
+                        if (activeBackendLabel == "GPU (OpenCL)" && !imagePath.isNullOrBlank()) {
+                            add(Triple(Backend.GPU(), Backend.CPU(), "GPU + CPU vision"))
                         }
+                        add(Triple(Backend.CPU(), Backend.CPU(), "CPU (fallback)"))
                     }
-                    if (fallbackState is EngineState.Ready) {
-                        val retryConv = lifecycleMutex.withLock {
-                            conversation?.takeIf { it.isAlive }
-                        } ?: throw t
-                        try {
-                            buildMessageFlow(
-                                conv = retryConv,
-                                prompt = prompt,
-                                imagePath = imagePath,
-                                maxOutputTokens = maxOutputTokens,
-                                turnThinking = turnThinking,
-                            ).collect { message ->
-                                val thought = message.channels["thought"]
-                                    ?: message.channels["thinking"]
-                                    ?: ""
-                                val text = message.toString()
-                                if (text.isNotEmpty() || thought.isNotEmpty()) {
-                                    emit(
-                                        LlmChunk(
-                                            textDelta = text,
-                                            thoughtDelta = thought,
-                                            activeBackend = activeBackendLabel,
-                                        )
+                    var lastError: Throwable = t
+                    for ((backend, visionBackend, label) in fallbackConfigs) {
+                        val fallbackState = lifecycleMutex.withLock {
+                            releaseLocked()
+                            val cacheDir = File(appContext.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
+                            val result = tryInitEngine(
+                                modelPath = modelPath,
+                                backend = backend,
+                                visionBackend = visionBackend,
+                                cacheDir = cacheDir,
+                                systemPrompt = systemPrompt,
+                                thinkingEnabled = effectiveThinking,
+                                label = label,
+                            )
+                            if (result.isSuccess) {
+                                EngineState.Ready(modelPath, activeBackendLabel)
+                            } else {
+                                EngineState.Error(result.exceptionOrNull()?.message ?: "$label failed")
+                            }
+                        }
+                        if (fallbackState is EngineState.Ready) {
+                            val retryConv = lifecycleMutex.withLock {
+                                conversation?.takeIf { it.isAlive }
+                            }
+                            if (retryConv != null) {
+                                var retryEmitted = false
+                                try {
+                                    collectMessageFlow(
+                                        conv = retryConv,
+                                        prompt = prompt,
+                                        imagePath = imagePath,
+                                        maxOutputTokens = maxOutputTokens,
+                                        turnThinking = turnThinking,
+                                        onToken = { retryEmitted = true },
                                     )
+                                    return@withLock
+                                } catch (ce: CancellationException) {
+                                    withContext(NonCancellable) {
+                                        invalidateConversationAfterCancel(retryConv)
+                                    }
+                                    throw ce
+                                } catch (retryErr: Throwable) {
+                                    withContext(NonCancellable) {
+                                        invalidateConversationAfterCancel(retryConv)
+                                    }
+                                    lastError = retryErr
+                                    if (retryEmitted) {
+                                        throw retryErr
+                                    }
                                 }
                             }
-                        } catch (ce: CancellationException) {
-                            withContext(NonCancellable) {
-                                invalidateConversationAfterCancel(retryConv)
-                            }
-                            throw ce
                         }
-                        return@withLock
                     }
+                    throw lastError
                 }
                 throw t
             }
         }
     }.flowOn(engineDispatcher)
+
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<LlmChunk>.collectMessageFlow(
+        conv: Conversation,
+        prompt: String,
+        imagePath: String?,
+        maxOutputTokens: Int,
+        turnThinking: ThinkingConfig,
+        onToken: () -> Unit,
+    ) {
+        buildMessageFlow(
+            conv = conv,
+            prompt = prompt,
+            imagePath = imagePath,
+            maxOutputTokens = maxOutputTokens,
+            turnThinking = turnThinking,
+        ).collect { message ->
+            val thought = message.channels["thought"]
+                ?: message.channels["thinking"]
+                ?: ""
+            val text = message.toString()
+            if (text.isNotEmpty() || thought.isNotEmpty()) {
+                onToken()
+                emit(
+                    LlmChunk(
+                        textDelta = text,
+                        thoughtDelta = thought,
+                        activeBackend = activeBackendLabel,
+                    )
+                )
+            }
+        }
+    }
 
     private fun buildMessageFlow(
         conv: Conversation,
