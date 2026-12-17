@@ -22,9 +22,14 @@ class DriveSyncClient {
         markdown: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val trimmedUrl = bridgeUrl.trim()
-        if (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://")) {
+        if (trimmedUrl.isEmpty()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Wattle Bridge Web App URL is not configured.")
+            )
+        }
+        if (!trimmedUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Wattle Bridge Web App URL must start with https://.")
             )
         }
 

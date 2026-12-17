@@ -548,4 +548,23 @@ class IrisLocalUnitTest {
         assertTrue(markdown.contains("*[Photo attached: img_receipt_01.jpg]*"))
         assertTrue(markdown.contains("Read receipt"))
     }
+
+    @Test
+    fun imagePreprocessorFineTextModeRaisesByteCapAndFloorsQualityAt64() {
+        assertEquals(1024, ImagePreprocessor.maxEdgeForMode(false))
+        assertEquals(1536, ImagePreprocessor.maxEdgeForMode(true))
+
+        assertEquals(350 * 1024, ImagePreprocessor.maxPersistedBytesForMode(false))
+        assertEquals(500 * 1024, ImagePreprocessor.maxPersistedBytesForMode(true))
+
+        val standardSteps = ImagePreprocessor.jpegQualityStepsForMode(false)
+        assertTrue(standardSteps.contains(55))
+        assertTrue(standardSteps.contains(45))
+
+        val fineTextSteps = ImagePreprocessor.jpegQualityStepsForMode(true)
+        assertTrue(fineTextSteps.isNotEmpty())
+        assertTrue(fineTextSteps.min() >= 64)
+        assertFalse(fineTextSteps.contains(55))
+        assertFalse(fineTextSteps.contains(45))
+    }
 }

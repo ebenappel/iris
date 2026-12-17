@@ -153,24 +153,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun persistActiveChatAsync() {
+        val snapshot = _uiState.value
+        val hasUserMessage = snapshot.messages.any { it.role == ChatRole.USER }
+        val alreadyArchived = snapshot.chatArchive.any { it.id == snapshot.activeChatId }
+        if (!hasUserMessage && !alreadyArchived) return
         viewModelScope.launch(Dispatchers.IO) {
-            _uiState
-                .map { Triple(it.activeChatId, it.activeChatCreatedAt, it.messages) }
-                .distinctUntilChanged()
-                .conflate()
-                .collect { (chatId, createdAt, messages) ->
-                    val hasUserMessage = messages.any { it.role == ChatRole.USER }
-                    val alreadyArchived = _uiState.value.chatArchive.any { it.id == chatId }
-                    if (hasUserMessage || alreadyArchived) {
-                        chatHistoryStore.saveChat(
-                            chatId = chatId,
-                            messages = messages,
-                            createdAt = createdAt,
-                        )
-                        val refreshed = chatHistoryStore.loadIndex()
-                        _uiState.update { it.copy(chatArchive = refreshed) }
-                    }
-                }
+            chatHistoryStore.saveChat(
+                chatId = snapshot.activeChatId,
+                messages = snapshot.messages,
+                createdAt = snapshot.activeChatCreatedAt,
+            )
+            val refreshed = chatHistoryStore.loadIndex()
+            _uiState.update { it.copy(chatArchive = refreshed) }
         }
     }
 
@@ -495,6 +492,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(messages = state.messages + userMsg + guardReply)
             }
+            persistActiveChatAsync()
             return
         }
 
@@ -509,6 +507,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(messages = state.messages + userMsg + notice)
             }
+            persistActiveChatAsync()
             return
         }
 
@@ -603,6 +602,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         engineState = EngineState.Ready(ready.modelPath, backendUsed.removePrefix("On-device · ")),
                     )
                 }
+                persistActiveChatAsync()
             } catch (_: CancellationException) {
                 val partial = PromptPolicy.normaliseCalmCopy(textBuffer.toString())
                     .ifBlank { "Reply paused." }
@@ -614,6 +614,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     badge = "$backendUsed (stopped)",
                 )
                 _uiState.update { it.copy(isGenerating = false) }
+                persistActiveChatAsync()
             } catch (t: Throwable) {
                 updateAssistantMessage(
                     messageId = replyId,
@@ -628,6 +629,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         engineState = EngineState.Error(t.message ?: "Inference error"),
                     )
                 }
+                persistActiveChatAsync()
             }
         }
     }
@@ -643,18 +645,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startNewChat() {
         stopGenerating()
+        clearPendingImage()
         val currentState = _uiState.value
         val hasUserMessage = currentState.messages.any { it.role == ChatRole.USER }
         val alreadyArchived = currentState.chatArchive.any { it.id == currentState.activeChatId }
-        var archivedSummary: ChatSummary? = null
-        if (hasUserMessage || alreadyArchived) {
-            archivedSummary = chatHistoryStore.saveChat(
-                chatId = currentState.activeChatId,
-                messages = currentState.messages,
-                createdAt = currentState.activeChatCreatedAt,
-            )
-        }
-
         val lowEnergy = currentState.prefs.lowEnergyMode
         val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
         llmManager.resetConversation(
@@ -662,62 +656,79 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             thinkingEnabled = thinking,
         )
 
-        val newId = UUID.randomUUID().toString()
-        val now = System.currentTimeMillis()
-        val refreshed = chatHistoryStore.loadIndex()
-        _uiState.update {
-            it.copy(
-                activeChatId = newId,
-                activeChatCreatedAt = now,
-                messages = defaultWelcomeMessages(),
-                chatArchive = refreshed,
-                isGenerating = false,
-            )
-        }
-        if (archivedSummary != null) {
-            autoSyncChatIfEnabled(archivedSummary.id)
+        viewModelScope.launch(Dispatchers.IO) {
+            var archivedSummary: ChatSummary? = null
+            if (hasUserMessage || alreadyArchived) {
+                archivedSummary = chatHistoryStore.saveChat(
+                    chatId = currentState.activeChatId,
+                    messages = currentState.messages,
+                    createdAt = currentState.activeChatCreatedAt,
+                )
+            }
+            val newId = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            val refreshed = chatHistoryStore.loadIndex()
+            _uiState.update {
+                it.copy(
+                    activeChatId = newId,
+                    activeChatCreatedAt = now,
+                    messages = defaultWelcomeMessages(),
+                    chatArchive = refreshed,
+                    isGenerating = false,
+                )
+            }
+            if (archivedSummary != null) {
+                autoSyncChatIfEnabled(archivedSummary.id)
+            }
         }
     }
 
     fun openArchivedChat(chatId: String) {
         if (chatId == _uiState.value.activeChatId) return
         stopGenerating()
+        clearPendingImage()
         val currentState = _uiState.value
-        var archivedSummary: ChatSummary? = null
-        if (currentState.messages.any { it.role == ChatRole.USER } ||
-            currentState.chatArchive.any { it.id == currentState.activeChatId }
-        ) {
-            archivedSummary = chatHistoryStore.saveChat(
-                chatId = currentState.activeChatId,
-                messages = currentState.messages,
-                createdAt = currentState.activeChatCreatedAt,
-            )
-        }
 
-        val loaded = chatHistoryStore.loadChat(chatId)
-        if (loaded == null) {
-            showBanner("Could not load that conversation.")
-            return
-        }
-        val summary = chatHistoryStore.loadIndex().firstOrNull { it.id == chatId }
-        val lowEnergy = currentState.prefs.lowEnergyMode
-        val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
-        llmManager.resetConversation(
-            systemPrompt = buildCurrentSystemPrompt(lowEnergy),
-            thinkingEnabled = thinking,
-        )
+        viewModelScope.launch(Dispatchers.IO) {
+            var archivedSummary: ChatSummary? = null
+            if (currentState.messages.any { it.role == ChatRole.USER } ||
+                currentState.chatArchive.any { it.id == currentState.activeChatId }
+            ) {
+                archivedSummary = chatHistoryStore.saveChat(
+                    chatId = currentState.activeChatId,
+                    messages = currentState.messages,
+                    createdAt = currentState.activeChatCreatedAt,
+                )
+            }
 
-        _uiState.update {
-            it.copy(
-                activeChatId = chatId,
-                activeChatCreatedAt = summary?.createdAt ?: System.currentTimeMillis(),
-                messages = loaded,
-                chatArchive = chatHistoryStore.loadIndex(),
-                isGenerating = false,
+            val loaded = chatHistoryStore.loadChat(chatId)
+            if (loaded == null) {
+                withContext(Dispatchers.Main) {
+                    showBanner("Could not load that conversation.")
+                }
+                return@launch
+            }
+            val refreshedIndex = chatHistoryStore.loadIndex()
+            val summary = refreshedIndex.firstOrNull { it.id == chatId }
+            val lowEnergy = currentState.prefs.lowEnergyMode
+            val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
+            llmManager.resetConversation(
+                systemPrompt = buildCurrentSystemPrompt(lowEnergy),
+                thinkingEnabled = thinking,
             )
-        }
-        if (archivedSummary != null) {
-            autoSyncChatIfEnabled(archivedSummary.id)
+
+            _uiState.update {
+                it.copy(
+                    activeChatId = chatId,
+                    activeChatCreatedAt = summary?.createdAt ?: System.currentTimeMillis(),
+                    messages = loaded,
+                    chatArchive = refreshedIndex,
+                    isGenerating = false,
+                )
+            }
+            if (archivedSummary != null) {
+                autoSyncChatIfEnabled(archivedSummary.id)
+            }
         }
     }
 
@@ -725,6 +736,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val deletingActive = chatId == _uiState.value.activeChatId
         if (deletingActive) {
             stopGenerating()
+            clearPendingImage()
             val lowEnergy = _uiState.value.prefs.lowEnergyMode
             val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
             llmManager.resetConversation(
@@ -732,19 +744,35 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 thinkingEnabled = thinking,
             )
         }
-        chatHistoryStore.deleteChat(chatId)
-        val refreshed = chatHistoryStore.loadIndex()
-        _uiState.update { state ->
-            if (deletingActive) {
-                state.copy(
-                    activeChatId = UUID.randomUUID().toString(),
-                    activeChatCreatedAt = System.currentTimeMillis(),
-                    messages = defaultWelcomeMessages(),
-                    chatArchive = refreshed,
-                    isGenerating = false,
-                )
-            } else {
-                state.copy(chatArchive = refreshed)
+        viewModelScope.launch(Dispatchers.IO) {
+            chatHistoryStore.deleteChat(chatId)
+            val refreshed = chatHistoryStore.loadIndex()
+            _uiState.update { state ->
+                if (deletingActive) {
+                    state.copy(
+                        activeChatId = UUID.randomUUID().toString(),
+                        activeChatCreatedAt = System.currentTimeMillis(),
+                        messages = defaultWelcomeMessages(),
+                        chatArchive = refreshed,
+                        isGenerating = false,
+                    )
+                } else {
+                    state.copy(chatArchive = refreshed)
+                }
+            }
+        }
+    }
+
+    fun buildChatExportContentAsync(
+        chatId: String?,
+        encrypted: Boolean,
+        password: String = "",
+        onReady: (Pair<String, String>) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = buildChatExportContent(chatId, encrypted, password)
+            withContext(Dispatchers.Main) {
+                onReady(result)
             }
         }
     }
@@ -910,34 +938,46 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     // --- Personal Memory ---
 
     fun addMemoryFact(rawText: String) {
-        val added = memoryStore.add(rawText) ?: return
-        _uiState.update {
-            it.copy(
-                memoryItems = memoryStore.loadAll(),
-                statusBanner = "Saved to Personal Memory.",
-            )
+        viewModelScope.launch(Dispatchers.IO) {
+            memoryStore.add(rawText) ?: return@launch
+            val items = memoryStore.loadAll()
+            _uiState.update {
+                it.copy(
+                    memoryItems = items,
+                    statusBanner = "Saved to Personal Memory.",
+                )
+            }
+            refreshConversationSystemPromptIfReady()
         }
-        refreshConversationSystemPromptIfReady()
     }
 
     fun updateMemoryFact(id: String, rawText: String, enabled: Boolean) {
-        if (memoryStore.update(id, rawText, enabled)) {
-            _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
-            refreshConversationSystemPromptIfReady()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (memoryStore.update(id, rawText, enabled)) {
+                val items = memoryStore.loadAll()
+                _uiState.update { it.copy(memoryItems = items) }
+                refreshConversationSystemPromptIfReady()
+            }
         }
     }
 
     fun toggleMemoryFact(id: String, enabled: Boolean) {
-        if (memoryStore.setEnabled(id, enabled)) {
-            _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
-            refreshConversationSystemPromptIfReady()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (memoryStore.setEnabled(id, enabled)) {
+                val items = memoryStore.loadAll()
+                _uiState.update { it.copy(memoryItems = items) }
+                refreshConversationSystemPromptIfReady()
+            }
         }
     }
 
     fun deleteMemoryFact(id: String) {
-        memoryStore.delete(id)
-        _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
-        refreshConversationSystemPromptIfReady()
+        viewModelScope.launch(Dispatchers.IO) {
+            memoryStore.delete(id)
+            val items = memoryStore.loadAll()
+            _uiState.update { it.copy(memoryItems = items) }
+            refreshConversationSystemPromptIfReady()
+        }
     }
 
     // --- Google Drive Auto-Save (Wattle Google Bridge) ---
@@ -1213,6 +1253,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } finally {
                 _uiState.update { it.copy(isGenerating = false) }
+                persistActiveChatAsync()
             }
         }
     }
