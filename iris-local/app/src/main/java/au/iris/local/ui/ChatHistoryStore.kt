@@ -1,6 +1,7 @@
 package au.iris.local.ui
 
 import android.content.Context
+import au.iris.local.llm.ImagePreprocessor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -95,6 +96,10 @@ class ChatHistoryStore(context: Context) {
     fun deleteChat(chatId: String) = synchronized(ioLock) {
         migrateLegacyIfNeededLocked()
         try {
+            val existingMessages = readChatFileLocked(chatId).orEmpty()
+            for (msg in existingMessages) {
+                ImagePreprocessor.deleteChatImage(appContext, msg.imageFileName)
+            }
             chatFileFor(chatId).delete()
             val updated = readIndexLocked().filterNot { it.id == chatId }
             chatsDir.mkdirs()
@@ -289,6 +294,8 @@ class ChatHistoryStore(context: Context) {
                 put("isOnlineGemini", msg.isOnlineGemini)
                 put("backendBadge", msg.backendBadge ?: JSONObject.NULL)
                 put("sourcePromptForOnline", msg.sourcePromptForOnline ?: JSONObject.NULL)
+                put("imageFileName", msg.imageFileName ?: JSONObject.NULL)
+                put("sourceImageFileNameForOnline", msg.sourceImageFileNameForOnline ?: JSONObject.NULL)
             }
             array.put(obj)
         }
@@ -316,6 +323,16 @@ class ChatHistoryStore(context: Context) {
             } else {
                 obj.optString("sourcePromptForOnline", "").takeIf { it.isNotEmpty() }
             }
+            val imageFileName = if (obj.isNull("imageFileName")) {
+                null
+            } else {
+                obj.optString("imageFileName", "").takeIf { it.isNotEmpty() }
+            }
+            val sourceImageFileNameForOnline = if (obj.isNull("sourceImageFileNameForOnline")) {
+                null
+            } else {
+                obj.optString("sourceImageFileNameForOnline", "").takeIf { it.isNotEmpty() }
+            }
             result.add(
                 ChatMessage(
                     id = id,
@@ -326,6 +343,8 @@ class ChatHistoryStore(context: Context) {
                     isOnlineGemini = isOnlineGemini,
                     backendBadge = backendBadge,
                     sourcePromptForOnline = sourcePromptForOnline,
+                    imageFileName = imageFileName,
+                    sourceImageFileNameForOnline = sourceImageFileNameForOnline,
                 )
             )
         }
@@ -338,20 +357,24 @@ class ChatHistoryStore(context: Context) {
         private const val LEGACY_FILE_NAME = "iris_chat_history.json"
 
         fun deriveTitle(messages: List<ChatMessage>): String {
-            val firstUser = messages.firstOrNull { it.role == ChatRole.USER && it.text.isNotBlank() }
-                ?.text
-                ?.trim()
-                ?.replace(Regex("\\s+"), " ")
-                ?: return "Conversation"
+            val firstUserMsg = messages.firstOrNull {
+                it.role == ChatRole.USER && (it.text.isNotBlank() || !it.imageFileName.isNullOrBlank())
+            } ?: return "Conversation"
+            val firstUser = firstUserMsg.text
+                .trim()
+                .replace(Regex("\\s+"), " ")
+                .ifBlank { "Photo question" }
             return if (firstUser.length <= 48) firstUser else firstUser.take(45).trimEnd() + "..."
         }
 
         fun derivePreview(messages: List<ChatMessage>): String {
-            val lastText = messages.lastOrNull { it.text.isNotBlank() }
-                ?.text
-                ?.trim()
-                ?.replace(Regex("\\s+"), " ")
-                ?: return ""
+            val lastMsg = messages.lastOrNull {
+                it.text.isNotBlank() || !it.imageFileName.isNullOrBlank()
+            } ?: return ""
+            val lastText = lastMsg.text
+                .trim()
+                .replace(Regex("\\s+"), " ")
+                .ifBlank { "Photo attached" }
             return if (lastText.length <= 80) lastText else lastText.take(77).trimEnd() + "..."
         }
 

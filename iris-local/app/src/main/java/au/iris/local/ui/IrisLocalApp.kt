@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.speech.RecognizerIntent
@@ -14,10 +15,17 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.widget.EditText
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -53,6 +62,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -63,6 +74,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,14 +97,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -102,12 +119,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
+import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.Sha256Verifier
@@ -116,6 +138,7 @@ import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -255,6 +278,9 @@ fun IrisLocalApp(
                         AppSection.CHAT -> ChatScreen(
                             state = state,
                             onSendMessage = viewModel::sendLocalMessage,
+                            onAttachImage = viewModel::attachImageFromUri,
+                            onToggleFineText = viewModel::togglePendingImageFineText,
+                            onClearPendingImage = viewModel::clearPendingImage,
                             onStopGenerating = viewModel::stopGenerating,
                             onNewChat = viewModel::startNewChat,
                             onOpenChat = viewModel::openArchivedChat,
@@ -269,6 +295,7 @@ fun IrisLocalApp(
                             onVoiceInputUnavailable = {
                                 viewModel.showBanner("Voice recognition is not available on this device.")
                             },
+                            onImageUnavailable = { message -> viewModel.showBanner(message) },
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -393,14 +420,18 @@ fun IrisLocalApp(
             )
         }
 
-        val pendingOnline = state.pendingOnlinePrompt
+        val pendingOnline = state.pendingOnlineRequest
         if (pendingOnline != null) {
             AlertDialog(
                 onDismissRequest = viewModel::dismissAskGeminiConfirm,
                 title = { Text("Ask Gemini (online)?") },
                 text = {
                     Text(
-                        "Iris Local keeps chat offline by default. Sending this single prompt uses your saved Gemini API key over the internet (gemini-2.5-flash-lite)."
+                        if (!pendingOnline.imageFileName.isNullOrBlank()) {
+                            "Iris Local keeps chat offline by default. Sending this single prompt and its attached photo uses your saved Gemini API key over the internet (gemini-2.5-flash-lite)."
+                        } else {
+                            "Iris Local keeps chat offline by default. Sending this single prompt uses your saved Gemini API key over the internet (gemini-2.5-flash-lite)."
+                        }
                     )
                 },
                 dismissButton = {
@@ -717,10 +748,14 @@ private fun TodaysOneThingDialog(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ChatScreen(
     state: IrisUiState,
     onSendMessage: (String) -> Unit,
+    onAttachImage: (Uri, String?) -> Unit,
+    onToggleFineText: () -> Unit,
+    onClearPendingImage: () -> Unit,
     onStopGenerating: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -729,17 +764,41 @@ private fun ChatScreen(
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
     onSaveToMemory: (String) -> Unit,
-    onRequestGeminiOnline: (String) -> Unit,
+    onRequestGeminiOnline: (String, String?) -> Unit,
     onOpenModelSetup: () -> Unit,
     onReturnToLowEnergyHome: () -> Unit,
     onVoiceInputUnavailable: () -> Unit,
+    onImageUnavailable: (String) -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showPhotoSourceSheet by remember { mutableStateOf(false) }
+    var pendingCameraCapture by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var previewImagePath by remember { mutableStateOf<String?>(null) }
     var exportTargetChat by remember { mutableStateOf<Pair<String?, String>?>(null) }
     var memoryDraftToSave by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+
+    val pickPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onAttachImage(uri, null)
+        }
+    }
+
+    val takePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { saved ->
+        val capture = pendingCameraCapture
+        pendingCameraCapture = null
+        if (saved && capture != null) {
+            onAttachImage(capture.first, capture.second)
+        } else if (capture != null) {
+            runCatching { File(capture.second).delete() }
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -845,11 +904,26 @@ private fun ChatScreen(
                     message = message,
                     onSaveToMemory = { initialDraft -> memoryDraftToSave = initialDraft },
                     onRequestGeminiOnline = onRequestGeminiOnline,
+                    onPreviewImage = { path -> previewImagePath = path },
                 )
             }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+        if (state.isPreparingImage || state.pendingImage != null) {
+            PendingAttachmentStrip(
+                attachment = state.pendingImage,
+                isPreparing = state.isPreparingImage,
+                isGenerating = state.isGenerating,
+                onToggleFineText = onToggleFineText,
+                onRemove = onClearPendingImage,
+                onStarterChipClick = { starterPrompt ->
+                    inputText = ""
+                    onSendMessage(starterPrompt)
+                },
+            )
+        }
 
         Row(
             modifier = Modifier
@@ -858,6 +932,17 @@ private fun ChatScreen(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            IconButton(
+                onClick = { showPhotoSourceSheet = true },
+                enabled = !state.isGenerating && !state.isPreparingImage,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AddAPhoto,
+                    contentDescription = "Add photo",
+                )
+            }
+
             NativeSpellcheckEditText(
                 value = inputText,
                 onValueChange = { inputText = it },
@@ -911,7 +996,7 @@ private fun ChatScreen(
                         inputText = ""
                         onSendMessage(toSend)
                     },
-                    enabled = inputText.isNotBlank(),
+                    enabled = (inputText.isNotBlank() || state.pendingImage != null) && !state.isPreparingImage,
                     modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 52.dp),
                 ) {
                     Text("Send")
@@ -964,6 +1049,307 @@ private fun ChatScreen(
             },
         )
     }
+
+    if (showPhotoSourceSheet) {
+        PhotoSourceBottomSheet(
+            onDismiss = { showPhotoSourceSheet = false },
+            onTakePhoto = {
+                showPhotoSourceSheet = false
+                try {
+                    val (uri, tempFile) = ImagePreprocessor.createTempCameraUri(context)
+                    pendingCameraCapture = uri to tempFile.absolutePath
+                    takePhotoLauncher.launch(uri)
+                } catch (_: ActivityNotFoundException) {
+                    pendingCameraCapture = null
+                    onImageUnavailable("No camera app is available on this device.")
+                } catch (_: Exception) {
+                    pendingCameraCapture = null
+                    onImageUnavailable("Could not open the camera.")
+                }
+            },
+            onChoosePhoto = {
+                showPhotoSourceSheet = false
+                try {
+                    pickPhotoLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    onImageUnavailable("Photo picker is not available on this device.")
+                } catch (_: Exception) {
+                    onImageUnavailable("Could not open the photo picker.")
+                }
+            },
+        )
+    }
+
+    val activePreviewPath = previewImagePath
+    if (activePreviewPath != null) {
+        FullScreenImagePreviewDialog(
+            imagePath = activePreviewPath,
+            onDismiss = { previewImagePath = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PendingAttachmentStrip(
+    attachment: PendingImageAttachment?,
+    isPreparing: Boolean,
+    isGenerating: Boolean,
+    onToggleFineText: () -> Unit,
+    onRemove: () -> Unit,
+    onStarterChipClick: (String) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (isPreparing && attachment == null) {
+                Text(
+                    text = "Preparing photo...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (attachment != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val thumbnail = rememberLocalImageBitmap(attachment.filePath, maxDimPx = 256)
+                    if (thumbnail != null) {
+                        Image(
+                            bitmap = thumbnail,
+                            contentDescription = "Selected photo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Photo", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = attachment.fineTextMode,
+                            onClick = onToggleFineText,
+                            enabled = !isPreparing && !isGenerating,
+                            label = { Text("Fine text (receipt / label)") },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                        if (isPreparing) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onRemove,
+                        enabled = !isGenerating,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Remove")
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "Read receipt",
+                        "Summarise text",
+                        "Describe photo",
+                    ).forEach { starter ->
+                        FilledTonalButton(
+                            onClick = { onStarterChipClick(starter) },
+                            enabled = !isPreparing && !isGenerating,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(starter)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoSourceBottomSheet(
+    onDismiss: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onChoosePhoto: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Add a photo",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Photos stay on this phone unless you explicitly choose Ask Gemini (online).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = onTakePhoto,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoCamera,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Take photo")
+            }
+            FilledTonalButton(
+                onClick = onChoosePhoto,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Choose photo")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun FullScreenImagePreviewDialog(
+    imagePath: String,
+    onDismiss: () -> Unit,
+) {
+    val bitmap = rememberLocalImageBitmap(imagePath, maxDimPx = 1536)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Close")
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "Full-screen photo preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(
+                            text = "This photo is no longer available on this device.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberLocalImageBitmap(filePath: String, maxDimPx: Int): ImageBitmap? {
+    val state = produceState<ImageBitmap?>(initialValue = null, key1 = filePath, key2 = maxDimPx) {
+        value = withContext(Dispatchers.IO) {
+            val file = File(filePath)
+            if (!file.exists() || !file.isFile) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(filePath, bounds)
+            val dims = ImagePreprocessor.calculateTargetDimensions(
+                srcWidth = bounds.outWidth,
+                srcHeight = bounds.outHeight,
+                maxLongestEdge = maxDimPx,
+            )
+            val opts = BitmapFactory.Options().apply { inSampleSize = dims.sampleSize }
+            BitmapFactory.decodeFile(filePath, opts)?.asImageBitmap()
+        }
+    }
+    return state.value
 }
 
 @Composable
@@ -1453,8 +1839,10 @@ private fun ExportChatDialog(
 private fun ChatMessageCard(
     message: ChatMessage,
     onSaveToMemory: (String) -> Unit,
-    onRequestGeminiOnline: (String) -> Unit,
+    onRequestGeminiOnline: (String, String?) -> Unit,
+    onPreviewImage: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val isUser = message.role == ChatRole.USER
     val containerColor = when {
         isUser -> MaterialTheme.colorScheme.primaryContainer
@@ -1585,6 +1973,32 @@ private fun ChatMessageCard(
                     }
                 }
 
+                val attachedFileName = message.imageFileName
+                if (!attachedFileName.isNullOrBlank()) {
+                    val imagePath = remember(attachedFileName) {
+                        ImagePreprocessor.imageFileFor(context, attachedFileName).absolutePath
+                    }
+                    val thumb = rememberLocalImageBitmap(imagePath, maxDimPx = 512)
+                    if (thumb != null) {
+                        Image(
+                            bitmap = thumb,
+                            contentDescription = "Attached photo. Tap to view full screen.",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onPreviewImage(imagePath) },
+                        )
+                    } else {
+                        Text(
+                            text = "[Photo not on this device: $attachedFileName]",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
                 SelectionContainer {
                     Text(
                         text = if (message.text.isBlank() && message.isStreaming) {
@@ -1599,7 +2013,9 @@ private fun ChatMessageCard(
                 val promptForOnline = message.sourcePromptForOnline
                 if (promptForOnline != null && !message.isStreaming && !message.isOnlineGemini) {
                     OutlinedButton(
-                        onClick = { onRequestGeminiOnline(promptForOnline) },
+                        onClick = {
+                            onRequestGeminiOnline(promptForOnline, message.sourceImageFileNameForOnline)
+                        },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Ask Gemini (online)")

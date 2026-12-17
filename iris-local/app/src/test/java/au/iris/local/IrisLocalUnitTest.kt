@@ -2,6 +2,7 @@ package au.iris.local
 
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.Sha256Verifier
@@ -441,5 +442,110 @@ class IrisLocalUnitTest {
 
         val emptyResult = DriveSyncClient.parseBridgeResponse("   ")
         assertTrue(emptyResult.isFailure)
+    }
+
+    @Test
+    fun imagePreprocessorTargetDimensionsRespectStandardAndFineTextBudgets() {
+        assertEquals(1024, ImagePreprocessor.maxEdgeForMode(fineTextMode = false))
+        assertEquals(1536, ImagePreprocessor.maxEdgeForMode(fineTextMode = true))
+
+        // 4000x3000 photo in standard mode -> 1024x768 with power-of-2 sampleSize
+        val standard = ImagePreprocessor.calculateTargetDimensions(
+            srcWidth = 4000,
+            srcHeight = 3000,
+            maxLongestEdge = ImagePreprocessor.STANDARD_MAX_EDGE_PX,
+        )
+        assertEquals(1024, standard.width)
+        assertEquals(768, standard.height)
+        assertEquals(2, standard.sampleSize)
+
+        // 3000x4000 portrait photo in fine-text mode -> 1152x1536
+        val fineText = ImagePreprocessor.calculateTargetDimensions(
+            srcWidth = 3000,
+            srcHeight = 4000,
+            maxLongestEdge = ImagePreprocessor.FINE_TEXT_MAX_EDGE_PX,
+        )
+        assertEquals(1152, fineText.width)
+        assertEquals(1536, fineText.height)
+        assertEquals(2, fineText.sampleSize)
+
+        // Small image (800x600) is not upscaled
+        val small = ImagePreprocessor.calculateTargetDimensions(
+            srcWidth = 800,
+            srcHeight = 600,
+            maxLongestEdge = ImagePreprocessor.STANDARD_MAX_EDGE_PX,
+        )
+        assertEquals(800, small.width)
+        assertEquals(600, small.height)
+        assertEquals(1, small.sampleSize)
+
+        // Invalid dimensions clamp safely
+        val invalid = ImagePreprocessor.calculateTargetDimensions(0, -10, 1024)
+        assertEquals(1, invalid.width)
+        assertEquals(1, invalid.height)
+        assertEquals(1, invalid.sampleSize)
+    }
+
+    @Test
+    fun chatMessageJsonSerialisationIsBackwardsCompatibleWithAndWithoutImageFileName() {
+        // Legacy Build #11 JSON without imageFileName or sourceImageFileNameForOnline
+        val legacyJson = JSONArray().put(
+            JSONObject().apply {
+                put("id", "msg-legacy-1")
+                put("role", "USER")
+                put("text", "Hello from Build 11")
+                put("thoughtText", "")
+                put("isOnlineGemini", false)
+                put("backendBadge", JSONObject.NULL)
+                put("sourcePromptForOnline", "Hello from Build 11")
+            }
+        ).toString()
+
+        val imageJson = JSONArray().put(
+            JSONObject().apply {
+                put("id", "msg-img-1")
+                put("role", "USER")
+                put("text", "Read receipt")
+                put("thoughtText", "")
+                put("isOnlineGemini", false)
+                put("backendBadge", JSONObject.NULL)
+                put("sourcePromptForOnline", "Read receipt")
+                put("imageFileName", "img_receipt_01.jpg")
+                put("sourceImageFileNameForOnline", "img_receipt_01.jpg")
+            }
+        ).toString()
+
+        // Verify JSON parsing semantics match ChatHistoryStore.decodeMessages
+        val parsedLegacy = JSONArray(legacyJson).getJSONObject(0)
+        val legacyImg = if (parsedLegacy.isNull("imageFileName")) {
+            null
+        } else {
+            parsedLegacy.optString("imageFileName", "").takeIf { it.isNotEmpty() }
+        }
+        assertNull(legacyImg)
+        assertEquals("Hello from Build 11", parsedLegacy.optString("text", ""))
+
+        val parsedImg = JSONArray(imageJson).getJSONObject(0)
+        val imgName = if (parsedImg.isNull("imageFileName")) {
+            null
+        } else {
+            parsedImg.optString("imageFileName", "").takeIf { it.isNotEmpty() }
+        }
+        assertEquals("img_receipt_01.jpg", imgName)
+
+        // Markdown export includes lightweight photo reference
+        val markdown = BackupManager.formatChatAsMarkdown(
+            title = "Receipt Check",
+            messages = listOf(
+                ChatMessage(
+                    role = ChatRole.USER,
+                    text = "Read receipt",
+                    imageFileName = "img_receipt_01.jpg",
+                ),
+            ),
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+        assertTrue(markdown.contains("*[Photo attached: img_receipt_01.jpg]*"))
+        assertTrue(markdown.contains("Read receipt"))
     }
 }

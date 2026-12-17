@@ -22,6 +22,7 @@ class GeminiOnlineClient {
         apiKey: String,
         userPrompt: String,
         lowEnergyMode: Boolean,
+        imageBase64Jpeg: String? = null,
     ): Result<GeminiReply> = withContext(Dispatchers.IO) {
         val trimmedKey = apiKey.trim()
         if (trimmedKey.isEmpty()) {
@@ -42,6 +43,20 @@ class GeminiOnlineClient {
         }
 
         val systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergyMode)
+        val userParts = JSONArray().apply {
+            if (!imageBase64Jpeg.isNullOrBlank()) {
+                put(
+                    JSONObject().put(
+                        "inlineData",
+                        JSONObject().apply {
+                            put("mimeType", "image/jpeg")
+                            put("data", imageBase64Jpeg)
+                        },
+                    )
+                )
+            }
+            put(JSONObject().put("text", userPrompt))
+        }
         val payload = JSONObject().apply {
             put(
                 "systemInstruction",
@@ -55,7 +70,7 @@ class GeminiOnlineClient {
                 JSONArray().put(
                     JSONObject().apply {
                         put("role", "user")
-                        put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
+                        put("parts", userParts)
                     }
                 ),
             )
