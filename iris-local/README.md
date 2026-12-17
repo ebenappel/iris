@@ -1,8 +1,11 @@
-# Iris Local (`au.iris.local`) — Phase 0 + Phase 1 MVP
+# Iris Local (`au.iris.local`) — Phase 0, Phase 1 MVP, Phase 2 Foundation & Phase 3A Ask Image
 
-**Iris Local** is a self-contained, zero-cost, offline-first Android companion built with Kotlin, Jetpack Compose Material 3, and Google AI Edge **LiteRT-LM** (`0.18.0`), sized for devices such as the **Samsung Galaxy S23 Ultra (8 GB RAM, Snapdragon 8 Gen 2)** running **Gemma 4 E2B (QAT 4-bit)** on-device.
+**Iris Local** is a self-contained, zero-cost, offline-first Android companion built with Kotlin, Jetpack Compose Material 3, and Google AI Edge **LiteRT-LM** (`0.20.1`), sized for devices such as the **Samsung Galaxy S23 Ultra (8 GB RAM, Snapdragon 8 Gen 2)** running **Gemma 4 E2B (QAT 4-bit)** on-device (live Build #14, commit `31db2c7`).
 
-It lives side-by-side inside `ebenappel/iris` without modifying the existing web PWAs (`index.html`, `fileworks/`, `platform/`).
+It lives side-by-side inside `ebenappel/iris` without modifying the existing web PWAs (`index.html`, `fileworks/`, `platform/`), and covers:
+- **Phase 0 & Phase 1 MVP:** Offline Gemma 4 E2B chat runtime, Model Setup & Storage, Low-Energy Mode, Grounding Sheet, safety boundary + Australian support contacts, optional online Gemini escalation, and built-in `iris-eval-v1` evaluation runner.
+- **Phase 2 Foundation:** `ChatHistoryStore` multi-session archive & keyword recall, `MemoryStore` personal memory, `.irisvault` / `.irisbackup` encrypted backups, Markdown export/share, `DriveSyncClient` HTTPS Google Drive Auto-Save, native spellcheck input, and offline-preferred voice input.
+- **Phase 3A — Ask Image:** 100% offline multimodal vision with Gemma 4 E2B.
 
 ---
 
@@ -12,9 +15,10 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
 - **SDK Levels:** `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35` (Kotlin 2.4.0 + Compose BOM `2024.12.01`)
 - **On-Device Runtime (`LocalLlmManager`):**
   - Owns `Engine` and `Conversation` on a single dedicated background thread (`Executors.newSingleThreadExecutor()`), never on the UI thread.
-  - Initializes `EngineConfig(backend = Backend.GPU(), maxNumTokens = 4096)` with automatic fallback to `Backend.CPU()` if OpenCL/GPU initialization or first inference fails.
+  - Loads lazily on demand when the user sends their first message (or taps **Load engine** in Model Setup), keeping idle launch RAM low.
+  - Initialises `EngineConfig(backend = Backend.GPU(), maxNumTokens = 4096)` with automatic fallback to `Backend.CPU()` (or GPU text + CPU vision) if OpenCL/GPU initialisation or first inference fails.
   - Supports `ThinkingConfig(enableThinking = ...)` — **OFF by default** for fast replies and Low-Energy Mode; when enabled in Settings, internal reasoning appears in a collapsible muted card.
-  - Streams replies via Kotlin `Flow` (`sendMessageAsync`) and guards `AutoCloseable` cleanup so `Conversation` and `Engine` are never closed twice or before initialization completes.
+  - Streams replies via Kotlin `Flow` (`sendMessageAsync`) and guards `AutoCloseable` cleanup so `Conversation` and `Engine` are never closed twice or before initialisation completes.
   - Manifest declares `libOpenCL.so`, `libOpenGLES.so`, and `libvndksupport.so` with `android:required="false"`.
 - **Model Storage & Downloader (`ModelManager`):**
   - `.litertlm` weights are **never bundled in `assets/` or the APK** (keeping the signed APK ~25–50 MB).
@@ -22,7 +26,7 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
   - Stored privately inside `context.filesDir/models/`.
   - Supports HTTP `Range: bytes=...` resumable Wi-Fi downloads, WorkManager background Wi-Fi scheduling (`NetworkType.UNMETERED`), cellular-data confirmation prompt, live MB progress, Pause/Resume/Cancel, SHA-256 verification (with a user-confirmed override prompt if Hugging Face publishes an updated intact `.litertlm` revision), and offline import via `ActivityResultContracts.OpenDocument`.
 - **Calm, Accessible Australian English UI:**
-  - **3 low-stimulation themes:** Warm Eucalyptus (light), Soft Slate (dark), and Canberra Evening (low-blue night mode). Zero flashing animations, confetti, auto-playing sounds, or mandatory swipe gestures.
+  - **4 low-stimulation themes:** `SYSTEM_DEFAULT` (follow system light/dark) plus 3 named palettes — Warm Eucalyptus (light), Soft Slate (dark), and Canberra Evening (low-blue night mode). Zero flashing animations, confetti, auto-playing sounds, or mandatory swipe gestures.
   - **Touch & typography:** Minimum `48 x 48 dp` touch targets, `>= 12 dp` spacing between cancel/destructive and confirm buttons, and adjustable body text (`16 sp` to `22 sp`).
   - **Low-Energy Mode:** 1-tap toggle in the top bar forces Thinking OFF, applies the calmest muted palette, instructs replies to stay within 3 short calm sentences, and simplifies the home screen to **Talk**, **Grounding**, and **Today's 1 Thing**.
   - **Instant Offline Grounding Sheet:** 5-4-3-2-1 Sensory Anchor and Slow Paced Breathing with zero LLM wait and no countdown pressure.

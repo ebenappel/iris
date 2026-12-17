@@ -901,6 +901,9 @@ private fun ChatScreen(
                 }
             }
         }
+        if (state.engineState is EngineState.Loading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
 
         LazyColumn(
             state = listState,
@@ -1529,7 +1532,7 @@ private fun ChatHistoryBottomSheet(
                 )
                 FilledTonalButton(
                     onClick = onExportActiveChat,
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
@@ -1625,21 +1628,21 @@ private fun ChatHistoryBottomSheet(
                                     if (!isActive) {
                                         Button(
                                             onClick = { onOpenChat(summary.id) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("Open")
                                         }
                                     }
                                     OutlinedButton(
                                         onClick = { onExportChat(summary) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Export")
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
                                     IconButton(
                                         onClick = { pendingDeleteChat = summary },
-                                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
@@ -1914,7 +1917,7 @@ private fun ChatMessageCard(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         message.backendBadge?.let { badge ->
                             Surface(
@@ -1935,12 +1938,12 @@ private fun ChatMessageCard(
                                     val concise = message.text.trim().replace(Regex("\\s+"), " ").take(200)
                                     onSaveToMemory(concise)
                                 },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BookmarkBorder,
                                     contentDescription = "Save to Memory",
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -1949,12 +1952,12 @@ private fun ChatMessageCard(
                                     clipboardManager.setText(AnnotatedString(message.text))
                                     copied = true
                                 },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                                     contentDescription = if (copied) "Copied" else "Copy message",
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = if (copied) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
@@ -2491,6 +2494,7 @@ private fun SettingsAndEvalScreen(
     var keyDraft by rememberSaveable { mutableStateOf("") }
     var newMemoryDraft by rememberSaveable { mutableStateOf("") }
     var editingMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
+    var pendingDeleteMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
     var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
         mutableStateOf(state.prefs.wattleBridgeUrl)
     }
@@ -2844,25 +2848,30 @@ private fun SettingsAndEvalScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(
-                                    onClick = { editingMemoryItem = item },
-                                    modifier = Modifier.size(36.dp),
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit memory",
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeleteMemoryFact(item.id) },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete memory",
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    IconButton(
+                                        onClick = { editingMemoryItem = item },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit memory",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pendingDeleteMemoryItem = item },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete memory",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3087,6 +3096,36 @@ private fun SettingsAndEvalScreen(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Save")
+                }
+            },
+        )
+    }
+
+    val targetDeleteMemory = pendingDeleteMemoryItem
+    if (targetDeleteMemory != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteMemoryItem = null },
+            title = { Text("Delete Personal Memory?") },
+            text = {
+                Text("Remove \"${targetDeleteMemory.text.take(120)}\" from Personal Memory on this device?")
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingDeleteMemoryItem = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteMemoryFact(targetDeleteMemory.id)
+                        pendingDeleteMemoryItem = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Delete")
                 }
             },
         )

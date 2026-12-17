@@ -147,9 +147,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             modelManager.status.collect { status ->
-                _uiState.update { it.copy(modelStatus = status) }
-                if (status is ModelStatus.Ready && _uiState.value.engineState is EngineState.Idle) {
-                    warmUpEngine(status.modelPath)
+                _uiState.update { state ->
+                    val nextEngineState = if (status !is ModelStatus.Ready && state.engineState is EngineState.Ready) {
+                        EngineState.Idle
+                    } else {
+                        state.engineState
+                    }
+                    state.copy(
+                        modelStatus = status,
+                        engineState = nextEngineState,
+                    )
                 }
             }
         }
