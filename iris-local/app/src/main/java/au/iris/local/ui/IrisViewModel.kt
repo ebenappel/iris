@@ -10,9 +10,12 @@ import au.iris.local.llm.EngineState
 import au.iris.local.llm.LocalLlmManager
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
+import au.iris.local.online.DriveSyncClient
 import au.iris.local.online.GeminiOnlineClient
 import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
+import au.iris.local.security.MemoryItem
+import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
@@ -67,7 +70,10 @@ data class IrisUiState(
     val activeChatCreatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = defaultWelcomeMessages(),
     val chatArchive: List<ChatSummary> = emptyList(),
+    val memoryItems: List<MemoryItem> = emptyList(),
     val isGenerating: Boolean = false,
+    val isSyncingDrive: Boolean = false,
+    val driveFallbackChat: Pair<String, String>? = null,
     val pendingOnlinePrompt: String? = null,
     val evalRunning: Boolean = false,
     val evalProgressText: String? = null,
@@ -86,10 +92,12 @@ private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
     private val chatHistoryStore = ChatHistoryStore(application)
-    private val backupManager = BackupManager(application, securePrefs, chatHistoryStore)
+    private val memoryStore = MemoryStore(application)
+    private val backupManager = BackupManager(application, securePrefs, chatHistoryStore, memoryStore)
     private val modelManager = ModelManager.getInstance(application)
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
+    private val driveSyncClient = DriveSyncClient()
     private val evalRunner = Phase1EvalRunner()
 
     private var generationJob: Job? = null
@@ -114,6 +122,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             activeChatCreatedAt = latest?.createdAt ?: System.currentTimeMillis(),
             messages = initialMessages,
             chatArchive = archive,
+            memoryItems = memoryStore.loadAll(),
         )
     }
 
@@ -193,7 +202,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (ready != null && !_uiState.value.isGenerating) {
             val thinking = _uiState.value.prefs.thinkingEnabled && !next
             llmManager.resetConversation(
-                systemPrompt = PromptPolicy.buildSystemPrompt(next),
+                systemPrompt = buildCurrentSystemPrompt(next),
                 thinkingEnabled = thinking,
             )
         }
@@ -208,7 +217,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (ready != null && !_uiState.value.isGenerating) {
             val effectiveThinking = enabled && !_uiState.value.prefs.lowEnergyMode
             llmManager.resetConversation(
-                systemPrompt = PromptPolicy.buildSystemPrompt(_uiState.value.prefs.lowEnergyMode),
+                systemPrompt = buildCurrentSystemPrompt(_uiState.value.prefs.lowEnergyMode),
                 thinkingEnabled = effectiveThinking,
             )
         }
@@ -322,7 +331,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             val prefs = _uiState.value.prefs
             val result = llmManager.ensureLoaded(
                 modelPath = modelPath,
-                systemPrompt = PromptPolicy.buildSystemPrompt(prefs.lowEnergyMode),
+                systemPrompt = buildCurrentSystemPrompt(prefs.lowEnergyMode),
                 thinkingEnabled = prefs.thinkingEnabled && !prefs.lowEnergyMode,
             )
             _uiState.update { it.copy(engineState = result) }
@@ -383,8 +392,28 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         generationJob = viewModelScope.launch {
-            val systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy)
+            val systemPrompt = buildCurrentSystemPrompt(lowEnergy)
             val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
+            val recallSnippets = withContext(Dispatchers.IO) {
+                chatHistoryStore.recallRelevantSnippets(
+                    query = input,
+                    excludeChatId = _uiState.value.activeChatId,
+                    maxResults = 2,
+                )
+            }
+            val promptForModel = if (recallSnippets.isEmpty()) {
+                input
+            } else {
+                buildString {
+                    appendLine("[Context from earlier archived chats:")
+                    for (item in recallSnippets) {
+                        appendLine("- \"${item.chatTitle}\": ${item.snippet}")
+                    }
+                    appendLine("]")
+                    appendLine()
+                    append("User: ").append(input)
+                }
+            }
             val textBuffer = StringBuilder()
             val thoughtBuffer = StringBuilder()
             var backendUsed = "On-device"
@@ -394,7 +423,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 llmManager.streamReply(
                     modelPath = ready.modelPath,
-                    prompt = input,
+                    prompt = promptForModel,
                     systemPrompt = systemPrompt,
                     thinkingEnabled = thinking,
                     lowEnergyMode = lowEnergy,
@@ -478,8 +507,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val currentState = _uiState.value
         val hasUserMessage = currentState.messages.any { it.role == ChatRole.USER }
         val alreadyArchived = currentState.chatArchive.any { it.id == currentState.activeChatId }
+        var archivedSummary: ChatSummary? = null
         if (hasUserMessage || alreadyArchived) {
-            chatHistoryStore.saveChat(
+            archivedSummary = chatHistoryStore.saveChat(
                 chatId = currentState.activeChatId,
                 messages = currentState.messages,
                 createdAt = currentState.activeChatCreatedAt,
@@ -489,7 +519,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val lowEnergy = currentState.prefs.lowEnergyMode
         val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
         llmManager.resetConversation(
-            systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
+            systemPrompt = buildCurrentSystemPrompt(lowEnergy),
             thinkingEnabled = thinking,
         )
 
@@ -505,16 +535,20 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 isGenerating = false,
             )
         }
+        if (archivedSummary != null) {
+            autoSyncChatIfEnabled(archivedSummary.id)
+        }
     }
 
     fun openArchivedChat(chatId: String) {
         if (chatId == _uiState.value.activeChatId) return
         stopGenerating()
         val currentState = _uiState.value
+        var archivedSummary: ChatSummary? = null
         if (currentState.messages.any { it.role == ChatRole.USER } ||
             currentState.chatArchive.any { it.id == currentState.activeChatId }
         ) {
-            chatHistoryStore.saveChat(
+            archivedSummary = chatHistoryStore.saveChat(
                 chatId = currentState.activeChatId,
                 messages = currentState.messages,
                 createdAt = currentState.activeChatCreatedAt,
@@ -530,7 +564,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val lowEnergy = currentState.prefs.lowEnergyMode
         val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
         llmManager.resetConversation(
-            systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
+            systemPrompt = buildCurrentSystemPrompt(lowEnergy),
             thinkingEnabled = thinking,
         )
 
@@ -543,6 +577,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 isGenerating = false,
             )
         }
+        if (archivedSummary != null) {
+            autoSyncChatIfEnabled(archivedSummary.id)
+        }
     }
 
     fun deleteArchivedChat(chatId: String) {
@@ -552,7 +589,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             val lowEnergy = _uiState.value.prefs.lowEnergyMode
             val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
             llmManager.resetConversation(
-                systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
+                systemPrompt = buildCurrentSystemPrompt(lowEnergy),
                 thinkingEnabled = thinking,
             )
         }
@@ -690,15 +727,18 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         payload: VaultBackupPayload,
         restoreSettings: Boolean,
         restoreChats: Boolean,
+        restoreMemory: Boolean = true,
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val restoredChatCount = backupManager.applyRestore(
+            val (restoredChatCount, restoredMemoryCount) = backupManager.applyRestore(
                 payload = payload,
                 restoreSettings = restoreSettings,
                 restoreChats = restoreChats,
+                restoreMemory = restoreMemory,
             )
             val updatedPrefs = securePrefs.loadPreferences()
             val updatedArchive = chatHistoryStore.loadIndex()
+            val updatedMemory = memoryStore.loadAll()
             val currentState = _uiState.value
             val shouldLoadRestoredChat = restoreChats &&
                 !currentState.messages.any { it.role == ChatRole.USER } &&
@@ -711,17 +751,201 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         prefs = updatedPrefs,
                         chatArchive = updatedArchive,
+                        memoryItems = updatedMemory,
                         activeChatId = latest?.id ?: state.activeChatId,
                         activeChatCreatedAt = latest?.createdAt ?: state.activeChatCreatedAt,
                         messages = latestMessages ?: state.messages,
                         statusBanner = buildString {
                             append("Vault restored")
                             if (restoreSettings) append(" · Settings updated")
-                            if (restoreChats) append(" · $restoredChatCount chat(s) imported")
+                            if (restoreChats) append(" · $restoredChatCount chat(s)")
+                            if (restoreMemory) append(" · $restoredMemoryCount memory item(s)")
                         },
                     )
                 }
+                refreshConversationSystemPromptIfReady()
             }
+        }
+    }
+
+    // --- Personal Memory ---
+
+    fun addMemoryFact(rawText: String) {
+        val added = memoryStore.add(rawText) ?: return
+        _uiState.update {
+            it.copy(
+                memoryItems = memoryStore.loadAll(),
+                statusBanner = "Saved to Personal Memory.",
+            )
+        }
+        refreshConversationSystemPromptIfReady()
+    }
+
+    fun updateMemoryFact(id: String, rawText: String, enabled: Boolean) {
+        if (memoryStore.update(id, rawText, enabled)) {
+            _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
+            refreshConversationSystemPromptIfReady()
+        }
+    }
+
+    fun toggleMemoryFact(id: String, enabled: Boolean) {
+        if (memoryStore.setEnabled(id, enabled)) {
+            _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
+            refreshConversationSystemPromptIfReady()
+        }
+    }
+
+    fun deleteMemoryFact(id: String) {
+        memoryStore.delete(id)
+        _uiState.update { it.copy(memoryItems = memoryStore.loadAll()) }
+        refreshConversationSystemPromptIfReady()
+    }
+
+    // --- Google Drive Auto-Save (Wattle Google Bridge) ---
+
+    fun saveWattleBridgeUrl(url: String) {
+        securePrefs.saveWattleBridgeUrl(url)
+        val cleaned = url.trim()
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(wattleBridgeUrl = cleaned),
+                statusBanner = if (cleaned.isNotEmpty()) {
+                    "Wattle Bridge URL saved."
+                } else {
+                    "Wattle Bridge URL cleared."
+                },
+            )
+        }
+    }
+
+    fun setDriveAutoSaveEnabled(enabled: Boolean) {
+        securePrefs.saveDriveAutoSaveEnabled(enabled)
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(driveAutoSaveEnabled = enabled))
+        }
+    }
+
+    fun dismissDriveFallback() {
+        _uiState.update { it.copy(driveFallbackChat = null) }
+    }
+
+    fun syncChatsToDriveNow() {
+        if (_uiState.value.isSyncingDrive) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingDrive = true, driveFallbackChat = null) }
+            val bridgeUrl = _uiState.value.prefs.wattleBridgeUrl
+            val currentState = _uiState.value
+            if (currentState.messages.any { it.role == ChatRole.USER } ||
+                currentState.chatArchive.any { it.id == currentState.activeChatId }
+            ) {
+                chatHistoryStore.saveChat(
+                    chatId = currentState.activeChatId,
+                    messages = currentState.messages,
+                    createdAt = currentState.activeChatCreatedAt,
+                )
+            }
+
+            val unsynced = withContext(Dispatchers.IO) {
+                chatHistoryStore.exportAllChats().filterNot { it.summary.syncedToDrive }
+            }
+            if (unsynced.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isSyncingDrive = false,
+                        statusBanner = "All archived chats are already synced to Google Drive.",
+                    )
+                }
+                return@launch
+            }
+
+            var syncedCount = 0
+            var firstFailed: ChatSummary? = null
+            for (chat in unsynced) {
+                val md = BackupManager.formatChatAsMarkdown(
+                    title = chat.summary.title,
+                    messages = chat.messages,
+                    createdAt = chat.summary.createdAt,
+                )
+                val res = driveSyncClient.saveLocalChat(
+                    bridgeUrl = bridgeUrl,
+                    chatId = chat.summary.id,
+                    title = chat.summary.title,
+                    updatedAt = chat.summary.updatedAt,
+                    markdown = md,
+                )
+                if (res.isSuccess) {
+                    chatHistoryStore.markSyncedToDrive(chat.summary.id, true)
+                    syncedCount++
+                } else if (firstFailed == null) {
+                    firstFailed = chat.summary
+                }
+            }
+
+            val refreshed = withContext(Dispatchers.IO) { chatHistoryStore.loadIndex() }
+            _uiState.update {
+                it.copy(
+                    isSyncingDrive = false,
+                    chatArchive = refreshed,
+                    driveFallbackChat = firstFailed?.let { f -> f.id to f.title },
+                    statusBanner = if (firstFailed == null) {
+                        "Synced $syncedCount chat(s) to Google Drive."
+                    } else null,
+                )
+            }
+        }
+    }
+
+    private fun autoSyncChatIfEnabled(chatId: String) {
+        val prefs = _uiState.value.prefs
+        if (!prefs.driveAutoSaveEnabled) return
+        viewModelScope.launch {
+            val archived = withContext(Dispatchers.IO) {
+                chatHistoryStore.exportAllChats().firstOrNull { it.summary.id == chatId }
+            } ?: return@launch
+            if (archived.summary.syncedToDrive) return@launch
+
+            val md = BackupManager.formatChatAsMarkdown(
+                title = archived.summary.title,
+                messages = archived.messages,
+                createdAt = archived.summary.createdAt,
+            )
+            val result = driveSyncClient.saveLocalChat(
+                bridgeUrl = prefs.wattleBridgeUrl,
+                chatId = archived.summary.id,
+                title = archived.summary.title,
+                updatedAt = archived.summary.updatedAt,
+                markdown = md,
+            )
+            if (result.isSuccess) {
+                withContext(Dispatchers.IO) {
+                    chatHistoryStore.markSyncedToDrive(chatId, true)
+                }
+                val refreshed = withContext(Dispatchers.IO) { chatHistoryStore.loadIndex() }
+                _uiState.update { it.copy(chatArchive = refreshed) }
+            } else {
+                _uiState.update {
+                    it.copy(driveFallbackChat = archived.summary.id to archived.summary.title)
+                }
+            }
+        }
+    }
+
+    private fun buildCurrentSystemPrompt(
+        lowEnergyMode: Boolean = _uiState.value.prefs.lowEnergyMode,
+    ): String = PromptPolicy.buildSystemPrompt(
+        lowEnergyMode = lowEnergyMode,
+        memoryFacts = memoryStore.enabledFacts(),
+    )
+
+    private fun refreshConversationSystemPromptIfReady() {
+        val ready = _uiState.value.modelStatus as? ModelStatus.Ready
+        if (ready != null && !_uiState.value.isGenerating) {
+            val lowEnergy = _uiState.value.prefs.lowEnergyMode
+            val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
+            llmManager.resetConversation(
+                systemPrompt = buildCurrentSystemPrompt(lowEnergy),
+                thinkingEnabled = thinking,
+            )
         }
     }
 

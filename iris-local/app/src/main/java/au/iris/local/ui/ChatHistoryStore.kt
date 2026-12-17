@@ -13,11 +13,18 @@ data class ChatSummary(
     val updatedAt: Long,
     val messageCount: Int,
     val preview: String,
+    val syncedToDrive: Boolean = false,
 )
 
 data class ArchivedChat(
     val summary: ChatSummary,
     val messages: List<ChatMessage>,
+)
+
+data class ChatRecallSnippet(
+    val chatId: String,
+    val chatTitle: String,
+    val snippet: String,
 )
 
 /**
@@ -65,6 +72,7 @@ class ChatHistoryStore(context: Context) {
             updatedAt = resolvedUpdatedAt,
             messageCount = messages.size,
             preview = derivePreview(messages),
+            syncedToDrive = false,
         )
 
         try {
@@ -94,6 +102,35 @@ class ChatHistoryStore(context: Context) {
         } catch (_: Exception) {
             // Best-effort local persistence.
         }
+    }
+
+    fun markSyncedToDrive(chatId: String, synced: Boolean = true) = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        try {
+            val current = readIndexLocked().toMutableList()
+            val idx = current.indexOfFirst { it.id == chatId }
+            if (idx >= 0) {
+                current[idx] = current[idx].copy(syncedToDrive = synced)
+                chatsDir.mkdirs()
+                writeAtomically(indexFile, encodeIndex(current.sortedByDescending { it.updatedAt }))
+            }
+        } catch (_: Exception) {
+            // Best-effort local persistence.
+        }
+    }
+
+    fun recallRelevantSnippets(
+        query: String,
+        excludeChatId: String? = null,
+        maxResults: Int = 2,
+    ): List<ChatRecallSnippet> {
+        val chats = exportAllChats()
+        return searchArchivedChats(
+            chats = chats,
+            query = query,
+            excludeChatId = excludeChatId,
+            maxResults = maxResults,
+        )
     }
 
     fun exportAllChats(): List<ArchivedChat> = synchronized(ioLock) {
@@ -213,6 +250,7 @@ class ChatHistoryStore(context: Context) {
                 put("updatedAt", item.updatedAt)
                 put("messageCount", item.messageCount)
                 put("preview", item.preview)
+                put("syncedToDrive", item.syncedToDrive)
             }
             array.put(obj)
         }
@@ -233,6 +271,7 @@ class ChatHistoryStore(context: Context) {
                     updatedAt = obj.optLong("updatedAt", 0L),
                     messageCount = obj.optInt("messageCount", 0),
                     preview = obj.optString("preview", ""),
+                    syncedToDrive = obj.optBoolean("syncedToDrive", false),
                 )
             )
         }
@@ -314,6 +353,110 @@ class ChatHistoryStore(context: Context) {
                 ?.replace(Regex("\\s+"), " ")
                 ?: return ""
             return if (lastText.length <= 80) lastText else lastText.take(77).trimEnd() + "..."
+        }
+
+        private val RECALL_CUES = listOf(
+            "earlier",
+            "last time",
+            "previously",
+            "before",
+            "remember",
+            "we talked about",
+            "we discussed",
+            "you said",
+            "i mentioned",
+            "what did i",
+            "what did we",
+        )
+
+        private val STOP_WORDS = setOf(
+            "that", "this", "with", "from", "have", "what", "when", "where", "which",
+            "about", "would", "could", "should", "there", "their", "they", "them",
+            "your", "here", "just", "like", "some", "more", "very", "calm", "help",
+            "please", "iris", "earlier", "last", "time", "before", "remember", "talked",
+            "discussed", "mentioned", "said", "been", "were", "will", "into", "then",
+        )
+
+        fun searchArchivedChats(
+            chats: List<ArchivedChat>,
+            query: String,
+            excludeChatId: String? = null,
+            maxResults: Int = 2,
+        ): List<ChatRecallSnippet> {
+            if (chats.isEmpty() || maxResults <= 0) return emptyList()
+            val normalizedQuery = query.trim().lowercase()
+            if (normalizedQuery.length < 3) return emptyList()
+
+            val hasRecallCue = RECALL_CUES.any { normalizedQuery.contains(it) }
+            val keywords = Regex("[a-z0-9]{4,}")
+                .findAll(normalizedQuery)
+                .map { it.value }
+                .filterNot { it in STOP_WORDS }
+                .distinct()
+                .toList()
+
+            if (!hasRecallCue && keywords.isEmpty()) return emptyList()
+
+            val candidates = chats
+                .filter { it.summary.id != excludeChatId && it.messages.isNotEmpty() }
+                .sortedByDescending { it.summary.updatedAt }
+
+            if (candidates.isEmpty()) return emptyList()
+
+            data class ScoredMatch(
+                val chat: ArchivedChat,
+                val score: Int,
+                val bestMessage: String,
+            )
+
+            val scored = mutableListOf<ScoredMatch>()
+            for (chat in candidates) {
+                if (keywords.isEmpty()) {
+                    // Pure recall cue with no specific keywords -> surface most recent chats
+                    val fallbackText = chat.messages.lastOrNull {
+                        it.role != ChatRole.NOTICE && it.text.isNotBlank()
+                    }?.text ?: continue
+                    scored.add(ScoredMatch(chat = chat, score = 1, bestMessage = fallbackText))
+                    continue
+                }
+
+                var bestMsgScore = 0
+                var bestMsgText = ""
+                val titleLower = chat.summary.title.lowercase()
+                val titleHits = keywords.count { titleLower.contains(it) }
+
+                for (msg in chat.messages) {
+                    if (msg.role == ChatRole.NOTICE || msg.text.isBlank()) continue
+                    val msgLower = msg.text.lowercase()
+                    val msgHits = keywords.count { msgLower.contains(it) }
+                    val combined = msgHits + titleHits
+                    if (combined > bestMsgScore) {
+                        bestMsgScore = combined
+                        bestMsgText = msg.text
+                    }
+                }
+
+                val minRequired = if (hasRecallCue) 1 else 2
+                if (bestMsgScore >= minRequired && bestMsgText.isNotBlank()) {
+                    scored.add(ScoredMatch(chat = chat, score = bestMsgScore, bestMessage = bestMsgText))
+                }
+            }
+
+            return scored
+                .sortedWith(
+                    compareByDescending<ScoredMatch> { it.score }
+                        .thenByDescending { it.chat.summary.updatedAt }
+                )
+                .take(maxResults)
+                .map { match ->
+                    val compact = match.bestMessage.trim().replace(Regex("\\s+"), " ")
+                    val clipped = if (compact.length <= 180) compact else compact.take(177).trimEnd() + "..."
+                    ChatRecallSnippet(
+                        chatId = match.chat.summary.id,
+                        chatTitle = match.chat.summary.title,
+                        snippet = clipped,
+                    )
+                }
         }
     }
 }

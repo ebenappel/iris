@@ -39,10 +39,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -108,6 +110,7 @@ import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.security.BackupManager
+import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
@@ -124,6 +127,8 @@ fun IrisLocalApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showTodaysOneThingDialog by rememberSaveable { mutableStateOf(false) }
     var dismissedMismatchSha by remember { mutableStateOf<String?>(null) }
+    var fallbackExportTarget by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    val rootContext = LocalContext.current
 
     LaunchedEffect(state.modelStatus) {
         if (state.modelStatus !is ModelStatus.ChecksumMismatchConfirmationRequired) {
@@ -195,6 +200,43 @@ fun IrisLocalApp(
                     }
                 }
 
+                state.driveFallbackChat?.let { (failedChatId, failedChatTitle) ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Couldn't reach Google Drive — Save to phone or Share instead?",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    viewModel.dismissDriveFallback()
+                                    fallbackExportTarget = failedChatId to failedChatTitle
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Save / Share")
+                            }
+                            TextButton(
+                                onClick = viewModel::dismissDriveFallback,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Dismiss")
+                            }
+                        }
+                    }
+                }
+
                 if (state.showLowEnergyHome && state.prefs.lowEnergyMode) {
                     LowEnergyHomeView(
                         todaysOneThing = state.todaysOneThing,
@@ -218,6 +260,7 @@ fun IrisLocalApp(
                             onBuildExport = viewModel::buildChatExportContent,
                             onSaveExportToUri = viewModel::saveExportContentToUri,
                             onStageShareExport = viewModel::stageShareExportFile,
+                            onSaveToMemory = viewModel::addMemoryFact,
                             onRequestGeminiOnline = viewModel::requestAskGeminiOnline,
                             onOpenModelSetup = { viewModel.selectSection(AppSection.MODEL_SETUP) },
                             onReturnToLowEnergyHome = viewModel::openLowEnergyHome,
@@ -250,6 +293,13 @@ fun IrisLocalApp(
                             onFontSizeChanged = viewModel::setBodyFontSizeSp,
                             onThinkingChanged = viewModel::setThinkingEnabled,
                             onSaveGeminiKey = viewModel::saveGeminiApiKey,
+                            onAddMemoryFact = viewModel::addMemoryFact,
+                            onUpdateMemoryFact = viewModel::updateMemoryFact,
+                            onToggleMemoryFact = viewModel::toggleMemoryFact,
+                            onDeleteMemoryFact = viewModel::deleteMemoryFact,
+                            onSaveWattleBridgeUrl = viewModel::saveWattleBridgeUrl,
+                            onSetDriveAutoSave = viewModel::setDriveAutoSaveEnabled,
+                            onSyncChatsToDriveNow = viewModel::syncChatsToDriveNow,
                             onBuildEncryptedVault = viewModel::buildEncryptedVaultAsync,
                             onSaveVaultToUri = viewModel::saveExportContentToUri,
                             onStageShareVault = viewModel::stageShareExportFile,
@@ -383,6 +433,19 @@ fun IrisLocalApp(
                     showTodaysOneThingDialog = false
                     viewModel.sendTodaysOneThingToIris(note)
                 },
+            )
+        }
+
+        val currentFallbackExport = fallbackExportTarget
+        if (currentFallbackExport != null) {
+            ExportChatDialog(
+                chatId = currentFallbackExport.first,
+                chatTitle = currentFallbackExport.second,
+                context = rootContext,
+                onDismiss = { fallbackExportTarget = null },
+                onBuildExport = viewModel::buildChatExportContent,
+                onSaveExportToUri = viewModel::saveExportContentToUri,
+                onStageShareExport = viewModel::stageShareExportFile,
             )
         }
     }
@@ -662,6 +725,7 @@ private fun ChatScreen(
     onBuildExport: (chatId: String?, encrypted: Boolean, password: String) -> Pair<String, String>,
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
+    onSaveToMemory: (String) -> Unit,
     onRequestGeminiOnline: (String) -> Unit,
     onOpenModelSetup: () -> Unit,
     onReturnToLowEnergyHome: () -> Unit,
@@ -670,6 +734,7 @@ private fun ChatScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
     var exportTargetChat by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    var memoryDraftToSave by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
@@ -775,6 +840,7 @@ private fun ChatScreen(
             items(state.messages, key = { it.id }) { message ->
                 ChatMessageCard(
                     message = message,
+                    onSaveToMemory = { initialDraft -> memoryDraftToSave = initialDraft },
                     onRequestGeminiOnline = onRequestGeminiOnline,
                 )
             }
@@ -883,6 +949,63 @@ private fun ChatScreen(
             onStageShareExport = onStageShareExport,
         )
     }
+
+    val pendingMemoryDraft = memoryDraftToSave
+    if (pendingMemoryDraft != null) {
+        SaveMemoryDialog(
+            initialText = pendingMemoryDraft,
+            onDismiss = { memoryDraftToSave = null },
+            onSave = { fact ->
+                onSaveToMemory(fact)
+                memoryDraftToSave = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun SaveMemoryDialog(
+    initialText: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var draft by rememberSaveable(initialText) { mutableStateOf(initialText) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save to Personal Memory") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Edit this into a short, clear fact Iris Local should remember.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(draft) },
+                enabled = draft.isNotBlank(),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Save")
+            }
+        },
+    )
 }
 
 @Composable
@@ -1315,6 +1438,7 @@ private fun ExportChatDialog(
 @Composable
 private fun ChatMessageCard(
     message: ChatMessage,
+    onSaveToMemory: (String) -> Unit,
     onRequestGeminiOnline: (String) -> Unit,
 ) {
     val isUser = message.role == ChatRole.USER
@@ -1375,6 +1499,20 @@ private fun ChatMessageCard(
                             }
                         }
                         if (message.text.isNotBlank() && !message.isStreaming) {
+                            IconButton(
+                                onClick = {
+                                    val concise = message.text.trim().replace(Regex("\\s+"), " ").take(200)
+                                    onSaveToMemory(concise)
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BookmarkBorder,
+                                    contentDescription = "Save to Memory",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     clipboardManager.setText(AnnotatedString(message.text))
@@ -1876,14 +2014,26 @@ private fun SettingsAndEvalScreen(
     onFontSizeChanged: (Int) -> Unit,
     onThinkingChanged: (Boolean) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
+    onAddMemoryFact: (String) -> Unit,
+    onUpdateMemoryFact: (String, String, Boolean) -> Unit,
+    onToggleMemoryFact: (String, Boolean) -> Unit,
+    onDeleteMemoryFact: (String) -> Unit,
+    onSaveWattleBridgeUrl: (String) -> Unit,
+    onSetDriveAutoSave: (Boolean) -> Unit,
+    onSyncChatsToDriveNow: () -> Unit,
     onBuildEncryptedVault: (password: String, onReady: (String) -> Unit) -> Unit,
     onSaveVaultToUri: (Uri, String, String) -> Unit,
     onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
-    onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean) -> Unit,
+    onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean, Boolean) -> Unit,
     onRunPhase1Eval: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
+    var newMemoryDraft by rememberSaveable { mutableStateOf("") }
+    var editingMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
+    var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
+        mutableStateOf(state.prefs.wattleBridgeUrl)
+    }
     var showCreateVaultDialog by remember { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
     val context = LocalContext.current
@@ -2114,6 +2264,181 @@ private fun SettingsAndEvalScreen(
             }
         }
 
+        // Personal Memory
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Personal Memory (${state.memoryItems.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Short facts you choose to save are gently included in Iris Local's context on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newMemoryDraft,
+                        onValueChange = { newMemoryDraft = it },
+                        placeholder = { Text("Add a short fact (e.g. I live in Brisbane)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            onAddMemoryFact(newMemoryDraft)
+                            newMemoryDraft = ""
+                        },
+                        enabled = newMemoryDraft.isNotBlank(),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Add")
+                    }
+                }
+                if (state.memoryItems.isEmpty()) {
+                    Text(
+                        text = "No personal memory facts saved yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    state.memoryItems.forEach { item ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Switch(
+                                    checked = item.enabled,
+                                    onCheckedChange = { onToggleMemoryFact(item.id, it) },
+                                )
+                                Text(
+                                    text = item.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { editingMemoryItem = item },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit memory",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteMemoryFact(item.id) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete memory",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Google Drive Auto-Save (Wattle Google Bridge)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Google Drive Auto-Save",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Optional. Connect a Wattle Google Bridge Web App URL to auto-save archived chats as Markdown into Apps/Iris/Local Chats/.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = bridgeUrlDraft,
+                    onValueChange = { bridgeUrlDraft = it },
+                    label = { Text("Wattle Bridge Web App URL") },
+                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            bridgeUrlDraft = ""
+                            onSaveWattleBridgeUrl("")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Clear URL")
+                    }
+                    Button(
+                        onClick = { onSaveWattleBridgeUrl(bridgeUrlDraft) },
+                        enabled = bridgeUrlDraft.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Save URL")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Auto-save chats to Google Drive",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.prefs.driveAutoSaveEnabled,
+                        onCheckedChange = onSetDriveAutoSave,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onSyncChatsToDriveNow,
+                    enabled = !state.isSyncingDrive,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(if (state.isSyncingDrive) "Syncing to Google Drive..." else "Sync now")
+                }
+            }
+        }
+
         // Backup & Restore (.irisvault)
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -2183,9 +2508,47 @@ private fun SettingsAndEvalScreen(
             uri = pendingRestoreUri,
             onDismiss = { restoreUri = null },
             onDecryptVaultFromUri = onDecryptVaultFromUri,
-            onApplyRestore = { payload, restoreSettings, restoreChats ->
-                onApplyVaultRestore(payload, restoreSettings, restoreChats)
+            onApplyRestore = { payload, restoreSettings, restoreChats, restoreMemory ->
+                onApplyVaultRestore(payload, restoreSettings, restoreChats, restoreMemory)
                 restoreUri = null
+            },
+        )
+    }
+
+    val targetEditMemory = editingMemoryItem
+    if (targetEditMemory != null) {
+        var editDraft by rememberSaveable(targetEditMemory.id) { mutableStateOf(targetEditMemory.text) }
+        AlertDialog(
+            onDismissRequest = { editingMemoryItem = null },
+            title = { Text("Edit Personal Memory") },
+            text = {
+                OutlinedTextField(
+                    value = editDraft,
+                    onValueChange = { editDraft = it },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { editingMemoryItem = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateMemoryFact(targetEditMemory.id, editDraft, targetEditMemory.enabled)
+                        editingMemoryItem = null
+                    },
+                    enabled = editDraft.isNotBlank(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save")
+                }
             },
         )
     }
@@ -2334,7 +2697,7 @@ private fun RestoreVaultDialog(
     uri: Uri,
     onDismiss: () -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
-    onApplyRestore: (VaultBackupPayload, Boolean, Boolean) -> Unit,
+    onApplyRestore: (VaultBackupPayload, Boolean, Boolean, Boolean) -> Unit,
 ) {
     var password by remember { mutableStateOf("") }
     var isDecrypting by remember { mutableStateOf(false) }
@@ -2342,6 +2705,7 @@ private fun RestoreVaultDialog(
     var decryptedPayload by remember { mutableStateOf<VaultBackupPayload?>(null) }
     var restoreSettings by remember { mutableStateOf(true) }
     var restoreChats by remember { mutableStateOf(true) }
+    var restoreMemory by remember { mutableStateOf(true) }
 
     val payload = decryptedPayload
     if (payload == null) {
@@ -2399,6 +2763,7 @@ private fun RestoreVaultDialog(
                                 decryptedPayload = decoded
                                 restoreSettings = decoded.settings != null
                                 restoreChats = decoded.chats.isNotEmpty()
+                                restoreMemory = decoded.memory.isNotEmpty()
                             }.onFailure { err ->
                                 errorText = err.message ?: "Incorrect password or corrupted backup file"
                             }
@@ -2445,6 +2810,20 @@ private fun RestoreVaultDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = restoreMemory,
+                            onCheckedChange = { restoreMemory = it },
+                            enabled = payload.memory.isNotEmpty(),
+                        )
+                        Text(
+                            text = "Personal Memory (${payload.memory.size} item${if (payload.memory.size == 1) "" else "s"})",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             },
             dismissButton = {
@@ -2457,8 +2836,8 @@ private fun RestoreVaultDialog(
             },
             confirmButton = {
                 Button(
-                    onClick = { onApplyRestore(payload, restoreSettings, restoreChats) },
-                    enabled = restoreSettings || restoreChats,
+                    onClick = { onApplyRestore(payload, restoreSettings, restoreChats, restoreMemory) },
+                    enabled = restoreSettings || restoreChats || restoreMemory,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Restore")

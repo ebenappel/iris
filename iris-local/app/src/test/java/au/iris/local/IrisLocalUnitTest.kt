@@ -8,9 +8,15 @@ import au.iris.local.model.Sha256Verifier
 import au.iris.local.safety.AustralianSupport
 import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
+import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.ui.ArchivedChat
+import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
 import au.iris.local.ui.ChatRole
+import au.iris.local.ui.ChatSummary
+import org.json.JSONArray
+import org.json.JSONObject
 import au.iris.local.ui.theme.IrisThemeOption
 import au.iris.local.ui.theme.buildIrisTypography
 import au.iris.local.ui.theme.resolveColorScheme
@@ -293,5 +299,125 @@ class IrisLocalUnitTest {
         assertTrue(markdown.contains("Start by washing two bowls and taking a breath."))
         assertTrue(markdown.contains("<summary>Internal reasoning</summary>"))
         assertTrue(markdown.contains("Keep the step small and gentle."))
+    }
+
+    @Test
+    fun memoryStorePromptInjectionIncludesEnabledFactsAndRespectsBudget() {
+        val prompt = PromptPolicy.buildSystemPrompt(
+            lowEnergyMode = false,
+            memoryFacts = listOf("I live in Brisbane", "I prefer short checklists"),
+        )
+        assertTrue(prompt.contains("What you know about the user:"))
+        assertTrue(prompt.contains("- I live in Brisbane"))
+        assertTrue(prompt.contains("- I prefer short checklists"))
+
+        val manyFacts = (1..15).map { idx -> "Personal fact number $idx with enough words to test the cap" }
+        val cappedPrompt = PromptPolicy.buildSystemPrompt(
+            lowEnergyMode = true,
+            memoryFacts = manyFacts,
+        )
+        val injectedLines = cappedPrompt.lines().count { it.startsWith("- Personal fact number ") }
+        assertTrue(injectedLines in 1..10)
+    }
+
+    @Test
+    fun irisVaultRoundTripIncludesPersonalMemory() {
+        val memoryItems = listOf(
+            MemoryItem(id = "mem-1", text = "Lives in Canberra", createdAt = 1000L, enabled = true),
+            MemoryItem(id = "mem-2", text = "Prefers tea at 4pm", createdAt = 2000L, enabled = false),
+        )
+        val memoryArray = JSONArray()
+        for (item in memoryItems) {
+            memoryArray.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("text", item.text)
+                    put("createdAt", item.createdAt)
+                    put("enabled", item.enabled)
+                }
+            )
+        }
+        val vaultPayload = JSONObject().apply {
+            put("version", 1)
+            put("exportedAt", 3000L)
+            put("settings", JSONObject().put("wattleBridgeUrl", "https://example.org/bridge"))
+            put("chats", JSONArray())
+            put("memory", memoryArray)
+        }.toString()
+
+        val encrypted = VaultCrypto.encrypt(vaultPayload, "vault-pass-123")
+        val decrypted = VaultCrypto.decrypt(encrypted, "vault-pass-123")
+        assertTrue(decrypted.isSuccess)
+
+        val restoredRoot = JSONObject(decrypted.getOrThrow())
+        val restoredMem = restoredRoot.getJSONArray("memory")
+        assertEquals(2, restoredMem.length())
+        assertEquals("mem-1", restoredMem.getJSONObject(0).getString("id"))
+        assertEquals("Lives in Canberra", restoredMem.getJSONObject(0).getString("text"))
+        assertTrue(restoredMem.getJSONObject(0).getBoolean("enabled"))
+        assertEquals("mem-2", restoredMem.getJSONObject(1).getString("id"))
+        assertFalse(restoredMem.getJSONObject(1).getBoolean("enabled"))
+        assertEquals(
+            "https://example.org/bridge",
+            restoredRoot.getJSONObject("settings").getString("wattleBridgeUrl"),
+        )
+    }
+
+    @Test
+    fun chatHistoryStoreKeywordRecallReturnsRelevantArchivedSnippets() {
+        val chats = listOf(
+            ArchivedChat(
+                summary = ChatSummary(
+                    id = "active-1",
+                    title = "Current Brisbane Tomatoes",
+                    createdAt = 3000L,
+                    updatedAt = 3000L,
+                    messageCount = 1,
+                    preview = "Brisbane tomatoes",
+                ),
+                messages = listOf(
+                    ChatMessage(role = ChatRole.USER, text = "Brisbane tomatoes in the current chat"),
+                ),
+            ),
+            ArchivedChat(
+                summary = ChatSummary(
+                    id = "arch-garden",
+                    title = "Brisbane Garden Plan",
+                    createdAt = 2000L,
+                    updatedAt = 2000L,
+                    messageCount = 2,
+                    preview = "Planting cherry tomatoes",
+                ),
+                messages = listOf(
+                    ChatMessage(role = ChatRole.USER, text = "I planted cherry tomatoes in my Brisbane garden."),
+                    ChatMessage(role = ChatRole.ASSISTANT, text = "Watering early in the morning helps in warm weather."),
+                ),
+            ),
+            ArchivedChat(
+                summary = ChatSummary(
+                    id = "arch-tax",
+                    title = "Receipt Sorting",
+                    createdAt = 1000L,
+                    updatedAt = 1000L,
+                    messageCount = 1,
+                    preview = "Sort folder",
+                ),
+                messages = listOf(
+                    ChatMessage(role = ChatRole.USER, text = "Need to sort my tax receipts into one folder."),
+                ),
+            ),
+        )
+
+        val snippets = ChatHistoryStore.searchArchivedChats(
+            chats = chats,
+            query = "Earlier we talked about my Brisbane tomatoes",
+            excludeChatId = "active-1",
+            maxResults = 2,
+        )
+
+        assertEquals(1, snippets.size)
+        assertEquals("arch-garden", snippets[0].chatId)
+        assertEquals("Brisbane Garden Plan", snippets[0].chatTitle)
+        assertTrue(snippets[0].snippet.contains("cherry tomatoes"))
     }
 }

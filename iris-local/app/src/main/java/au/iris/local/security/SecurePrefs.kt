@@ -12,6 +12,8 @@ data class UserPreferences(
     val lowEnergyMode: Boolean = false,
     val thinkingEnabled: Boolean = false,
     val hasGeminiKey: Boolean = false,
+    val wattleBridgeUrl: String = "",
+    val driveAutoSaveEnabled: Boolean = false,
 )
 
 class SecurePrefs(context: Context) {
@@ -60,12 +62,16 @@ class SecurePrefs(context: Context) {
         val lowEnergy = regularPrefs.getBoolean(KEY_LOW_ENERGY, false)
         val thinking = regularPrefs.getBoolean(KEY_THINKING, false)
         val hasKey = !getGeminiApiKey().isNullOrBlank()
+        val bridgeUrl = regularPrefs.getString(KEY_WATTLE_BRIDGE_URL, "").orEmpty().trim()
+        val driveAutoSave = regularPrefs.getBoolean(KEY_DRIVE_AUTO_SAVE, false)
         return UserPreferences(
             themeOption = theme,
             bodyFontSizeSp = fontSize,
             lowEnergyMode = lowEnergy,
             thinkingEnabled = thinking,
             hasGeminiKey = hasKey,
+            wattleBridgeUrl = bridgeUrl,
+            driveAutoSaveEnabled = driveAutoSave,
         )
     }
 
@@ -83,6 +89,14 @@ class SecurePrefs(context: Context) {
 
     fun saveThinkingEnabled(enabled: Boolean) {
         regularPrefs.edit().putBoolean(KEY_THINKING, enabled).apply()
+    }
+
+    fun saveWattleBridgeUrl(url: String) {
+        regularPrefs.edit().putString(KEY_WATTLE_BRIDGE_URL, url.trim()).apply()
+    }
+
+    fun saveDriveAutoSaveEnabled(enabled: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_DRIVE_AUTO_SAVE, enabled).apply()
     }
 
     fun getGeminiApiKey(): String? {
@@ -110,5 +124,7 @@ class SecurePrefs(context: Context) {
         private const val KEY_LOW_ENERGY = "low_energy_mode"
         private const val KEY_THINKING = "thinking_enabled"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_WATTLE_BRIDGE_URL = "wattle_bridge_url"
+        private const val KEY_DRIVE_AUTO_SAVE = "drive_auto_save_enabled"
     }
 }

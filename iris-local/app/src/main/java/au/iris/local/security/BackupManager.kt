@@ -23,6 +23,8 @@ data class RestoredSettings(
     val lowEnergyMode: Boolean,
     val thinkingEnabled: Boolean,
     val geminiApiKey: String?,
+    val wattleBridgeUrl: String = "",
+    val driveAutoSaveEnabled: Boolean = false,
 )
 
 data class VaultBackupPayload(
@@ -30,7 +32,7 @@ data class VaultBackupPayload(
     val exportedAt: Long,
     val settings: RestoredSettings?,
     val chats: List<ArchivedChat>,
-    val memoryCount: Int,
+    val memory: List<MemoryItem> = emptyList(),
 )
 
 /**
@@ -41,6 +43,7 @@ class BackupManager(
     context: Context,
     private val securePrefs: SecurePrefs,
     private val chatHistoryStore: ChatHistoryStore,
+    private val memoryStore: MemoryStore,
 ) {
     private val appContext = context.applicationContext
 
@@ -55,6 +58,8 @@ class BackupManager(
             put("lowEnergyMode", prefs.lowEnergyMode)
             put("thinkingEnabled", prefs.thinkingEnabled)
             put("geminiApiKey", apiKey ?: JSONObject.NULL)
+            put("wattleBridgeUrl", prefs.wattleBridgeUrl)
+            put("driveAutoSaveEnabled", prefs.driveAutoSaveEnabled)
         }
 
         val chatsArray = JSONArray()
@@ -71,13 +76,13 @@ class BackupManager(
             chatsArray.put(chatObj)
         }
 
+        val memoryItems = memoryStore.loadAll()
         val root = JSONObject().apply {
             put("version", VAULT_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("settings", settingsJson)
             put("chats", chatsArray)
-            // Phase 2 memory placeholder
-            put("memory", JSONArray())
+            put("memory", JSONArray(memoryStore.encodeItems(memoryItems)))
         }
 
         return VaultCrypto.encrypt(root.toString(), password)
@@ -107,12 +112,16 @@ class BackupManager(
                 } else {
                     s.optString("geminiApiKey", "").trim().takeIf { it.isNotEmpty() }
                 }
+                val bridgeUrl = s.optString("wattleBridgeUrl", "").trim()
+                val driveAutoSave = s.optBoolean("driveAutoSaveEnabled", false)
                 RestoredSettings(
                     themeOption = theme,
                     bodyFontSizeSp = fontSize,
                     lowEnergyMode = lowEnergy,
                     thinkingEnabled = thinking,
                     geminiApiKey = apiKey,
+                    wattleBridgeUrl = bridgeUrl,
+                    driveAutoSaveEnabled = driveAutoSave,
                 )
             }
 
@@ -145,14 +154,15 @@ class BackupManager(
                 )
             }
 
-            val memoryCount = root.optJSONArray("memory")?.length() ?: 0
+            val memoryJson = root.optJSONArray("memory")?.toString() ?: "[]"
+            val memoryItems = memoryStore.decodeItems(memoryJson)
             Result.success(
                 VaultBackupPayload(
                     version = version,
                     exportedAt = exportedAt,
                     settings = settings,
                     chats = chats,
-                    memoryCount = memoryCount,
+                    memory = memoryItems,
                 )
             )
         } catch (e: Exception) {
@@ -164,7 +174,8 @@ class BackupManager(
         payload: VaultBackupPayload,
         restoreSettings: Boolean,
         restoreChats: Boolean,
-    ): Int {
+        restoreMemory: Boolean = true,
+    ): Pair<Int, Int> {
         if (restoreSettings && payload.settings != null) {
             val s = payload.settings
             securePrefs.saveTheme(s.themeOption)
@@ -174,12 +185,22 @@ class BackupManager(
             if (!s.geminiApiKey.isNullOrBlank()) {
                 securePrefs.saveGeminiApiKey(s.geminiApiKey)
             }
+            if (s.wattleBridgeUrl.isNotBlank()) {
+                securePrefs.saveWattleBridgeUrl(s.wattleBridgeUrl)
+            }
+            securePrefs.saveDriveAutoSaveEnabled(s.driveAutoSaveEnabled)
         }
-        return if (restoreChats && payload.chats.isNotEmpty()) {
+        val restoredChats = if (restoreChats && payload.chats.isNotEmpty()) {
             chatHistoryStore.importChats(payload.chats)
         } else {
             0
         }
+        val restoredMemory = if (restoreMemory && payload.memory.isNotEmpty()) {
+            memoryStore.importItems(payload.memory)
+        } else {
+            0
+        }
+        return restoredChats to restoredMemory
     }
 
     fun createEncryptedChatBackup(
