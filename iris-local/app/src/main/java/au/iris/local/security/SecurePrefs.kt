@@ -12,6 +12,7 @@ data class UserPreferences(
     val lowEnergyMode: Boolean = false,
     val thinkingEnabled: Boolean = false,
     val hasGeminiKey: Boolean = false,
+    val geminiKeyPreview: String? = null,
     val wattleBridgeUrl: String = "",
     val bridgeToken: String = "",
     val driveAutoSaveEnabled: Boolean = false,
@@ -62,7 +63,8 @@ class SecurePrefs(context: Context) {
         val fontSize = regularPrefs.getInt(KEY_FONT_SIZE_SP, 18).coerceIn(16, 22)
         val lowEnergy = regularPrefs.getBoolean(KEY_LOW_ENERGY, false)
         val thinking = regularPrefs.getBoolean(KEY_THINKING, false)
-        val hasKey = !getGeminiApiKey().isNullOrBlank()
+        val keyPreview = getGeminiApiKeyPreview()
+        val hasKey = keyPreview != null
         val bridgeUrl = regularPrefs.getString(KEY_WATTLE_BRIDGE_URL, "").orEmpty().trim()
         val bridgeToken = getBridgeToken().orEmpty()
         val driveAutoSave = regularPrefs.getBoolean(KEY_DRIVE_AUTO_SAVE, false)
@@ -72,6 +74,7 @@ class SecurePrefs(context: Context) {
             lowEnergyMode = lowEnergy,
             thinkingEnabled = thinking,
             hasGeminiKey = hasKey,
+            geminiKeyPreview = keyPreview,
             wattleBridgeUrl = bridgeUrl,
             bridgeToken = bridgeToken,
             driveAutoSaveEnabled = driveAutoSave,
@@ -124,6 +127,15 @@ class SecurePrefs(context: Context) {
             encryptedPrefs.getString(KEY_GEMINI_API_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun getGeminiApiKeyPreview(): String? {
+        val key = getGeminiApiKey() ?: return null
+        return if (key.length > 8) {
+            "${key.take(4)}...${key.takeLast(4)}"
+        } else {
+            "••••"
         }
     }
 

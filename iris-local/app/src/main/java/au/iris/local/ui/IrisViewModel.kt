@@ -240,10 +240,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveGeminiApiKey(apiKey: String) {
         securePrefs.saveGeminiApiKey(apiKey)
-        val hasKey = !securePrefs.getGeminiApiKey().isNullOrBlank()
+        val preview = securePrefs.getGeminiApiKeyPreview()
+        val hasKey = preview != null
         _uiState.update { state ->
             state.copy(
-                prefs = state.prefs.copy(hasGeminiKey = hasKey),
+                prefs = state.prefs.copy(
+                    hasGeminiKey = hasKey,
+                    geminiKeyPreview = preview,
+                ),
                 statusBanner = if (hasKey) "Gemini API key saved securely on this device." else "Gemini API key cleared.",
             )
         }

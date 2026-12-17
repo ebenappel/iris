@@ -90,6 +90,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -1339,7 +1341,10 @@ private fun ExportChatDialog(
         onDismissRequest = onDismiss,
         title = { Text("Export Chat") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = chatTitle,
                     style = MaterialTheme.typography.bodyMedium,
@@ -1388,16 +1393,28 @@ private fun ExportChatDialog(
                 }
             }
         },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("Cancel")
-            }
-        },
+        dismissButton = null,
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        val (fileName, content) = validateAndBuild() ?: return@Button
+                        pendingSaveContent = content
+                        if (encrypted) {
+                            createEncryptedLauncher.launch(fileName)
+                        } else {
+                            createMarkdownLauncher.launch(fileName)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save")
+                }
                 OutlinedButton(
                     onClick = {
                         val (fileName, content) = validateAndBuild() ?: return@OutlinedButton
@@ -1413,23 +1430,19 @@ private fun ExportChatDialog(
                             onDismiss()
                         }
                     },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Share")
                 }
-                Button(
-                    onClick = {
-                        val (fileName, content) = validateAndBuild() ?: return@Button
-                        pendingSaveContent = content
-                        if (encrypted) {
-                            createEncryptedLauncher.launch(fileName)
-                        } else {
-                            createMarkdownLauncher.launch(fileName)
-                        }
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Save")
+                    Text("Cancel")
                 }
             }
         },
@@ -2220,6 +2233,46 @@ private fun SettingsAndEvalScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+                val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                if (state.prefs.hasGeminiKey) {
+                    val badgeBg = if (isDarkSurface) Color(0xFF1B4327) else Color(0xFFD7F2DC)
+                    val badgeFg = if (isDarkSurface) Color(0xFFA5E8B7) else Color(0xFF0F5323)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = badgeBg,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = badgeFg,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Key saved • ${state.prefs.geminiKeyPreview ?: "••••"}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeFg,
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Text(
+                            text = "No key saved",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 Text(
                     text = if (state.prefs.hasGeminiKey) {
                         "A Gemini API key is saved in EncryptedSharedPreferences. It is only used when you tap Ask Gemini (online) and confirm."
@@ -2232,7 +2285,15 @@ private fun SettingsAndEvalScreen(
                 OutlinedTextField(
                     value = keyDraft,
                     onValueChange = { keyDraft = it },
-                    placeholder = { Text("Paste Gemini API key (AIza...)") },
+                    placeholder = {
+                        Text(
+                            if (state.prefs.hasGeminiKey) {
+                                "Paste new key to replace..."
+                            } else {
+                                "Paste Gemini API key (AIza...)"
+                            },
+                        )
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2619,7 +2680,10 @@ private fun CreateVaultBackupDialog(
         onDismissRequest = { if (!isWorking) onDismiss() },
         title = { Text("Create Encrypted Backup") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "Choose a strong password. You will need this password to restore your vault.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -2654,17 +2718,12 @@ private fun CreateVaultBackupDialog(
                 }
             }
         },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                enabled = !isWorking,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("Cancel")
-            }
-        },
+        dismissButton = null,
         confirmButton = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(
                     onClick = {
                         if (!validate()) return@Button
@@ -2710,6 +2769,15 @@ private fun CreateVaultBackupDialog(
                 ) {
                     Text("Share (Email, WhatsApp, Messenger...)")
                 }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isWorking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
             }
         },
     )
@@ -2736,7 +2804,10 @@ private fun RestoreVaultDialog(
             onDismissRequest = { if (!isDecrypting) onDismiss() },
             title = { Text("Restore from Backup") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         text = "Enter the password used to encrypt this .irisvault file.",
                         style = MaterialTheme.typography.bodyMedium,
