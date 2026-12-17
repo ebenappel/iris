@@ -7,6 +7,10 @@ import au.iris.local.model.ModelSpec
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.safety.AustralianSupport
 import au.iris.local.safety.PromptPolicy
+import au.iris.local.security.BackupManager
+import au.iris.local.security.VaultCrypto
+import au.iris.local.ui.ChatMessage
+import au.iris.local.ui.ChatRole
 import au.iris.local.ui.theme.IrisThemeOption
 import au.iris.local.ui.theme.buildIrisTypography
 import au.iris.local.ui.theme.resolveColorScheme
@@ -233,5 +237,61 @@ class IrisLocalUnitTest {
             lowEnergyMode = false,
         )
         assertFalse(nightScheme.background == lightScheme.background)
+    }
+
+    @Test
+    fun vaultCryptoRoundTripAndWrongPasswordFailure() {
+        val plaintext = """{"version":1,"secret":"quiet eucalyptus notes","chats":[1,2,3]}"""
+        val password = "correct-horse-battery-staple"
+        val envelope = VaultCrypto.encrypt(plaintext, password)
+
+        assertTrue(envelope.contains("\"version\":1"))
+        assertTrue(envelope.contains("\"salt\":"))
+        assertTrue(envelope.contains("\"iv\":"))
+        assertTrue(envelope.contains("\"ciphertext\":"))
+
+        val decrypted = VaultCrypto.decrypt(envelope, password)
+        assertTrue(decrypted.isSuccess)
+        assertEquals(plaintext, decrypted.getOrNull())
+
+        val wrongPassword = VaultCrypto.decrypt(envelope, "wrong-password")
+        assertTrue(wrongPassword.isFailure)
+        assertEquals(
+            "Incorrect password or corrupted backup file",
+            wrongPassword.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun markdownChatExportFormatsTitleTimestampsAndMessages() {
+        val messages = listOf(
+            ChatMessage(
+                role = ChatRole.USER,
+                text = "Help me organise one calm task.",
+            ),
+            ChatMessage(
+                role = ChatRole.ASSISTANT,
+                text = "Start by washing two bowls and taking a breath.",
+                thoughtText = "Keep the step small and gentle.",
+                backendBadge = "On-device · CPU",
+            ),
+        )
+        val markdown = BackupManager.formatChatAsMarkdown(
+            title = "Calm Afternoon Task",
+            messages = messages,
+            createdAt = 1_765_900_000_000L,
+            exportedAt = 1_765_903_600_000L,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+
+        assertTrue(markdown.startsWith("# Calm Afternoon Task"))
+        assertTrue(markdown.contains("- **Started:**"))
+        assertTrue(markdown.contains("- **Exported:**"))
+        assertTrue(markdown.contains("### You"))
+        assertTrue(markdown.contains("Help me organise one calm task."))
+        assertTrue(markdown.contains("### Iris Local (On-device · CPU)"))
+        assertTrue(markdown.contains("Start by washing two bowls and taking a breath."))
+        assertTrue(markdown.contains("<summary>Internal reasoning</summary>"))
+        assertTrue(markdown.contains("Keep the step small and gentle."))
     }
 }

@@ -12,8 +12,10 @@ import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
 import au.iris.local.online.GeminiOnlineClient
 import au.iris.local.safety.PromptPolicy
+import au.iris.local.security.BackupManager
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
+import au.iris.local.security.VaultBackupPayload
 import au.iris.local.ui.theme.IrisThemeOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class AppSection {
@@ -60,7 +63,10 @@ data class IrisUiState(
     val prefs: UserPreferences = UserPreferences(),
     val modelStatus: ModelStatus = ModelStatus.NotInstalled(),
     val engineState: EngineState = EngineState.Idle,
+    val activeChatId: String = UUID.randomUUID().toString(),
+    val activeChatCreatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = defaultWelcomeMessages(),
+    val chatArchive: List<ChatSummary> = emptyList(),
     val isGenerating: Boolean = false,
     val pendingOnlinePrompt: String? = null,
     val evalRunning: Boolean = false,
@@ -80,6 +86,7 @@ private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
     private val chatHistoryStore = ChatHistoryStore(application)
+    private val backupManager = BackupManager(application, securePrefs, chatHistoryStore)
     private val modelManager = ModelManager.getInstance(application)
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
@@ -87,15 +94,28 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     private var generationJob: Job? = null
 
-    private val _uiState = MutableStateFlow(
-        IrisUiState(
-            prefs = securePrefs.loadPreferences(),
-            modelStatus = modelManager.status.value,
-            showLowEnergyHome = securePrefs.loadPreferences().lowEnergyMode,
-            messages = chatHistoryStore.load() ?: defaultWelcomeMessages(),
-        )
-    )
+    private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
+
+    private fun buildInitialState(): IrisUiState {
+        val prefs = securePrefs.loadPreferences()
+        val archive = chatHistoryStore.loadIndex()
+        val latest = archive.firstOrNull()
+        val initialMessages = if (latest != null) {
+            chatHistoryStore.loadChat(latest.id) ?: defaultWelcomeMessages()
+        } else {
+            defaultWelcomeMessages()
+        }
+        return IrisUiState(
+            prefs = prefs,
+            modelStatus = modelManager.status.value,
+            showLowEnergyHome = prefs.lowEnergyMode,
+            activeChatId = latest?.id ?: UUID.randomUUID().toString(),
+            activeChatCreatedAt = latest?.createdAt ?: System.currentTimeMillis(),
+            messages = initialMessages,
+            chatArchive = archive,
+        )
+    }
 
     init {
         viewModelScope.launch {
@@ -108,11 +128,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             _uiState
-                .map { it.messages }
+                .map { Triple(it.activeChatId, it.activeChatCreatedAt, it.messages) }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { messages ->
-                    chatHistoryStore.save(messages)
+                .collect { (chatId, createdAt, messages) ->
+                    val hasUserMessage = messages.any { it.role == ChatRole.USER }
+                    val alreadyArchived = _uiState.value.chatArchive.any { it.id == chatId }
+                    if (hasUserMessage || alreadyArchived) {
+                        chatHistoryStore.saveChat(
+                            chatId = chatId,
+                            messages = messages,
+                            createdAt = createdAt,
+                        )
+                        val refreshed = chatHistoryStore.loadIndex()
+                        _uiState.update { it.copy(chatArchive = refreshed) }
+                    }
                 }
         }
     }
@@ -440,14 +470,259 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearConversation() {
+        startNewChat()
+    }
+
+    fun startNewChat() {
         stopGenerating()
-        val lowEnergy = _uiState.value.prefs.lowEnergyMode
-        val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
+        val currentState = _uiState.value
+        val hasUserMessage = currentState.messages.any { it.role == ChatRole.USER }
+        val alreadyArchived = currentState.chatArchive.any { it.id == currentState.activeChatId }
+        if (hasUserMessage || alreadyArchived) {
+            chatHistoryStore.saveChat(
+                chatId = currentState.activeChatId,
+                messages = currentState.messages,
+                createdAt = currentState.activeChatCreatedAt,
+            )
+        }
+
+        val lowEnergy = currentState.prefs.lowEnergyMode
+        val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
         llmManager.resetConversation(
             systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
             thinkingEnabled = thinking,
         )
-        _uiState.update { it.copy(messages = defaultWelcomeMessages(), isGenerating = false) }
+
+        val newId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val refreshed = chatHistoryStore.loadIndex()
+        _uiState.update {
+            it.copy(
+                activeChatId = newId,
+                activeChatCreatedAt = now,
+                messages = defaultWelcomeMessages(),
+                chatArchive = refreshed,
+                isGenerating = false,
+            )
+        }
+    }
+
+    fun openArchivedChat(chatId: String) {
+        if (chatId == _uiState.value.activeChatId) return
+        stopGenerating()
+        val currentState = _uiState.value
+        if (currentState.messages.any { it.role == ChatRole.USER } ||
+            currentState.chatArchive.any { it.id == currentState.activeChatId }
+        ) {
+            chatHistoryStore.saveChat(
+                chatId = currentState.activeChatId,
+                messages = currentState.messages,
+                createdAt = currentState.activeChatCreatedAt,
+            )
+        }
+
+        val loaded = chatHistoryStore.loadChat(chatId)
+        if (loaded == null) {
+            showBanner("Could not load that conversation.")
+            return
+        }
+        val summary = chatHistoryStore.loadIndex().firstOrNull { it.id == chatId }
+        val lowEnergy = currentState.prefs.lowEnergyMode
+        val thinking = currentState.prefs.thinkingEnabled && !lowEnergy
+        llmManager.resetConversation(
+            systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
+            thinkingEnabled = thinking,
+        )
+
+        _uiState.update {
+            it.copy(
+                activeChatId = chatId,
+                activeChatCreatedAt = summary?.createdAt ?: System.currentTimeMillis(),
+                messages = loaded,
+                chatArchive = chatHistoryStore.loadIndex(),
+                isGenerating = false,
+            )
+        }
+    }
+
+    fun deleteArchivedChat(chatId: String) {
+        val deletingActive = chatId == _uiState.value.activeChatId
+        if (deletingActive) {
+            stopGenerating()
+            val lowEnergy = _uiState.value.prefs.lowEnergyMode
+            val thinking = _uiState.value.prefs.thinkingEnabled && !lowEnergy
+            llmManager.resetConversation(
+                systemPrompt = PromptPolicy.buildSystemPrompt(lowEnergy),
+                thinkingEnabled = thinking,
+            )
+        }
+        chatHistoryStore.deleteChat(chatId)
+        val refreshed = chatHistoryStore.loadIndex()
+        _uiState.update { state ->
+            if (deletingActive) {
+                state.copy(
+                    activeChatId = UUID.randomUUID().toString(),
+                    activeChatCreatedAt = System.currentTimeMillis(),
+                    messages = defaultWelcomeMessages(),
+                    chatArchive = refreshed,
+                    isGenerating = false,
+                )
+            } else {
+                state.copy(chatArchive = refreshed)
+            }
+        }
+    }
+
+    fun buildChatExportContent(
+        chatId: String?,
+        encrypted: Boolean,
+        password: String = "",
+    ): Pair<String, String> {
+        val state = _uiState.value
+        val isActive = chatId == null || chatId == state.activeChatId
+        val messages = if (isActive) {
+            state.messages
+        } else {
+            chatHistoryStore.loadChat(chatId!!) ?: emptyList()
+        }
+        val summary = if (!isActive) {
+            state.chatArchive.firstOrNull { it.id == chatId }
+        } else {
+            null
+        }
+        val title = summary?.title ?: ChatHistoryStore.deriveTitle(messages)
+        val createdAt = summary?.createdAt ?: state.activeChatCreatedAt
+        val updatedAt = summary?.updatedAt ?: System.currentTimeMillis()
+        val resolvedId = chatId ?: state.activeChatId
+
+        return if (encrypted) {
+            val fileName = BackupManager.chatExportFileName(title, "irisbackup")
+            val content = backupManager.createEncryptedChatBackup(
+                chatId = resolvedId,
+                title = title,
+                messages = messages,
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+                password = password,
+            )
+            fileName to content
+        } else {
+            val fileName = BackupManager.chatExportFileName(title, "md")
+            val content = BackupManager.formatChatAsMarkdown(
+                title = title,
+                messages = messages,
+                createdAt = createdAt,
+            )
+            fileName to content
+        }
+    }
+
+    fun saveExportContentToUri(uri: Uri, content: String, successMessage: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = backupManager.writeToUri(uri, content)
+            withContext(Dispatchers.Main) {
+                if (result.isSuccess) {
+                    showBanner(successMessage)
+                } else {
+                    showBanner("Could not save file: ${result.exceptionOrNull()?.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
+
+    fun stageShareExportFile(
+        fileName: String,
+        content: String,
+        onReady: (Uri) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = backupManager.writeShareExportFile(fileName, content)
+            withContext(Dispatchers.Main) {
+                result.onSuccess(onReady).onFailure { err ->
+                    showBanner("Could not prepare share file: ${err.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
+
+    fun buildEncryptedVaultAsync(
+        password: String,
+        onReady: (String) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            // Ensure active chat is persisted before bundling.
+            val currentState = _uiState.value
+            if (currentState.messages.any { it.role == ChatRole.USER } ||
+                currentState.chatArchive.any { it.id == currentState.activeChatId }
+            ) {
+                chatHistoryStore.saveChat(
+                    chatId = currentState.activeChatId,
+                    messages = currentState.messages,
+                    createdAt = currentState.activeChatCreatedAt,
+                )
+            }
+            val vaultJson = backupManager.createEncryptedVault(password)
+            withContext(Dispatchers.Main) {
+                onReady(vaultJson)
+            }
+        }
+    }
+
+    fun decryptVaultFromUri(
+        uri: Uri,
+        password: String,
+        onResult: (Result<VaultBackupPayload>) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawResult = backupManager.readFromUri(uri)
+            val parsed = if (rawResult.isSuccess) {
+                backupManager.decryptVault(rawResult.getOrThrow(), password)
+            } else {
+                Result.failure(rawResult.exceptionOrNull()!!)
+            }
+            withContext(Dispatchers.Main) {
+                onResult(parsed)
+            }
+        }
+    }
+
+    fun applyVaultRestore(
+        payload: VaultBackupPayload,
+        restoreSettings: Boolean,
+        restoreChats: Boolean,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val restoredChatCount = backupManager.applyRestore(
+                payload = payload,
+                restoreSettings = restoreSettings,
+                restoreChats = restoreChats,
+            )
+            val updatedPrefs = securePrefs.loadPreferences()
+            val updatedArchive = chatHistoryStore.loadIndex()
+            val currentState = _uiState.value
+            val shouldLoadRestoredChat = restoreChats &&
+                !currentState.messages.any { it.role == ChatRole.USER } &&
+                updatedArchive.isNotEmpty()
+            val latest = if (shouldLoadRestoredChat) updatedArchive.first() else null
+            val latestMessages = latest?.let { chatHistoryStore.loadChat(it.id) }
+
+            withContext(Dispatchers.Main) {
+                _uiState.update { state ->
+                    state.copy(
+                        prefs = updatedPrefs,
+                        chatArchive = updatedArchive,
+                        activeChatId = latest?.id ?: state.activeChatId,
+                        activeChatCreatedAt = latest?.createdAt ?: state.activeChatCreatedAt,
+                        messages = latestMessages ?: state.messages,
+                        statusBanner = buildString {
+                            append("Vault restored")
+                            if (restoreSettings) append(" · Settings updated")
+                            if (restoreChats) append(" · $restoredChatCount chat(s) imported")
+                        },
+                    )
+                }
+            }
+        }
     }
 
     fun requestAskGeminiOnline(prompt: String) {

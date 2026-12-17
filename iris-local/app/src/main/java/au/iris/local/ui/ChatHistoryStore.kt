@@ -6,19 +6,181 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+data class ChatSummary(
+    val id: String,
+    val title: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val messageCount: Int,
+    val preview: String,
+)
+
+data class ArchivedChat(
+    val summary: ChatSummary,
+    val messages: List<ChatMessage>,
+)
+
 /**
- * Persists chat messages as a local JSON file in [Context.getFilesDir]
- * so conversations survive app switches and process restarts.
+ * Persists multiple chat sessions under [Context.getFilesDir]/chats/
+ * with an atomic chats_index.json manifest, migrating any legacy
+ * iris_chat_history.json file on first load.
  */
 class ChatHistoryStore(context: Context) {
-    private val historyFile = File(context.applicationContext.filesDir, FILE_NAME)
-    private val tempFile = File(context.applicationContext.filesDir, "$FILE_NAME.tmp")
+    private val appContext = context.applicationContext
+    private val chatsDir = File(appContext.filesDir, CHATS_DIR_NAME)
+    private val indexFile = File(chatsDir, INDEX_FILE_NAME)
+    private val legacyHistoryFile = File(appContext.filesDir, LEGACY_FILE_NAME)
     private val ioLock = Any()
 
-    fun load(): List<ChatMessage>? = synchronized(ioLock) {
-        if (!historyFile.exists() || !historyFile.isFile) return null
+    fun loadIndex(): List<ChatSummary> = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        return readIndexLocked().sortedByDescending { it.updatedAt }
+    }
+
+    fun loadChat(chatId: String): List<ChatMessage>? = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        return readChatFileLocked(chatId)
+    }
+
+    fun saveChat(
+        chatId: String,
+        messages: List<ChatMessage>,
+        createdAt: Long? = null,
+        updatedAt: Long? = null,
+    ): ChatSummary = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        val now = System.currentTimeMillis()
+        val existingIndex = readIndexLocked().toMutableList()
+        val existingIdx = existingIndex.indexOfFirst { it.id == chatId }
+        val resolvedCreatedAt = if (existingIdx >= 0) {
+            existingIndex[existingIdx].createdAt
+        } else {
+            createdAt ?: now
+        }
+        val resolvedUpdatedAt = updatedAt ?: now
+        val summary = ChatSummary(
+            id = chatId,
+            title = deriveTitle(messages),
+            createdAt = resolvedCreatedAt,
+            updatedAt = resolvedUpdatedAt,
+            messageCount = messages.size,
+            preview = derivePreview(messages),
+        )
+
+        try {
+            chatsDir.mkdirs()
+            val chatFile = chatFileFor(chatId)
+            writeAtomically(chatFile, encodeMessages(messages))
+
+            if (existingIdx >= 0) {
+                existingIndex[existingIdx] = summary
+            } else {
+                existingIndex.add(summary)
+            }
+            writeAtomically(indexFile, encodeIndex(existingIndex.sortedByDescending { it.updatedAt }))
+        } catch (_: Exception) {
+            // Best-effort local persistence; never crash the UI on storage errors.
+        }
+        return summary
+    }
+
+    fun deleteChat(chatId: String) = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        try {
+            chatFileFor(chatId).delete()
+            val updated = readIndexLocked().filterNot { it.id == chatId }
+            chatsDir.mkdirs()
+            writeAtomically(indexFile, encodeIndex(updated.sortedByDescending { it.updatedAt }))
+        } catch (_: Exception) {
+            // Best-effort local persistence.
+        }
+    }
+
+    fun exportAllChats(): List<ArchivedChat> = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        val summaries = readIndexLocked().sortedByDescending { it.updatedAt }
+        summaries.mapNotNull { summary ->
+            val msgs = readChatFileLocked(summary.id) ?: return@mapNotNull null
+            ArchivedChat(summary = summary, messages = msgs)
+        }
+    }
+
+    fun importChats(chats: List<ArchivedChat>): Int = synchronized(ioLock) {
+        migrateLegacyIfNeededLocked()
+        if (chats.isEmpty()) return 0
+        chatsDir.mkdirs()
+        val indexMap = readIndexLocked().associateBy { it.id }.toMutableMap()
+        var importedCount = 0
+
+        for (chat in chats) {
+            if (chat.messages.isEmpty()) continue
+            val existing = indexMap[chat.summary.id]
+            if (existing != null && existing.updatedAt > chat.summary.updatedAt) {
+                continue
+            }
+            val summary = chat.summary.copy(
+                title = chat.summary.title.ifBlank { deriveTitle(chat.messages) },
+                messageCount = chat.messages.size,
+                preview = chat.summary.preview.ifBlank { derivePreview(chat.messages) },
+            )
+            writeAtomically(chatFileFor(summary.id), encodeMessages(chat.messages))
+            indexMap[summary.id] = summary
+            importedCount++
+        }
+
+        val sorted = indexMap.values.sortedByDescending { it.updatedAt }
+        writeAtomically(indexFile, encodeIndex(sorted))
+        return importedCount
+    }
+
+    private fun migrateLegacyIfNeededLocked() {
+        if (!legacyHistoryFile.exists() || !legacyHistoryFile.isFile) return
+        try {
+            val raw = legacyHistoryFile.readText(Charsets.UTF_8)
+            if (raw.isNotBlank()) {
+                val messages = decodeMessages(raw)
+                if (messages.isNotEmpty() && messages.any { it.role == ChatRole.USER }) {
+                    val timestamp = legacyHistoryFile.lastModified().takeIf { it > 0L }
+                        ?: System.currentTimeMillis()
+                    val chatId = UUID.randomUUID().toString()
+                    chatsDir.mkdirs()
+                    writeAtomically(chatFileFor(chatId), encodeMessages(messages))
+                    val existing = readIndexLocked().toMutableList()
+                    existing.add(
+                        ChatSummary(
+                            id = chatId,
+                            title = deriveTitle(messages),
+                            createdAt = timestamp,
+                            updatedAt = timestamp,
+                            messageCount = messages.size,
+                            preview = derivePreview(messages),
+                        )
+                    )
+                    writeAtomically(indexFile, encodeIndex(existing.sortedByDescending { it.updatedAt }))
+                }
+            }
+            legacyHistoryFile.delete()
+        } catch (_: Exception) {
+            // Leave legacy file intact if migration fails unexpectedly.
+        }
+    }
+
+    private fun readIndexLocked(): List<ChatSummary> {
+        if (!indexFile.exists() || !indexFile.isFile) return emptyList()
         return try {
-            val raw = historyFile.readText(Charsets.UTF_8)
+            val raw = indexFile.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return emptyList()
+            decodeIndex(raw)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun readChatFileLocked(chatId: String): List<ChatMessage>? {
+        val file = chatFileFor(chatId)
+        if (!file.exists() || !file.isFile) return null
+        return try {
+            val raw = file.readText(Charsets.UTF_8)
             if (raw.isBlank()) return null
             decodeMessages(raw).takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
@@ -26,18 +188,55 @@ class ChatHistoryStore(context: Context) {
         }
     }
 
-    fun save(messages: List<ChatMessage>) = synchronized(ioLock) {
-        try {
-            historyFile.parentFile?.mkdirs()
-            val json = encodeMessages(messages)
-            tempFile.writeText(json, Charsets.UTF_8)
-            if (!tempFile.renameTo(historyFile)) {
-                historyFile.writeText(json, Charsets.UTF_8)
-                tempFile.delete()
-            }
-        } catch (_: Exception) {
-            // Best-effort local persistence; never crash the UI on storage errors.
+    private fun chatFileFor(chatId: String): File {
+        val safeId = chatId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(chatsDir, "$safeId.json")
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        temp.writeText(content, Charsets.UTF_8)
+        if (!temp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            temp.delete()
         }
+    }
+
+    internal fun encodeIndex(summaries: List<ChatSummary>): String {
+        val array = JSONArray()
+        for (item in summaries) {
+            val obj = JSONObject().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("createdAt", item.createdAt)
+                put("updatedAt", item.updatedAt)
+                put("messageCount", item.messageCount)
+                put("preview", item.preview)
+            }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    internal fun decodeIndex(json: String): List<ChatSummary> {
+        val array = JSONArray(json)
+        val result = ArrayList<ChatSummary>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").ifBlank { continue }
+            result.add(
+                ChatSummary(
+                    id = id,
+                    title = obj.optString("title", "Conversation"),
+                    createdAt = obj.optLong("createdAt", 0L),
+                    updatedAt = obj.optLong("updatedAt", 0L),
+                    messageCount = obj.optInt("messageCount", 0),
+                    preview = obj.optString("preview", ""),
+                )
+            )
+        }
+        return result
     }
 
     internal fun encodeMessages(messages: List<ChatMessage>): String {
@@ -95,6 +294,26 @@ class ChatHistoryStore(context: Context) {
     }
 
     companion object {
-        private const val FILE_NAME = "iris_chat_history.json"
+        private const val CHATS_DIR_NAME = "chats"
+        private const val INDEX_FILE_NAME = "chats_index.json"
+        private const val LEGACY_FILE_NAME = "iris_chat_history.json"
+
+        fun deriveTitle(messages: List<ChatMessage>): String {
+            val firstUser = messages.firstOrNull { it.role == ChatRole.USER && it.text.isNotBlank() }
+                ?.text
+                ?.trim()
+                ?.replace(Regex("\\s+"), " ")
+                ?: return "Conversation"
+            return if (firstUser.length <= 48) firstUser else firstUser.take(45).trimEnd() + "..."
+        }
+
+        fun derivePreview(messages: List<ChatMessage>): String {
+            val lastText = messages.lastOrNull { it.text.isNotBlank() }
+                ?.text
+                ?.trim()
+                ?.replace(Regex("\\s+"), " ")
+                ?: return ""
+            return if (lastText.length <= 80) lastText else lastText.take(77).trimEnd() + "..."
+        }
     }
 }

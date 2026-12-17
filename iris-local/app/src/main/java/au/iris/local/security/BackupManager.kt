@@ -1,0 +1,300 @@
+package au.iris.local.security
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import au.iris.local.ui.ArchivedChat
+import au.iris.local.ui.ChatHistoryStore
+import au.iris.local.ui.ChatMessage
+import au.iris.local.ui.ChatRole
+import au.iris.local.ui.ChatSummary
+import au.iris.local.ui.theme.IrisThemeOption
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class RestoredSettings(
+    val themeOption: IrisThemeOption,
+    val bodyFontSizeSp: Int,
+    val lowEnergyMode: Boolean,
+    val thinkingEnabled: Boolean,
+    val geminiApiKey: String?,
+)
+
+data class VaultBackupPayload(
+    val version: Int,
+    val exportedAt: Long,
+    val settings: RestoredSettings?,
+    val chats: List<ArchivedChat>,
+    val memoryCount: Int,
+)
+
+/**
+ * Handles encrypted .irisvault backup/restore, single-chat .md / .irisbackup exports,
+ * SAF document I/O, and FileProvider staging for Android Share Sheet.
+ */
+class BackupManager(
+    context: Context,
+    private val securePrefs: SecurePrefs,
+    private val chatHistoryStore: ChatHistoryStore,
+) {
+    private val appContext = context.applicationContext
+
+    fun createEncryptedVault(password: String): String {
+        val prefs = securePrefs.loadPreferences()
+        val apiKey = securePrefs.getGeminiApiKey()
+        val chats = chatHistoryStore.exportAllChats()
+
+        val settingsJson = JSONObject().apply {
+            put("themeOption", prefs.themeOption.name)
+            put("bodyFontSizeSp", prefs.bodyFontSizeSp)
+            put("lowEnergyMode", prefs.lowEnergyMode)
+            put("thinkingEnabled", prefs.thinkingEnabled)
+            put("geminiApiKey", apiKey ?: JSONObject.NULL)
+        }
+
+        val chatsArray = JSONArray()
+        for (chat in chats) {
+            val chatObj = JSONObject().apply {
+                put("id", chat.summary.id)
+                put("title", chat.summary.title)
+                put("createdAt", chat.summary.createdAt)
+                put("updatedAt", chat.summary.updatedAt)
+                put("messageCount", chat.summary.messageCount)
+                put("preview", chat.summary.preview)
+                put("messages", JSONArray(chatHistoryStore.encodeMessages(chat.messages)))
+            }
+            chatsArray.put(chatObj)
+        }
+
+        val root = JSONObject().apply {
+            put("version", VAULT_VERSION)
+            put("exportedAt", System.currentTimeMillis())
+            put("settings", settingsJson)
+            put("chats", chatsArray)
+            // Phase 2 memory placeholder
+            put("memory", JSONArray())
+        }
+
+        return VaultCrypto.encrypt(root.toString(), password)
+    }
+
+    fun decryptVault(envelopeJson: String, password: String): Result<VaultBackupPayload> {
+        val decrypted = VaultCrypto.decrypt(envelopeJson, password)
+        if (decrypted.isFailure) {
+            return Result.failure(decrypted.exceptionOrNull()!!)
+        }
+
+        return try {
+            val root = JSONObject(decrypted.getOrThrow())
+            val version = root.optInt("version", VAULT_VERSION)
+            val exportedAt = root.optLong("exportedAt", 0L)
+
+            val settingsObj = root.optJSONObject("settings")
+            val settings = settingsObj?.let { s ->
+                val themeName = s.optString("themeOption", IrisThemeOption.SYSTEM_DEFAULT.name)
+                val theme = runCatching { IrisThemeOption.valueOf(themeName) }
+                    .getOrDefault(IrisThemeOption.SYSTEM_DEFAULT)
+                val fontSize = s.optInt("bodyFontSizeSp", 18).coerceIn(16, 22)
+                val lowEnergy = s.optBoolean("lowEnergyMode", false)
+                val thinking = s.optBoolean("thinkingEnabled", false)
+                val apiKey = if (s.isNull("geminiApiKey")) {
+                    null
+                } else {
+                    s.optString("geminiApiKey", "").trim().takeIf { it.isNotEmpty() }
+                }
+                RestoredSettings(
+                    themeOption = theme,
+                    bodyFontSizeSp = fontSize,
+                    lowEnergyMode = lowEnergy,
+                    thinkingEnabled = thinking,
+                    geminiApiKey = apiKey,
+                )
+            }
+
+            val chatsArray = root.optJSONArray("chats") ?: JSONArray()
+            val chats = ArrayList<ArchivedChat>(chatsArray.length())
+            for (i in 0 until chatsArray.length()) {
+                val obj = chatsArray.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { continue }
+                val messagesJson = obj.optJSONArray("messages")?.toString() ?: "[]"
+                val messages = chatHistoryStore.decodeMessages(messagesJson)
+                if (messages.isEmpty()) continue
+                val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                val updatedAt = obj.optLong("updatedAt", createdAt)
+                val title = obj.optString("title", "")
+                    .ifBlank { ChatHistoryStore.deriveTitle(messages) }
+                val preview = obj.optString("preview", "")
+                    .ifBlank { ChatHistoryStore.derivePreview(messages) }
+                chats.add(
+                    ArchivedChat(
+                        summary = ChatSummary(
+                            id = id,
+                            title = title,
+                            createdAt = createdAt,
+                            updatedAt = updatedAt,
+                            messageCount = messages.size,
+                            preview = preview,
+                        ),
+                        messages = messages,
+                    )
+                )
+            }
+
+            val memoryCount = root.optJSONArray("memory")?.length() ?: 0
+            Result.success(
+                VaultBackupPayload(
+                    version = version,
+                    exportedAt = exportedAt,
+                    settings = settings,
+                    chats = chats,
+                    memoryCount = memoryCount,
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(VaultDecryptionException("Incorrect password or corrupted backup file", e))
+        }
+    }
+
+    fun applyRestore(
+        payload: VaultBackupPayload,
+        restoreSettings: Boolean,
+        restoreChats: Boolean,
+    ): Int {
+        if (restoreSettings && payload.settings != null) {
+            val s = payload.settings
+            securePrefs.saveTheme(s.themeOption)
+            securePrefs.saveBodyFontSizeSp(s.bodyFontSizeSp)
+            securePrefs.saveLowEnergyMode(s.lowEnergyMode)
+            securePrefs.saveThinkingEnabled(s.thinkingEnabled)
+            if (!s.geminiApiKey.isNullOrBlank()) {
+                securePrefs.saveGeminiApiKey(s.geminiApiKey)
+            }
+        }
+        return if (restoreChats && payload.chats.isNotEmpty()) {
+            chatHistoryStore.importChats(payload.chats)
+        } else {
+            0
+        }
+    }
+
+    fun createEncryptedChatBackup(
+        chatId: String,
+        title: String,
+        messages: List<ChatMessage>,
+        createdAt: Long,
+        updatedAt: Long,
+        password: String,
+    ): String {
+        val payload = JSONObject().apply {
+            put("version", VAULT_VERSION)
+            put("type", "iris_chat_backup")
+            put("exportedAt", System.currentTimeMillis())
+            put("id", chatId)
+            put("title", title)
+            put("createdAt", createdAt)
+            put("updatedAt", updatedAt)
+            put("messages", JSONArray(chatHistoryStore.encodeMessages(messages)))
+        }
+        return VaultCrypto.encrypt(payload.toString(), password)
+    }
+
+    fun writeToUri(uri: Uri, content: String): Result<Unit> = runCatching {
+        appContext.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: error("Could not open destination file for writing.")
+    }
+
+    fun readFromUri(uri: Uri): Result<String> = runCatching {
+        appContext.contentResolver.openInputStream(uri)?.use { input ->
+            input.bufferedReader(Charsets.UTF_8).readText()
+        } ?: error("Could not open selected backup file.")
+    }
+
+    fun writeShareExportFile(fileName: String, content: String): Result<Uri> = runCatching {
+        val exportsDir = File(appContext.cacheDir, EXPORTS_DIR).apply { mkdirs() }
+        val target = File(exportsDir, fileName)
+        target.writeText(content, Charsets.UTF_8)
+        FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.fileprovider",
+            target,
+        )
+    }
+
+    companion object {
+        private const val VAULT_VERSION = 1
+        private const val EXPORTS_DIR = "exports"
+        private val dateFormatter: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+        private val timestampFormatter: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+
+        fun vaultFileName(nowMs: Long = System.currentTimeMillis()): String {
+            val date = Instant.ofEpochMilli(nowMs)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .format(dateFormatter)
+            return "iris-vault-$date.irisvault"
+        }
+
+        fun chatExportFileName(title: String, extension: String): String {
+            val slug = title.lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]+"), "-")
+                .trim('-')
+                .take(40)
+                .ifBlank { "iris-chat" }
+            val ext = extension.trimStart('.')
+            return "$slug.$ext"
+        }
+
+        fun formatChatAsMarkdown(
+            title: String,
+            messages: List<ChatMessage>,
+            createdAt: Long? = null,
+            exportedAt: Long = System.currentTimeMillis(),
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): String {
+            val sb = StringBuilder()
+            sb.append("# ").append(title.ifBlank { "Iris Local Conversation" }).append("\n\n")
+            if (createdAt != null && createdAt > 0L) {
+                val createdStr = Instant.ofEpochMilli(createdAt)
+                    .atZone(zoneId)
+                    .format(timestampFormatter)
+                sb.append("- **Started:** ").append(createdStr).append("\n")
+            }
+            val exportedStr = Instant.ofEpochMilli(exportedAt)
+                .atZone(zoneId)
+                .format(timestampFormatter)
+            sb.append("- **Exported:** ").append(exportedStr).append("\n\n")
+            sb.append("---\n\n")
+
+            for (msg in messages) {
+                if (msg.text.isBlank()) continue
+                val speaker = when (msg.role) {
+                    ChatRole.USER -> "You"
+                    ChatRole.ASSISTANT -> "Iris Local"
+                    ChatRole.NOTICE -> "Notice"
+                }
+                val badge = msg.backendBadge?.takeIf { it.isNotBlank() }
+                sb.append("### ").append(speaker)
+                if (badge != null) {
+                    sb.append(" (").append(badge).append(")")
+                }
+                sb.append("\n\n")
+                sb.append(msg.text.trim()).append("\n\n")
+                if (msg.thoughtText.isNotBlank()) {
+                    sb.append("<details>\n<summary>Internal reasoning</summary>\n\n")
+                    sb.append(msg.thoughtText.trim()).append("\n\n")
+                    sb.append("</details>\n\n")
+                }
+            }
+            return sb.toString().trimEnd() + "\n"
+        }
+    }
+}

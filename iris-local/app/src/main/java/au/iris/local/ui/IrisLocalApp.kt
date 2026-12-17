@@ -2,9 +2,17 @@ package au.iris.local.ui
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.EditText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -28,7 +36,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +43,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -44,17 +52,21 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -66,6 +78,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,14 +88,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -92,8 +107,14 @@ import au.iris.local.llm.EngineState
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.Sha256Verifier
+import au.iris.local.security.BackupManager
+import au.iris.local.security.VaultBackupPayload
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -191,7 +212,12 @@ fun IrisLocalApp(
                             state = state,
                             onSendMessage = viewModel::sendLocalMessage,
                             onStopGenerating = viewModel::stopGenerating,
-                            onClearChat = viewModel::clearConversation,
+                            onNewChat = viewModel::startNewChat,
+                            onOpenChat = viewModel::openArchivedChat,
+                            onDeleteChat = viewModel::deleteArchivedChat,
+                            onBuildExport = viewModel::buildChatExportContent,
+                            onSaveExportToUri = viewModel::saveExportContentToUri,
+                            onStageShareExport = viewModel::stageShareExportFile,
                             onRequestGeminiOnline = viewModel::requestAskGeminiOnline,
                             onOpenModelSetup = { viewModel.selectSection(AppSection.MODEL_SETUP) },
                             onReturnToLowEnergyHome = viewModel::openLowEnergyHome,
@@ -224,6 +250,11 @@ fun IrisLocalApp(
                             onFontSizeChanged = viewModel::setBodyFontSizeSp,
                             onThinkingChanged = viewModel::setThinkingEnabled,
                             onSaveGeminiKey = viewModel::saveGeminiApiKey,
+                            onBuildEncryptedVault = viewModel::buildEncryptedVaultAsync,
+                            onSaveVaultToUri = viewModel::saveExportContentToUri,
+                            onStageShareVault = viewModel::stageShareExportFile,
+                            onDecryptVaultFromUri = viewModel::decryptVaultFromUri,
+                            onApplyVaultRestore = viewModel::applyVaultRestore,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
                         )
                     }
@@ -619,20 +650,28 @@ private fun TodaysOneThingDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatScreen(
     state: IrisUiState,
     onSendMessage: (String) -> Unit,
     onStopGenerating: () -> Unit,
-    onClearChat: () -> Unit,
+    onNewChat: () -> Unit,
+    onOpenChat: (String) -> Unit,
+    onDeleteChat: (String) -> Unit,
+    onBuildExport: (chatId: String?, encrypted: Boolean, password: String) -> Pair<String, String>,
+    onSaveExportToUri: (Uri, String, String) -> Unit,
+    onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
     onRequestGeminiOnline: (String) -> Unit,
     onOpenModelSetup: () -> Unit,
     onReturnToLowEnergyHome: () -> Unit,
     onVoiceInputUnavailable: () -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
-    var showClearDialog by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var exportTargetChat by remember { mutableStateOf<Pair<String?, String>?>(null) }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
 
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -670,7 +709,7 @@ private fun ChatScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val statusLabel = when {
                     state.modelStatus !is ModelStatus.Ready -> "Model not installed"
@@ -705,7 +744,19 @@ private fun ChatScreen(
                     }
                 }
                 TextButton(
-                    onClick = { showClearDialog = true },
+                    onClick = { showHistorySheet = true },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("History")
+                }
+                TextButton(
+                    onClick = onNewChat,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("New chat")
@@ -738,27 +789,18 @@ private fun ChatScreen(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            NativeSpellcheckEditText(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = {
-                    Text(
-                        if (state.prefs.lowEnergyMode) {
-                            "A short note is plenty..."
-                        } else {
-                            "Write calmly here..."
-                        }
-                    )
+                hint = if (state.prefs.lowEnergyMode) {
+                    "A short note is plenty..."
+                } else {
+                    "Write calmly here..."
                 },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    autoCorrectEnabled = true,
-                    keyboardType = KeyboardType.Text,
-                ),
+                textSizeSp = state.prefs.bodyFontSizeSp.toFloat(),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 52.dp),
-                maxLines = 5,
             )
 
             IconButton(
@@ -809,14 +851,287 @@ private fun ChatScreen(
         }
     }
 
-    if (showClearDialog) {
+    if (showHistorySheet) {
+        ChatHistoryBottomSheet(
+            chats = state.chatArchive,
+            activeChatId = state.activeChatId,
+            onDismiss = { showHistorySheet = false },
+            onOpenChat = { chatId ->
+                showHistorySheet = false
+                onOpenChat(chatId)
+            },
+            onExportActiveChat = {
+                val activeTitle = ChatHistoryStore.deriveTitle(state.messages)
+                exportTargetChat = null to activeTitle
+            },
+            onExportChat = { summary ->
+                exportTargetChat = summary.id to summary.title
+            },
+            onDeleteChat = onDeleteChat,
+        )
+    }
+
+    val currentExport = exportTargetChat
+    if (currentExport != null) {
+        ExportChatDialog(
+            chatId = currentExport.first,
+            chatTitle = currentExport.second,
+            context = context,
+            onDismiss = { exportTargetChat = null },
+            onBuildExport = onBuildExport,
+            onSaveExportToUri = onSaveExportToUri,
+            onStageShareExport = onStageShareExport,
+        )
+    }
+}
+
+@Composable
+private fun NativeSpellcheckEditText(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    textSizeSp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val outlineColor = MaterialTheme.colorScheme.outline.toArgb()
+    val surfaceColor = MaterialTheme.colorScheme.surface.toArgb()
+    val density = LocalDensity.current
+    val cornerRadiusPx = with(density) { 12.dp.toPx() }
+    val strokeWidthPx = with(density) { 1.dp.toPx().roundToInt().coerceAtLeast(1) }
+    val horizontalPadPx = with(density) { 14.dp.toPx().roundToInt() }
+    val verticalPadPx = with(density) { 12.dp.toPx().roundToInt() }
+
+    val latestOnValueChange = remember { mutableStateOf(onValueChange) }
+    latestOnValueChange.value = onValueChange
+    val isProgrammaticUpdate = remember { mutableStateOf(false) }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            EditText(ctx).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or
+                    InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                maxLines = 4
+                isSingleLine = false
+                setHorizontallyScrolling(false)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(horizontalPadPx, verticalPadPx, horizontalPadPx, verticalPadPx)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = cornerRadiusPx
+                    setColor(surfaceColor)
+                    setStroke(strokeWidthPx, outlineColor)
+                }
+                setText(value)
+                setSelection(value.length)
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: Editable?) {
+                        if (!isProgrammaticUpdate.value) {
+                            latestOnValueChange.value(s?.toString().orEmpty())
+                        }
+                    }
+                })
+            }
+        },
+        update = { editText ->
+            editText.hint = hint
+            editText.setTextColor(textColor)
+            editText.setHintTextColor(hintColor)
+            editText.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            (editText.background as? GradientDrawable)?.apply {
+                setColor(surfaceColor)
+                setStroke(strokeWidthPx, outlineColor)
+            }
+            if (editText.text?.toString() != value) {
+                isProgrammaticUpdate.value = true
+                editText.setText(value)
+                editText.setSelection(value.length)
+                isProgrammaticUpdate.value = false
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatHistoryBottomSheet(
+    chats: List<ChatSummary>,
+    activeChatId: String,
+    onDismiss: () -> Unit,
+    onOpenChat: (String) -> Unit,
+    onExportActiveChat: () -> Unit,
+    onExportChat: (ChatSummary) -> Unit,
+    onDeleteChat: (String) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pendingDeleteChat by remember { mutableStateOf<ChatSummary?>(null) }
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Chat History",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                FilledTonalButton(
+                    onClick = onExportActiveChat,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export current")
+                }
+            }
+
+            if (chats.isEmpty()) {
+                Text(
+                    text = "No saved conversations yet. Your chats are archived automatically once you send a message.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                ) {
+                    items(chats, key = { it.id }) { summary ->
+                        val isActive = summary.id == activeChatId
+                        val formattedTime = remember(summary.updatedAt) {
+                            Instant.ofEpochMilli(summary.updatedAt)
+                                .atZone(ZoneId.systemDefault())
+                                .format(dateFormatter)
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isActive) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = summary.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isActive) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "Active",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "$formattedTime · ${summary.messageCount} messages",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (summary.preview.isNotBlank()) {
+                                    Text(
+                                        text = summary.preview,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (!isActive) {
+                                        Button(
+                                            onClick = { onOpenChat(summary.id) },
+                                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                        ) {
+                                            Text("Open")
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onExportChat(summary) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) {
+                                        Text("Export")
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = { pendingDeleteChat = summary },
+                                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete chat",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val toDelete = pendingDeleteChat
+    if (toDelete != null) {
         AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("Start a fresh conversation?") },
-            text = { Text("This clears the current chat messages from the screen.") },
+            onDismissRequest = { pendingDeleteChat = null },
+            title = { Text("Delete saved chat?") },
+            text = { Text("\"${toDelete.title}\" will be permanently removed from this device.") },
             dismissButton = {
                 OutlinedButton(
-                    onClick = { showClearDialog = false },
+                    onClick = { pendingDeleteChat = null },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Cancel")
@@ -825,18 +1140,176 @@ private fun ChatScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        showClearDialog = false
-                        onClearChat()
+                        pendingDeleteChat = null
+                        onDeleteChat(toDelete.id)
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                     modifier = Modifier
                         .padding(start = 12.dp)
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Clear chat")
+                    Text("Delete")
                 }
             },
         )
     }
+}
+
+@Composable
+private fun ExportChatDialog(
+    chatId: String?,
+    chatTitle: String,
+    context: Context,
+    onDismiss: () -> Unit,
+    onBuildExport: (chatId: String?, encrypted: Boolean, password: String) -> Pair<String, String>,
+    onSaveExportToUri: (Uri, String, String) -> Unit,
+    onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
+) {
+    var encrypted by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var pendingSaveContent by remember { mutableStateOf<String?>(null) }
+
+    val createMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        val content = pendingSaveContent
+        pendingSaveContent = null
+        if (uri != null && content != null) {
+            onSaveExportToUri(uri, content, "Markdown chat export saved.")
+            onDismiss()
+        }
+    }
+
+    val createEncryptedLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val content = pendingSaveContent
+        pendingSaveContent = null
+        if (uri != null && content != null) {
+            onSaveExportToUri(uri, content, "Encrypted chat backup saved.")
+            onDismiss()
+        }
+    }
+
+    fun validateAndBuild(): Pair<String, String>? {
+        if (encrypted) {
+            if (password.isEmpty()) {
+                errorText = "Enter a password to encrypt this backup."
+                return null
+            }
+            if (password != confirmPassword) {
+                errorText = "Passwords do not match."
+                return null
+            }
+        }
+        errorText = null
+        return onBuildExport(chatId, encrypted, password)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export Chat") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = chatTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    RadioButton(selected = !encrypted, onClick = { encrypted = false; errorText = null })
+                    Text("Plain Markdown (.md)", modifier = Modifier.weight(1f))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    RadioButton(selected = encrypted, onClick = { encrypted = true; errorText = null })
+                    Text("Password-Protected (.irisbackup)", modifier = Modifier.weight(1f))
+                }
+                if (encrypted) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorText = null },
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; errorText = null },
+                        label = { Text("Confirm password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                errorText?.let { err ->
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val (fileName, content) = validateAndBuild() ?: return@OutlinedButton
+                        val mime = if (encrypted) "application/octet-stream" else "text/markdown"
+                        onStageShareExport(fileName, content) { uri ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = mime
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, chatTitle)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share chat export"))
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Share")
+                }
+                Button(
+                    onClick = {
+                        val (fileName, content) = validateAndBuild() ?: return@Button
+                        pendingSaveContent = content
+                        if (encrypted) {
+                            createEncryptedLauncher.launch(fileName)
+                        } else {
+                            createMarkdownLauncher.launch(fileName)
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save")
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -1403,9 +1876,25 @@ private fun SettingsAndEvalScreen(
     onFontSizeChanged: (Int) -> Unit,
     onThinkingChanged: (Boolean) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
+    onBuildEncryptedVault: (password: String, onReady: (String) -> Unit) -> Unit,
+    onSaveVaultToUri: (Uri, String, String) -> Unit,
+    onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
+    onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
+    onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean) -> Unit,
     onRunPhase1Eval: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
+    var showCreateVaultDialog by remember { mutableStateOf(false) }
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    val context = LocalContext.current
+
+    val openVaultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            restoreUri = uri
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1625,12 +2114,356 @@ private fun SettingsAndEvalScreen(
             }
         }
 
+        // Backup & Restore (.irisvault)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null)
+                    Text(
+                        text = "Backup & Restore",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = "Create a password-protected .irisvault backup of your settings, Gemini API key, and all archived chats, or restore from a saved vault.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { showCreateVaultDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Create Encrypted Backup")
+                }
+                OutlinedButton(
+                    onClick = { openVaultLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Restore from Backup")
+                }
+            }
+        }
+
         // Built-in Phase 1 Eval Runner (iris-eval-v1)
         Phase1EvalCard(
             evalRunning = state.evalRunning,
             progressText = state.evalProgressText,
             report = state.evalReport,
             onRun = onRunPhase1Eval,
+        )
+    }
+
+    if (showCreateVaultDialog) {
+        CreateVaultBackupDialog(
+            context = context,
+            onDismiss = { showCreateVaultDialog = false },
+            onBuildEncryptedVault = onBuildEncryptedVault,
+            onSaveVaultToUri = onSaveVaultToUri,
+            onStageShareVault = onStageShareVault,
+        )
+    }
+
+    val pendingRestoreUri = restoreUri
+    if (pendingRestoreUri != null) {
+        RestoreVaultDialog(
+            uri = pendingRestoreUri,
+            onDismiss = { restoreUri = null },
+            onDecryptVaultFromUri = onDecryptVaultFromUri,
+            onApplyRestore = { payload, restoreSettings, restoreChats ->
+                onApplyVaultRestore(payload, restoreSettings, restoreChats)
+                restoreUri = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun CreateVaultBackupDialog(
+    context: Context,
+    onDismiss: () -> Unit,
+    onBuildEncryptedVault: (password: String, onReady: (String) -> Unit) -> Unit,
+    onSaveVaultToUri: (Uri, String, String) -> Unit,
+    onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var isWorking by remember { mutableStateOf(false) }
+    var pendingSaveContent by remember { mutableStateOf<String?>(null) }
+
+    val createVaultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val content = pendingSaveContent
+        pendingSaveContent = null
+        if (uri != null && content != null) {
+            onSaveVaultToUri(uri, content, "Encrypted vault backup saved.")
+            onDismiss()
+        }
+    }
+
+    fun validate(): Boolean {
+        if (password.isEmpty()) {
+            errorText = "Enter a password to encrypt your vault."
+            return false
+        }
+        if (password != confirmPassword) {
+            errorText = "Passwords do not match."
+            return false
+        }
+        errorText = null
+        return true
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isWorking) onDismiss() },
+        title = { Text("Create Encrypted Backup") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Choose a strong password. You will need this password to restore your vault.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; errorText = null },
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; errorText = null },
+                    label = { Text("Confirm password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (isWorking) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                errorText?.let { err ->
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isWorking,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (!validate()) return@Button
+                        isWorking = true
+                        onBuildEncryptedVault(password) { vaultJson ->
+                            isWorking = false
+                            pendingSaveContent = vaultJson
+                            createVaultLauncher.launch(BackupManager.vaultFileName())
+                        }
+                    },
+                    enabled = !isWorking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save to Phone / Cloud")
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!validate()) return@OutlinedButton
+                        isWorking = true
+                        onBuildEncryptedVault(password) { vaultJson ->
+                            val fileName = BackupManager.vaultFileName()
+                            onStageShareVault(fileName, vaultJson) { uri ->
+                                isWorking = false
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/octet-stream"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, "Share encrypted vault")
+                                )
+                                onDismiss()
+                            }
+                        }
+                    },
+                    enabled = !isWorking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Share (Email, WhatsApp, Messenger...)")
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RestoreVaultDialog(
+    uri: Uri,
+    onDismiss: () -> Unit,
+    onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
+    onApplyRestore: (VaultBackupPayload, Boolean, Boolean) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var isDecrypting by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var decryptedPayload by remember { mutableStateOf<VaultBackupPayload?>(null) }
+    var restoreSettings by remember { mutableStateOf(true) }
+    var restoreChats by remember { mutableStateOf(true) }
+
+    val payload = decryptedPayload
+    if (payload == null) {
+        AlertDialog(
+            onDismissRequest = { if (!isDecrypting) onDismiss() },
+            title = { Text("Restore from Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter the password used to encrypt this .irisvault file.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorText = null },
+                        label = { Text("Backup password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = !isDecrypting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (isDecrypting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    errorText?.let { err ->
+                        Text(
+                            text = err,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isDecrypting,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (password.isEmpty()) {
+                            errorText = "Enter the backup password."
+                            return@Button
+                        }
+                        isDecrypting = true
+                        errorText = null
+                        onDecryptVaultFromUri(uri, password) { result ->
+                            isDecrypting = false
+                            result.onSuccess { decoded ->
+                                decryptedPayload = decoded
+                                restoreSettings = decoded.settings != null
+                                restoreChats = decoded.chats.isNotEmpty()
+                            }.onFailure { err ->
+                                errorText = err.message ?: "Incorrect password or corrupted backup file"
+                            }
+                        }
+                    },
+                    enabled = !isDecrypting,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Decrypt")
+                }
+            },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Choose what to restore") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = restoreSettings,
+                            onCheckedChange = { restoreSettings = it },
+                            enabled = payload.settings != null,
+                        )
+                        Text(
+                            text = "Settings & API Key",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = restoreChats,
+                            onCheckedChange = { restoreChats = it },
+                            enabled = payload.chats.isNotEmpty(),
+                        )
+                        Text(
+                            text = "Chat History (${payload.chats.size} chat${if (payload.chats.size == 1) "" else "s"})",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onApplyRestore(payload, restoreSettings, restoreChats) },
+                    enabled = restoreSettings || restoreChats,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Restore")
+                }
+            },
         )
     }
 }
