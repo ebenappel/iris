@@ -278,7 +278,7 @@ class LocalLlmManager(
 
             var emittedAnyToken = false
             try {
-                activeConv.sendMessageStream(
+                activeConv.sendMessageAsync(
                     text = prompt,
                     maxOutputToken = maxOutputTokens,
                     thinkingConfig = turnThinking,
@@ -331,7 +331,7 @@ class LocalLlmManager(
                             conversation?.takeIf { it.isAlive }
                         } ?: throw t
                         try {
-                            retryConv.sendMessageStream(
+                            retryConv.sendMessageAsync(
                                 text = prompt,
                                 maxOutputToken = maxOutputTokens,
                                 thinkingConfig = turnThinking,
