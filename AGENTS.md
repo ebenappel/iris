@@ -4,7 +4,7 @@
 **All AI agents: never build locally.** Agent quotas are limited; GitHub Actions does the heavy lifting.
 - NEVER run local Android APK builds, `aapt2`, `zipalign`, `apksigner`, `apt-get`, Mono (`mcs`), or headless Chromium/Playwright in agent sessions.
 - Only run fast static checks (e.g. `node --check` on JS, YAML lint).
-- Leave all APK/Windows compilation and verification to `.github/workflows/release-wattle.yml` (auto-runs on merge to `main`).
+- Leave all APK/Windows compilation and verification to `.github/workflows/release-wattle.yml` and `.github/workflows/release-iris-local.yml` (auto-run on merge to `main`).
 - Never touch or commit to `ebenappel/iris-data`.
 
 ## Overview
@@ -14,6 +14,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
 - **Wattle Google Bridge (`bridge/`)**: Source of truth for the Wattle Google Bridge Apps Script (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) covering Gmail, Calendar, Drive, and Contacts/People API, deployed automatically via `clasp` on push to `main`.
 - **Iris Bridge (`iris-bridge.js`)**: Drop-in Shadow DOM FAB + iframe `postMessage` bridge embedded by sibling `https://ebenappel.github.io` apps (e.g., CineVault).
 - **Native wrapper snapshots (`platform/`, `fileworks/platform/`)**: Android WebView Java shells (`au.iris.iris`, `au.iris.fileworks`) and Windows C#/NSIS/PowerShell launchers.
+- **Iris Local (`iris-local/`, `au.iris.local`)**: Side-by-side offline-first Kotlin + Jetpack Compose Material 3 Android companion powered by Google AI Edge LiteRT-LM (`0.20.1`) and Gemma 4 E2B (QAT 4-bit), with `ChatHistoryStore`, `MemoryStore`, `.irisvault` / `.irisbackup` encrypted backups, `DriveSyncClient` HTTPS Google Drive Auto-Save, and Phase 3A **Ask Image** offline vision.
 
 ### Related Repositories
 - `ebenappel/iris-data` (**private**): Encrypted GitHub sync backend for Iris (`core.enc`, `notes.enc`, `chats.enc`). Hardcoded in `index.html`; Iris aborts sync if repo name differs or `private !== true`.
@@ -22,7 +23,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
 - `ebenappel/cinevault`: Loads `../iris/iris-bridge.js` and is indexed by Iris's `syncApps` knowledge feature.
 
 ## Tech Stack & Layout
-- **No build system or package manager**: Zero `package.json`, `Makefile`, or `build.gradle`. Served directly by GitHub Pages from `main` `/`, with GitHub Actions workflows in `.github/workflows/` for releases and Apps Script deployment.
+- **No build system or package manager (root web apps)**: Zero `package.json`, `Makefile`, or root `build.gradle` for the GitHub Pages web apps (`index.html`, `fileworks/`). Served directly by GitHub Pages from `main` `/`, with GitHub Actions workflows in `.github/workflows/` for releases, Apps Script deployment, and the standalone Gradle project inside `iris-local/`.
 - **Web apps**: Vanilla HTML5, CSS3, ES2020+ JS (`'use strict'`), IndexedDB, `localStorage`, Web Crypto API (PBKDF2-SHA256 250k iters + AES-256-GCM + gzip `CompressionStream`), Web Speech & Web Audio APIs, Service Worker (`sw.js`).
 - **Key files and line boundaries** *(avoid reading entire single-file HTMLs blindly!)*:
   - `index.html` (~1.8 MB, ~51.7k lines):
@@ -41,6 +42,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
   - `bridge/`: Wattle Google Bridge Apps Script source (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) for Gmail, Calendar, Drive, and Contacts/People API; deployed automatically via `clasp` on push to `main`.
   - `iris-bridge.js`, `sw.js` (`const C='iris-v4.0.1'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
   - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 40000`, `versionName 4.0.0`).
+  - `iris-local/` (Iris Local Android `au.iris.local`, `versionCode 10001`, `versionName 1.0.0-alpha1`, standalone Gradle + Kotlin 2.4.0 / Compose / LiteRT-LM `0.20.1` project; see `iris-local/README.md`).
 
 ## Commands
 There is no install, build, lint, format, or automated test runner.
@@ -59,8 +61,9 @@ node --check fileworks/v4/fileworks-v4.js
 ```
 
 - **FileWorks built-in self-check**: Open `fileworks/index.html` in a browser → **App status → Run self-check** (`selfCheck()`).
-- **Deployment & CI/CD**: Pushing to `main` deploys directly to GitHub Pages, and two GitHub Actions workflows automate releases and Apps Script deployment:
+- **Deployment & CI/CD**: Pushing to `main` deploys directly to GitHub Pages, and three GitHub Actions workflows automate releases and Apps Script deployment:
   - `.github/workflows/release-wattle.yml`: Runs lightweight JS syntax checks, verifies `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` permissions, builds and permanently signs `Iris-4.0.0.apk` and `FileWorks-4.0.0.apk` (recomputing FileWorks SHA-256 CSP hashes), builds Android/Windows ZIPs, publishes to GitHub Releases (default `wattle-2.0.0`), and optionally notifies via `ntfy.sh`.
+  - `.github/workflows/release-iris-local.yml`: Builds, unit-tests (`testDebugUnitTest assembleRelease`), zipaligns, signs, and verifies `Iris-Local-1.0.0-alpha1.apk` whenever `iris-local/**` or the workflow changes on `main`, publishing to the prerelease tag `iris-local-v1.0.0`.
   - `.github/workflows/deploy-bridge.yml`: Deploys `bridge/` changes automatically via `@google/clasp` using repository secrets (`CLASPRC_JSON`, `BRIDGE_SCRIPT_ID`, `BRIDGE_DEPLOYMENT_ID`), skipping cleanly if secrets are unset.
 
 ## Storage & External APIs
@@ -72,10 +75,10 @@ node --check fileworks/v4/fileworks-v4.js
 ## Critical Gotchas & Invariants
 1. **Always keep `fileworks/FileWorks-logic.txt` in sync with `fileworks/index.html`**: Whenever editing FileWorks logic (`fileworks/index.html` lines `20705–27587`), mirror the exact changes in `fileworks/FileWorks-logic.txt`.
 2. **Do not blindly read full HTML files**: Target only the core line ranges (`index.html` L1–329 & L1393–1965; `fileworks/index.html` L1–225 & L20704–27587) to avoid loading megabytes of vendored libraries and the embedded WattleWrite bundle.
-3. **Keep version stamps synchronized on release**:
+3. **Keep version stamps synchronised on release**:
    - **Iris**: `index.html` (`const VER`), `sw.js` (`const C = 'iris-v...'` — required to bust PWA cache), `platform/Iris.cs`, `platform/AndroidManifest.xml` (`versionCode`/`versionName`), `platform/README.md`.
    - **FileWorks**: `fileworks/index.html` (`<title>`, `const VERSION`, `<template id="license3">`), `fileworks/FileWorks-logic.txt` (`const VERSION`), `fileworks/platform/AndroidManifest.xml`, `fileworks/platform/README.md`.
-4. **Shared native shell**: `Main.java`, `Live.java`, `Pulse.java`, `Tile.java`, `device.js`, `Launch.cs`, `package.nsi`, and `Shortcut.ps1` are shared between `platform/` and `fileworks/platform/` (differing mainly in package name `au.iris.listen` vs `au.iris.fileworks`). Keep shared fixes synchronized.
+4. **Shared native shell**: `Main.java`, `Live.java`, `Pulse.java`, `Tile.java`, `device.js`, `Launch.cs`, `package.nsi`, and `Shortcut.ps1` are shared between `platform/` and `fileworks/platform/` (differing mainly in package name `au.iris.listen` vs `au.iris.fileworks`). Keep shared fixes synchronised.
 5. **Security & privacy invariants**:
    - Preserve `DOMPurify.sanitize(...)` on HTML conversions and HTML-escaping (`esc()`) in Iris's chat markdown renderer (`md()`).
    - Preserve origin checks in `iris-bridge.js` / `index.html` (`postMessage`) and explicit user `confirm()` gates on `iris.ask` and `<action>` execution.
