@@ -62,6 +62,7 @@ function doPost(e) {
             'drive.listFiles',
             'drive.getFile',
             'drive.saveFile',
+            'save_local_chat',
             'contacts.search'
           ]
         });
@@ -88,6 +89,8 @@ function doPost(e) {
         return okResponse_(driveGetFile_(p));
       case 'drive.saveFile':
         return okResponse_(driveSaveFile_(p));
+      case 'save_local_chat':
+        return okResponse_(saveLocalChat_(Object.assign({}, req, p)));
       case 'contacts.search':
         return okResponse_(contactsSearch_(p));
 
@@ -567,6 +570,107 @@ function driveSaveFile_(p) {
 
   const created = folder.createFile(blob);
   return formatSavedDriveFile_(created, false);
+}
+
+/**
+ * Idempotently save or update a local Iris chat Markdown export in Drive
+ * under Apps/Iris/Local Chats (or a specified targetFolder).
+ */
+function saveLocalChat_(p) {
+  const chatId = String(p.chatId || '').trim();
+  if (!chatId) {
+    throw new Error('chatId is required.');
+  }
+
+  const markdown = typeof p.markdown === 'string'
+    ? p.markdown
+    : (typeof p.content === 'string' ? p.content : null);
+  if (markdown === null) {
+    throw new Error('markdown content is required.');
+  }
+
+  const rawFolder = String(p.targetFolder || p.folderPath || 'Apps/Iris/Local Chats').trim();
+  const folderParts = rawFolder
+    .split('/')
+    .map(function (s) { return s.trim(); })
+    .filter(Boolean);
+  const folderPath = folderParts.length ? folderParts.join('/') : 'Apps/Iris/Local Chats';
+  const folder = getOrCreateFolder_(p.folderId, folderPath);
+
+  const fileName = buildLocalChatFileName_(p.updatedAt, p.title, chatId);
+  const marker = 'iris-chat-id:' + chatId;
+  const shortId = sanitizeChatShortId_(chatId);
+  const suffix = '_' + shortId + '.md';
+
+  let existingFile = null;
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const candidate = files.next();
+    if (candidate.isTrashed()) continue;
+    const desc = String(candidate.getDescription() || '');
+    const hasMarker = desc.split('\n').indexOf(marker) !== -1;
+    if (hasMarker || candidate.getName().endsWith(suffix)) {
+      existingFile = candidate;
+      break;
+    }
+  }
+
+  if (existingFile) {
+    existingFile.setContent(markdown);
+    if (existingFile.getName() !== fileName) {
+      existingFile.setName(fileName);
+    }
+    const existingDesc = String(existingFile.getDescription() || '');
+    if (existingDesc.split('\n').indexOf(marker) === -1) {
+      existingFile.setDescription(existingDesc ? existingDesc + '\n' + marker : marker);
+    }
+    return Object.assign(formatSavedDriveFile_(existingFile, true), {
+      folderPath: folderPath,
+      chatId: chatId
+    });
+  }
+
+  const blob = Utilities.newBlob(markdown, 'text/markdown', fileName);
+  const created = folder.createFile(blob);
+  created.setDescription(marker);
+  return Object.assign(formatSavedDriveFile_(created, false), {
+    folderPath: folderPath,
+    chatId: chatId
+  });
+}
+
+function sanitizeChatShortId_(chatId) {
+  const cleaned = String(chatId || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  return (cleaned || 'chat').slice(0, 8);
+}
+
+function buildLocalChatFileName_(updatedAt, title, chatId) {
+  const tz = Session.getScriptTimeZone() || 'Australia/Sydney';
+  let date = new Date();
+  if (typeof updatedAt === 'number' && isFinite(updatedAt) && updatedAt > 0) {
+    date = new Date(updatedAt < 1e12 ? updatedAt * 1000 : updatedAt);
+  } else if (typeof updatedAt === 'string' && updatedAt.trim()) {
+    const numeric = Number(updatedAt.trim());
+    if (isFinite(numeric) && numeric > 0) {
+      date = new Date(numeric < 1e12 ? numeric * 1000 : numeric);
+    } else {
+      const parsed = new Date(updatedAt.trim());
+      if (!isNaN(parsed.getTime())) {
+        date = parsed;
+      }
+    }
+  }
+  const datePart = Utilities.formatDate(date, tz, 'yyyy-MM-dd');
+
+  const safeTitle = String(title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '') || 'iris-chat';
+
+  const shortId = sanitizeChatShortId_(chatId);
+  return datePart + '_' + safeTitle + '_' + shortId + '.md';
 }
 
 /* --- CONTACTS --- */
