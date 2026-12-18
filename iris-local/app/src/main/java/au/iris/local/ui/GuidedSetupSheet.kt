@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,12 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import au.iris.local.model.ModelStatus
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
 
 @Composable
 fun GuidedSetupDialog(
     initialName: String,
     initialLowEnergyDefault: Boolean,
     modelStatus: ModelStatus,
+    themeComfortSettings: IrisThemeComfortSettings = IrisThemeComfortSettings(),
     onOpenModelSetup: () -> Unit,
     onOpenBackupGuide: () -> Unit,
     onComplete: (preferredName: String, lowEnergyDefault: Boolean) -> Unit,
@@ -43,6 +47,10 @@ fun GuidedSetupDialog(
     var step by remember { mutableIntStateOf(1) }
     var preferredName by remember { mutableStateOf(initialName) }
     var lowEnergyDefault by remember { mutableStateOf(initialLowEnergyDefault) }
+    val themeSpec = IrisThemeCatalog.specFor(
+        id = themeComfortSettings.activeTheme,
+        littleVikingAuroraNight = themeComfortSettings.littleVikingAuroraNight,
+    )
 
     AlertDialog(
         onDismissRequest = onSkip,
@@ -57,6 +65,20 @@ fun GuidedSetupDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                IrisHeaderSceneryBanner(themeSpec = themeSpec) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Step $step of 4",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                        )
+                        LinearProgressIndicator(
+                            progress = { step / 4f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
                 when (step) {
                     1 -> {
                         Text(

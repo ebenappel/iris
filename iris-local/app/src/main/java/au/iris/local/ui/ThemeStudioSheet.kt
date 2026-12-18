@@ -1,0 +1,488 @@
+package au.iris.local.ui
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.InstalledThemePackInfo
+import au.iris.local.theme.IrisButtonStyle
+import au.iris.local.theme.IrisSceneryType
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.theme.IrisThemeId
+import au.iris.local.theme.IrisThemeSpec
+import kotlin.math.roundToInt
+
+/**
+ * Reusable themed button (minHeight = 48.dp) that renders clean flat cards in CALM
+ * and scales its glossy highlight + gentle press-squish smoothly by cartoonIntensity
+ * (disabling squish when effectiveAnimationLevel == AnimationLevel.OFF).
+ */
+@Composable
+fun IrisStyledButton(
+    onClick: () -> Unit,
+    themeSpec: IrisThemeSpec,
+    cartoonIntensity: Float,
+    effectiveAnimationLevel: AnimationLevel,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val clampedIntensity = if (themeSpec.id == IrisThemeId.CALM) 0f else cartoonIntensity.coerceIn(0f, 1f)
+    val squishAllowed = effectiveAnimationLevel != AnimationLevel.OFF && clampedIntensity > 0.05f
+
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && squishAllowed) 1f - (0.04f * clampedIntensity) else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "irisButtonSquish",
+    )
+
+    val cornerRadius = when (themeSpec.buttonStyle) {
+        IrisButtonStyle.FLAT_CALM -> 12.dp
+        IrisButtonStyle.GLOSSY_TOY, IrisButtonStyle.ENCHANTED_GEM -> 20.dp
+        IrisButtonStyle.COMIC_OUTLINE -> 10.dp
+        else -> 16.dp
+    }
+
+    val border = when (themeSpec.buttonStyle) {
+        IrisButtonStyle.COMIC_OUTLINE -> BorderStroke(2.dp, Color(themeSpec.outline))
+        IrisButtonStyle.WOODEN_SHIELD -> BorderStroke(1.5.dp, Color(themeSpec.outline))
+        else -> null
+    }
+
+    val containerColor = Color(themeSpec.buttonContainer)
+    val contentColor = Color(themeSpec.onButtonContainer)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(cornerRadius),
+            border = border,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            content = content,
+        )
+        if (clampedIntensity > 0.05f && themeSpec.id != IrisThemeId.CALM) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.22f * clampedIntensity))
+                    .align(Alignment.TopCenter),
+            )
+        }
+    }
+}
+
+/**
+ * Scenery Comfort Rule: rendered ONLY on the Today Home header and Guided Setup progress bar.
+ * Never rendered behind chat messages, reading screens, or forms.
+ */
+@Composable
+fun IrisHeaderSceneryBanner(
+    themeSpec: IrisThemeSpec,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val startColor = Color(themeSpec.headerGradientStart)
+    val endColor = Color(themeSpec.headerGradientEnd)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = startColor,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(startColor, endColor))),
+        ) {
+            if (themeSpec.sceneryType != IrisSceneryType.NONE) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    when (themeSpec.sceneryType) {
+                        IrisSceneryType.CANDY_PATH -> {
+                            drawCircle(Color.White.copy(alpha = 0.25f), size.height * 0.45f, Offset(size.width * 0.85f, size.height * 0.25f))
+                            drawCircle(Color(0xFF9EE6DF).copy(alpha = 0.35f), size.height * 0.28f, Offset(size.width * 0.72f, size.height * 0.75f))
+                        }
+                        IrisSceneryType.VIKING_FJORDS -> {
+                            val hill = Path().apply {
+                                moveTo(0f, size.height)
+                                lineTo(size.width * 0.35f, size.height * 0.55f)
+                                lineTo(size.width * 0.7f, size.height * 0.78f)
+                                lineTo(size.width, size.height * 0.45f)
+                                lineTo(size.width, size.height)
+                                close()
+                            }
+                            drawPath(hill, Color.White.copy(alpha = 0.16f))
+                        }
+                        IrisSceneryType.ENCHANTED_GLADE -> {
+                            drawCircle(Color(0xFFFFE599).copy(alpha = 0.32f), size.height * 0.22f, Offset(size.width * 0.88f, size.height * 0.3f))
+                            drawCircle(Color.White.copy(alpha = 0.35f), 5f, Offset(size.width * 0.76f, size.height * 0.42f))
+                            drawCircle(Color.White.copy(alpha = 0.35f), 4f, Offset(size.width * 0.68f, size.height * 0.25f))
+                        }
+                        IrisSceneryType.NIGHT_SKY_STARS -> {
+                            drawCircle(Color.White.copy(alpha = 0.55f), 3f, Offset(size.width * 0.78f, size.height * 0.28f))
+                            drawCircle(Color.White.copy(alpha = 0.45f), 2.5f, Offset(size.width * 0.88f, size.height * 0.52f))
+                            drawCircle(Color(0xFF9FB4FF).copy(alpha = 0.45f), size.height * 0.2f, Offset(size.width * 0.9f, size.height * 0.28f))
+                        }
+                        else -> {
+                            drawCircle(Color.White.copy(alpha = 0.18f), size.height * 0.35f, Offset(size.width * 0.88f, size.height * 0.35f))
+                        }
+                    }
+                }
+            }
+            Box(modifier = Modifier.padding(14.dp)) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun ThemeStudioDialog(
+    settings: IrisThemeComfortSettings,
+    effectiveAnimationLevel: AnimationLevel,
+    systemRemoveAnimations: Boolean,
+    isLowEnergyMode: Boolean,
+    isSafeMode: Boolean,
+    optionalPacks: List<InstalledThemePackInfo>,
+    onSelectTheme: (IrisThemeId) -> Unit,
+    onRevertToCalm: () -> Unit,
+    onSetAnimationLevel: (AnimationLevel) -> Unit,
+    onSetCartoonIntensity: (Float) -> Unit,
+    onToggleCompanionVisible: () -> Unit,
+    onToggleCompanionSilenced: () -> Unit,
+    onToggleLittleVikingAurora: () -> Unit,
+    onToggleNatureAmbientSound: () -> Unit,
+    onInstallOptionalPack: (IrisThemeId) -> Unit,
+    onRemoveOptionalPack: (IrisThemeId) -> Unit,
+    onLaunchShowMeHow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Themes & Companion",
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (settings.activeTheme != IrisThemeId.CALM) {
+                    FilledTonalButton(
+                        onClick = onRevertToCalm,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Revert to Calm Default (1 tap)")
+                    }
+                }
+
+                Text(
+                    text = "Main Themes (Built-in)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IrisThemeCatalog.mainThemes.forEach { id ->
+                    val selected = settings.activeTheme == id
+                    val spec = IrisThemeCatalog.specFor(id, settings.littleVikingAuroraNight)
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(spec.displayName, fontWeight = FontWeight.SemiBold)
+                                Text(spec.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (selected) {
+                                Text("Active", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSelectTheme(id) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Use")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (settings.activeTheme == IrisThemeId.LITTLE_VIKING) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Little Viking: Aurora Night variant", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = settings.littleVikingAuroraNight,
+                            onCheckedChange = { onToggleLittleVikingAurora() },
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Comfort & Animation Controls",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (systemRemoveAnimations || isLowEnergyMode || isSafeMode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val reason = when {
+                            isSafeMode -> "Safe Mode is active"
+                            isLowEnergyMode -> "Low-Energy Mode is active"
+                            else -> "Android Remove Animations is on"
+                        }
+                        Text(
+                            text = "Animations paused automatically ($reason).",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AnimationLevel.entries.forEach { level ->
+                        val active = settings.animationLevel == level
+                        if (active) {
+                            Button(
+                                onClick = { onSetAnimationLevel(level) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(level.label, maxLines = 1)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onSetAnimationLevel(level) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(level.label, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "Cartoon Intensity: ${(settings.cartoonIntensity * 100).roundToInt()}% (Effective animations: ${effectiveAnimationLevel.label})",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Slider(
+                    value = settings.cartoonIntensity,
+                    onValueChange = onSetCartoonIntensity,
+                    valueRange = 0f..1f,
+                )
+
+                Text(
+                    text = "Companion & Guided Tour",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Show 2D Companion", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = settings.companionVisible,
+                        onCheckedChange = { onToggleCompanionVisible() },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Silence Companion voice", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = settings.companionSilenced,
+                        onCheckedChange = { onToggleCompanionSilenced() },
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        onLaunchShowMeHow()
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Show me how (Guided Tour)")
+                }
+
+                Text(
+                    text = "Optional Downloadable Packs",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                optionalPacks.forEach { pack ->
+                    val spec = IrisThemeCatalog.specFor(pack.themeId)
+                    val isSelected = settings.activeTheme == pack.themeId
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "${spec.displayName} (${spec.estimatedPackSizeMb} MB)",
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(spec.description, style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!pack.installed) {
+                                    Button(
+                                        onClick = { onInstallOptionalPack(pack.themeId) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Install Pack")
+                                    }
+                                } else {
+                                    if (!isSelected) {
+                                        Button(
+                                            onClick = { onSelectTheme(pack.themeId) },
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text("Use Theme")
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "Active",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            modifier = Modifier.align(Alignment.CenterVertically),
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRemoveOptionalPack(pack.themeId) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Remove Pack")
+                                    }
+                                }
+                            }
+                            if (pack.themeId == IrisThemeId.NATURE && pack.installed) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Gentle ambient nature sound (off by default)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = settings.natureAmbientSoundEnabled,
+                                        onCheckedChange = { onToggleNatureAmbientSound() },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Done")
+            }
+        },
+    )
+}

@@ -16,6 +16,8 @@ import au.iris.local.tools.LocalReminderReceiver
 import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
+import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.theme.ThemePackManager
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -53,6 +55,7 @@ data class VaultBackupPayload(
     val savedPlaces: List<SavedPlace>? = null,
     val flashcardDecks: List<FlashcardDeck>? = null,
     val dailyRoutines: List<DailyRoutineItem>? = null,
+    val themeComfortSettings: IrisThemeComfortSettings? = null,
 )
 
 /**
@@ -70,6 +73,7 @@ class BackupManager(
     private val savedPlacesStore: SavedPlacesStore = SavedPlacesStore(context),
     private val calmFlashcardsStore: CalmFlashcardsStore = CalmFlashcardsStore(context),
     private val dailyRoutineStore: DailyRoutineStore = DailyRoutineStore(context),
+    private val themePackManager: ThemePackManager = ThemePackManager(context),
 ) {
     private val appContext = context.applicationContext
 
@@ -122,6 +126,7 @@ class BackupManager(
             put("savedPlaces", SavedPlacesStore.encodePlacesJson(savedPlaces))
             put("flashcardDecks", CalmFlashcardsStore.encodeDecksJson(flashcardDecks))
             put("dailyRoutines", DailyRoutineStore.encodeRoutinesJson(dailyRoutines))
+            put("themeComfortSettings", ThemePackManager.encodeComfortSettingsJson(themePackManager.loadComfortSettings()))
         }
 
         return VaultCrypto.encrypt(root.toString(), password)
@@ -209,6 +214,8 @@ class BackupManager(
             val flashcardDecks = flashcardDecksArr?.let { CalmFlashcardsStore.decodeDecksJson(it) }
             val dailyRoutinesArr = root.optJSONArray("dailyRoutines")
             val dailyRoutines = dailyRoutinesArr?.let { DailyRoutineStore.decodeRoutinesJson(it.toString()) }
+            val themeComfortRaw = root.optString("themeComfortSettings", "").takeIf { it.isNotBlank() }
+            val themeComfortSettings = themeComfortRaw?.let { ThemePackManager.decodeComfortSettingsJson(it) }
             Result.success(
                 VaultBackupPayload(
                     version = version,
@@ -222,6 +229,7 @@ class BackupManager(
                     savedPlaces = savedPlaces,
                     flashcardDecks = flashcardDecks,
                     dailyRoutines = dailyRoutines,
+                    themeComfortSettings = themeComfortSettings,
                 )
             )
         } catch (e: Exception) {
@@ -252,6 +260,9 @@ class BackupManager(
                 securePrefs.saveBridgeToken(s.bridgeToken)
             }
             securePrefs.saveDriveAutoSaveEnabled(s.driveAutoSaveEnabled)
+        }
+        if (restoreSettings && payload.themeComfortSettings != null) {
+            themePackManager.saveComfortSettings(payload.themeComfortSettings)
         }
         val restoredChats = if (restoreChats && payload.chats.isNotEmpty()) {
             chatHistoryStore.importChats(payload.chats)

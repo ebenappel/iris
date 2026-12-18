@@ -92,6 +92,16 @@ import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolParser
 import au.iris.local.tools.MarkdownExporter
 import au.iris.local.tools.PendingDocumentAttachment
+import au.iris.local.companion.ShowMeHowGuide
+import au.iris.local.companion.computeLipSyncOpenness
+import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.theme.IrisThemeId
+import au.iris.local.theme.ThemePackManager
+import au.iris.local.theme.computeContrastRatio
+import au.iris.local.theme.resolveEffectiveAnimationLevel
+import au.iris.local.theme.verifyThemeWcagContrast
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
 import au.iris.local.tools.QuickPrompt
@@ -1955,5 +1965,97 @@ class IrisLocalUnitTest {
 
         val snoozed = DailyCareEngine.computeSnoozeUntilMs(nowMs = 1_000_000L, snoozeMinutes = 30)
         assertEquals(1_000_000L + 30 * 60_000L, snoozed)
+    }
+
+    @Test
+    fun allEightThemesAndAuroraVariantPassWcagAaContrast() {
+        assertTrue(computeContrastRatio(0xFF000000, 0xFFFFFFFF) >= 20.9)
+        for (themeId in IrisThemeId.entries) {
+            val spec = IrisThemeCatalog.specFor(themeId)
+            assertTrue("WCAG AA failed for ${themeId.name}", verifyThemeWcagContrast(spec))
+        }
+        val auroraSpec = IrisThemeCatalog.specFor(
+            id = IrisThemeId.LITTLE_VIKING,
+            littleVikingAuroraNight = true,
+        )
+        assertTrue("WCAG AA failed for LITTLE_VIKING aurora night", verifyThemeWcagContrast(auroraSpec))
+    }
+
+    @Test
+    fun resolveEffectiveAnimationLevelEnforcesComfortOverrides() {
+        assertEquals(
+            AnimationLevel.OFF,
+            resolveEffectiveAnimationLevel(AnimationLevel.FULL, systemRemoveAnimations = true, isLowEnergyMode = false, isSafeMode = false),
+        )
+        assertEquals(
+            AnimationLevel.OFF,
+            resolveEffectiveAnimationLevel(AnimationLevel.GENTLE, systemRemoveAnimations = false, isLowEnergyMode = true, isSafeMode = false),
+        )
+        assertEquals(
+            AnimationLevel.OFF,
+            resolveEffectiveAnimationLevel(AnimationLevel.FULL, systemRemoveAnimations = false, isLowEnergyMode = false, isSafeMode = true),
+        )
+        assertEquals(
+            AnimationLevel.GENTLE,
+            resolveEffectiveAnimationLevel(AnimationLevel.GENTLE, systemRemoveAnimations = false, isLowEnergyMode = false, isSafeMode = false),
+        )
+        assertEquals(
+            AnimationLevel.FULL,
+            resolveEffectiveAnimationLevel(AnimationLevel.FULL, systemRemoveAnimations = false, isLowEnergyMode = false, isSafeMode = false),
+        )
+    }
+
+    @Test
+    fun themePackSha256VerificationAndCalmDefaults() {
+        val defaults = IrisThemeComfortSettings()
+        assertEquals(IrisThemeId.CALM, defaults.activeTheme)
+        assertFalse(defaults.natureAmbientSoundEnabled)
+
+        val bytes = ThemePackManager.buildPackPayloadBytes(IrisThemeId.NIGHT_SKY)
+        assertEquals(64, ThemePackManager.computeSha256Hex(bytes).length)
+        assertTrue(ThemePackManager.verifyPackPayloadBytes(bytes, IrisThemeId.NIGHT_SKY))
+        assertFalse(ThemePackManager.verifyPackPayloadBytes(bytes, IrisThemeId.COMIC_POP))
+
+        val tampered = bytes.copyOf()
+        tampered[tampered.lastIndex] = if (tampered[tampered.lastIndex] == '}'.code.toByte()) ' '.code.toByte() else '}'.code.toByte()
+        assertFalse(ThemePackManager.verifyPackPayloadBytes(tampered, IrisThemeId.NIGHT_SKY))
+
+        val encoded = ThemePackManager.encodeComfortSettingsJson(
+            defaults.copy(activeTheme = IrisThemeId.PIXAR_POP, animationLevel = AnimationLevel.OFF)
+        )
+        val decoded = ThemePackManager.decodeComfortSettingsJson(encoded)
+        assertEquals(IrisThemeId.PIXAR_POP, decoded.activeTheme)
+        assertEquals(AnimationLevel.OFF, decoded.animationLevel)
+        assertFalse(decoded.natureAmbientSoundEnabled)
+    }
+
+    @Test
+    fun lipSyncOpennessRespectsSpeakingAndAnimationComfortRules() {
+        assertEquals(0f, computeLipSyncOpenness(isSpeaking = false, pulsePhase = 0.5f, animationsEnabled = true), 0.0001f)
+        assertEquals(0f, computeLipSyncOpenness(isSpeaking = true, pulsePhase = 0.5f, animationsEnabled = false), 0.0001f)
+        val speakingOpenness = computeLipSyncOpenness(isSpeaking = true, pulsePhase = 0.5f, animationsEnabled = true)
+        assertTrue(speakingOpenness > 0f)
+        assertTrue(speakingOpenness <= 1f)
+    }
+
+    @Test
+    fun showMeHowGuideAdvancesOneStepAtATimeOnDoneAndCompletesCleanly() {
+        var guide = ShowMeHowGuide.defaultTour()
+        assertTrue(guide.isActive)
+        assertFalse(guide.isCompleted)
+        assertEquals(0, guide.currentStepIndex)
+        assertTrue(ShowMeHowGuide.matchesVoiceDone("Done"))
+        assertFalse(ShowMeHowGuide.matchesVoiceDone("Cancel"))
+
+        val totalSteps = guide.steps.size
+        for (expectedIndex in 1 until totalSteps) {
+            guide = guide.advanceOnDone()
+            assertTrue(guide.isActive)
+            assertEquals(expectedIndex, guide.currentStepIndex)
+        }
+        guide = guide.advanceOnDone()
+        assertFalse(guide.isActive)
+        assertTrue(guide.isCompleted)
+        assertNull(guide.currentStep)
     }
 }
