@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import au.iris.local.companion.CompanionState
+import au.iris.local.companion.Compose3dCompanionPreviewCard
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.InstalledThemePackInfo
 import au.iris.local.theme.IrisButtonStyle
@@ -213,6 +215,10 @@ fun ThemeStudioDialog(
     isLowEnergyMode: Boolean,
     isSafeMode: Boolean,
     optionalPacks: List<InstalledThemePackInfo>,
+    companion3dPreviewActive: Boolean,
+    companion3dStatusMessage: String?,
+    companionState: CompanionState,
+    isSpeaking: Boolean,
     onSelectTheme: (IrisThemeId) -> Unit,
     onRevertToCalm: () -> Unit,
     onSetAnimationLevel: (AnimationLevel) -> Unit,
@@ -221,6 +227,10 @@ fun ThemeStudioDialog(
     onToggleCompanionSilenced: () -> Unit,
     onToggleLittleVikingAurora: () -> Unit,
     onToggleNatureAmbientSound: () -> Unit,
+    onToggleCompanion3dEnabled: () -> Unit,
+    onToggleCompanion3dNoticeAccepted: () -> Unit,
+    onPreviewCompanion3d: () -> Unit,
+    onReturnTo2dCompanion: () -> Unit,
     onInstallOptionalPack: (IrisThemeId) -> Unit,
     onRemoveOptionalPack: (IrisThemeId) -> Unit,
     onLaunchShowMeHow: () -> Unit,
@@ -403,6 +413,91 @@ fun ThemeStudioDialog(
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Show me how (Guided Tour)")
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Experimental 3D Companion",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Off by default. Uses ~${settings.companion3dConfig.estimatedActiveRamMb} MB RAM and unloads Gemma while open on 8 GB RAM. Automatically falls back to 2D in Safe Mode or Low-Energy Mode.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Enable Experimental 3D Companion", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = settings.companion3dConfig.enabled,
+                                onCheckedChange = { onToggleCompanion3dEnabled() },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Accept experimental 3D notice", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = settings.companion3dConfig.experimentalNoticeAccepted,
+                                onCheckedChange = { onToggleCompanion3dNoticeAccepted() },
+                            )
+                        }
+                        if (!companion3dStatusMessage.isNullOrBlank()) {
+                            Text(
+                                text = companion3dStatusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onPreviewCompanion3d,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Preview 3D", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onReturnTo2dCompanion,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Return to 2D Companion", maxLines = 1)
+                            }
+                        }
+                        if (companion3dPreviewActive) {
+                            Compose3dCompanionPreviewCard(
+                                themeId = settings.activeTheme,
+                                littleVikingAuroraNight = settings.littleVikingAuroraNight,
+                                companionState = companionState,
+                                effectiveAnimationLevel = effectiveAnimationLevel,
+                                isSpeaking = isSpeaking && !settings.companionSilenced,
+                                cartoonIntensity = settings.cartoonIntensity,
+                                config = settings.companion3dConfig,
+                                onReturnTo2d = onReturnTo2dCompanion,
+                            )
+                        }
+                    }
                 }
 
                 Text(

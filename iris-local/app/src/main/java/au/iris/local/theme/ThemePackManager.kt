@@ -1,6 +1,7 @@
 package au.iris.local.theme
 
 import android.content.Context
+import au.iris.local.companion.Companion3dConfig
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -26,11 +27,15 @@ class ThemePackManager(context: Context) {
             prefs.getString(KEY_SETTINGS_JSON, null)
         }
         val parsed = decodeComfortSettingsJson(raw)
+        // Always default 3D Companion Experiment to enabled = false on startup/restore.
+        val safeParsed = parsed.copy(
+            companion3dConfig = parsed.companion3dConfig.copy(enabled = false),
+        )
         // If active theme is an optional pack that is no longer installed, fall back safely to Calm.
-        return if (parsed.activeTheme.isOptionalPack && !isPackInstalledAndVerified(parsed.activeTheme)) {
-            parsed.copy(activeTheme = IrisThemeId.CALM)
+        return if (safeParsed.activeTheme.isOptionalPack && !isPackInstalledAndVerified(safeParsed.activeTheme)) {
+            safeParsed.copy(activeTheme = IrisThemeId.CALM)
         } else {
-            parsed
+            safeParsed
         }
     }
 
@@ -199,6 +204,17 @@ class ThemePackManager(context: Context) {
                 put("companionSilenced", norm.companionSilenced)
                 put("littleVikingAuroraNight", norm.littleVikingAuroraNight)
                 put("natureAmbientSoundEnabled", norm.natureAmbientSoundEnabled)
+                put(
+                    "companion3d",
+                    JSONObject().apply {
+                        put("enabled", norm.companion3dConfig.enabled)
+                        put("experimentalNoticeAccepted", norm.companion3dConfig.experimentalNoticeAccepted)
+                        if (!norm.companion3dConfig.customGlbPackPath.isNullOrBlank()) {
+                            put("customGlbPackPath", norm.companion3dConfig.customGlbPackPath)
+                        }
+                        put("estimatedActiveRamMb", norm.companion3dConfig.estimatedActiveRamMb)
+                    },
+                )
             }.toString()
         }
 
@@ -213,6 +229,13 @@ class ThemePackManager(context: Context) {
                     AnimationLevel.valueOf(obj.optString("animationLevel", AnimationLevel.GENTLE.name))
                 }.getOrDefault(AnimationLevel.GENTLE)
                 val intensity = obj.optDouble("cartoonIntensity", 0.7).toFloat().coerceIn(0f, 1f)
+                val c3dObj = obj.optJSONObject("companion3d")
+                val c3dConfig = Companion3dConfig(
+                    enabled = c3dObj?.optBoolean("enabled", false) ?: false,
+                    experimentalNoticeAccepted = c3dObj?.optBoolean("experimentalNoticeAccepted", false) ?: false,
+                    customGlbPackPath = c3dObj?.optString("customGlbPackPath", "")?.takeIf { it.isNotBlank() },
+                    estimatedActiveRamMb = c3dObj?.optLong("estimatedActiveRamMb", 220L) ?: 220L,
+                )
                 IrisThemeComfortSettings(
                     activeTheme = theme,
                     animationLevel = anim,
@@ -221,6 +244,7 @@ class ThemePackManager(context: Context) {
                     companionSilenced = obj.optBoolean("companionSilenced", false),
                     littleVikingAuroraNight = obj.optBoolean("littleVikingAuroraNight", false),
                     natureAmbientSoundEnabled = obj.optBoolean("natureAmbientSoundEnabled", false),
+                    companion3dConfig = c3dConfig,
                 )
             }.getOrDefault(IrisThemeComfortSettings())
         }

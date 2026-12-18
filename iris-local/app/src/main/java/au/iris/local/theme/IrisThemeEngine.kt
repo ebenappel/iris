@@ -1,5 +1,6 @@
 package au.iris.local.theme
 
+import au.iris.local.companion.Companion3dConfig
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -119,6 +120,7 @@ data class IrisThemeComfortSettings(
     val companionSilenced: Boolean = false,
     val littleVikingAuroraNight: Boolean = false,
     val natureAmbientSoundEnabled: Boolean = false,
+    val companion3dConfig: Companion3dConfig = Companion3dConfig(),
 ) {
     fun normalized(): IrisThemeComfortSettings = copy(
         cartoonIntensity = cartoonIntensity.coerceIn(0f, 1f),
