@@ -281,12 +281,15 @@ fun IrisLocalApp(
                     LowEnergyHomeView(
                         todaysOneThing = state.todaysOneThing,
                         modelStatus = state.modelStatus,
+                        pendingToolAction = state.pendingToolAction,
                         onTalk = viewModel::openLowEnergyTalk,
                         onGrounding = { viewModel.setGroundingSheetVisible(true) },
                         onTodaysOneThing = { showTodaysOneThingDialog = true },
                         onOpenSupport = { viewModel.selectSection(AppSection.SUPPORT) },
                         onOpenModels = { viewModel.selectSection(AppSection.MODEL_SETUP) },
                         onOpenSettings = { viewModel.selectSection(AppSection.SETTINGS) },
+                        onConfirmToolAction = viewModel::confirmPendingToolAction,
+                        onCancelToolAction = viewModel::cancelPendingToolAction,
                     )
                 } else {
                     when (state.activeSection) {
@@ -611,12 +614,15 @@ private fun IrisBottomNav(
 private fun LowEnergyHomeView(
     todaysOneThing: String,
     modelStatus: ModelStatus,
+    pendingToolAction: LocalToolAction?,
     onTalk: () -> Unit,
     onGrounding: () -> Unit,
     onTodaysOneThing: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
+    onConfirmToolAction: () -> Unit,
+    onCancelToolAction: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -691,7 +697,7 @@ private fun LowEnergyHomeView(
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
-        state.pendingToolAction?.let { pendingAction ->
+        pendingToolAction?.let { pendingAction ->
             PendingToolActionCard(
                 action = pendingAction,
                 onConfirm = onConfirmToolAction,
@@ -1947,6 +1953,7 @@ private fun SavedNotesBottomSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatHistoryBottomSheet(
     chats: List<ChatSummary>,
