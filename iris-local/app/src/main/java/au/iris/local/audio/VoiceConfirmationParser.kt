@@ -43,15 +43,21 @@ object VoiceConfirmationParser {
         "decline",
     )
 
+    private val negatedConfirmRegex = Regex(
+        "\\b(?:don't|do not|never)\\s+(?:do it|go ahead|proceed|confirm|please do)\\b",
+    )
+
     fun parse(spokenText: String?): VoiceConfirmationDecision {
-        val normalised = spokenText
+        val rawNormalised = spokenText
             ?.lowercase()
             ?.replace(Regex("[^a-z0-9'\\s]"), " ")
             ?.replace(Regex("\\s+"), " ")
             ?.trim()
             .orEmpty()
 
-        if (normalised.isEmpty()) return VoiceConfirmationDecision.AMBIGUOUS
+        if (rawNormalised.isEmpty()) return VoiceConfirmationDecision.AMBIGUOUS
+
+        val normalised = negatedConfirmRegex.replace(rawNormalised, "cancel")
 
         if (normalised in confirmPhrases) return VoiceConfirmationDecision.CONFIRMED
         if (normalised in cancelPhrases) return VoiceConfirmationDecision.CANCELLED
