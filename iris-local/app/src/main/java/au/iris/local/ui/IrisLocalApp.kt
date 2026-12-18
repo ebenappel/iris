@@ -558,8 +558,11 @@ fun IrisLocalApp(
                 context = rootContext,
                 onDismiss = { fallbackExportTarget = null },
                 onBuildExport = viewModel::buildChatExportContentAsync,
+                onBuildActiveChatMarkdown = viewModel::buildActiveChatMarkdownExport,
+                onBuildNotesMarkdown = viewModel::buildNotesMarkdownExport,
                 onSaveExportToUri = viewModel::saveExportContentToUri,
                 onStageShareExport = viewModel::stageShareExportFile,
+                onSearchQueryChange = viewModel::updateSearchQuery,
             )
         }
     }
@@ -1574,8 +1577,11 @@ private fun ChatScreen(
             context = context,
             onDismiss = { exportTargetChat = null },
             onBuildExport = onBuildExport,
+            onBuildActiveChatMarkdown = onBuildActiveChatMarkdown,
+            onBuildNotesMarkdown = onBuildNotesMarkdown,
             onSaveExportToUri = onSaveExportToUri,
             onStageShareExport = onStageShareExport,
+            onSearchQueryChange = onSearchQueryChange,
         )
     }
 
