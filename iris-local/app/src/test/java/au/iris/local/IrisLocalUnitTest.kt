@@ -19,6 +19,8 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.tools.LocalToolAction
+import au.iris.local.tools.LocalToolParser
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -40,6 +42,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class IrisLocalUnitTest {
 
@@ -696,5 +700,88 @@ class IrisLocalUnitTest {
         assertEquals(MoonshineVariant.BASE_EN.downloadUrl, VoiceModelManager.MOONSHINE_DOWNLOAD_URL)
         assertEquals(MoonshineVariant.BASE_EN.dirName, VoiceModelManager.MODEL_DIR_NAME)
         assertTrue(MoonshineVariant.BASE_EN.minRequiredFreeBytes >= 400L * 1024L * 1024L)
+    }
+
+    @Test
+    fun localToolParserParsesAlarmFormatsWithAndWithoutLabels() {
+        val alarm1 = LocalToolParser.parse("Set an alarm for 6:30 am called morning walk")
+        assertEquals(LocalToolAction.SetAlarm(hour = 6, minute = 30, label = "Morning walk"), alarm1)
+
+        val alarm2 = LocalToolParser.parse("Wake me at 7:15")
+        assertEquals(LocalToolAction.SetAlarm(hour = 7, minute = 15, label = ""), alarm2)
+
+        val alarm3 = LocalToolParser.parse("Set alarm for 18:45")
+        assertEquals(LocalToolAction.SetAlarm(hour = 18, minute = 45, label = ""), alarm3)
+
+        val alarm4 = LocalToolParser.parse("Set an alarm for 12:00 pm called lunch")
+        assertEquals(LocalToolAction.SetAlarm(hour = 12, minute = 0, label = "Lunch"), alarm4)
+
+        val alarm5 = LocalToolParser.parse("Wake me up at 12:15 am")
+        assertEquals(LocalToolAction.SetAlarm(hour = 0, minute = 15, label = ""), alarm5)
+    }
+
+    @Test
+    fun localToolParserParsesTimerDurations() {
+        val timer1 = LocalToolParser.parse("Set a timer for 15 minutes for pasta")
+        assertEquals(LocalToolAction.SetTimer(durationSeconds = 900, label = "Pasta"), timer1)
+
+        val timer2 = LocalToolParser.parse("Set timer for 45 seconds")
+        assertEquals(LocalToolAction.SetTimer(durationSeconds = 45, label = ""), timer2)
+
+        val timer3 = LocalToolParser.parse("Set a timer for 1 hour 30 minutes")
+        assertEquals(LocalToolAction.SetTimer(durationSeconds = 5400, label = ""), timer3)
+
+        val timer4 = LocalToolParser.parse("Set a 10-minute timer for tea")
+        assertEquals(LocalToolAction.SetTimer(durationSeconds = 600, label = "Tea"), timer4)
+    }
+
+    @Test
+    fun localToolParserParsesCalendarEvents() {
+        val zone = ZoneId.systemDefault()
+        val nowMillis = LocalDateTime.of(2026, 12, 18, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val expectedTomorrow2pm = LocalDateTime.of(2026, 12, 19, 14, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val event1 = LocalToolParser.parse("Add a calendar event Dentist tomorrow at 2 pm", nowMillis)
+        assertEquals(
+            LocalToolAction.CreateCalendarEvent(
+                title = "Dentist",
+                startTimeMillis = expectedTomorrow2pm,
+                description = "",
+            ),
+            event1,
+        )
+
+        val event2 = LocalToolParser.parse("Add calendar event Physio check-up", nowMillis)
+        assertEquals(
+            LocalToolAction.CreateCalendarEvent(
+                title = "Physio check-up",
+                startTimeMillis = null,
+                description = "",
+            ),
+            event2,
+        )
+    }
+
+    @Test
+    fun localToolParserParsesQuickNotesAndOpenApp() {
+        val note1 = LocalToolParser.parse("Save a note: pick up sourdough and milk")
+        assertEquals(LocalToolAction.SaveQuickNote("pick up sourdough and milk"), note1)
+
+        val note2 = LocalToolParser.parse("Remember to back up my notes")
+        assertEquals(LocalToolAction.SaveQuickNote("back up my notes"), note2)
+
+        val app1 = LocalToolParser.parse("Open WattleWrite")
+        assertEquals(LocalToolAction.OpenApp("WattleWrite", "au.wattlewrite.app"), app1)
+
+        val app2 = LocalToolParser.parse("Launch CineVault")
+        assertEquals(LocalToolAction.OpenApp("CineVault", "au.cinevault.app"), app2)
+    }
+
+    @Test
+    fun localToolParserReturnsNullForConversationalPrompts() {
+        assertNull(LocalToolParser.parse("How are you feeling today?"))
+        assertNull(LocalToolParser.parse("What is the best way to cook pasta?"))
+        assertNull(LocalToolParser.parse("Can you explain how alarms work on Android?"))
+        assertNull(LocalToolParser.parse("Tell me a calm story about the coast."))
     }
 }

@@ -8,6 +8,8 @@ import au.iris.local.audio.IrisVoiceSpeaker
 import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.ScribeResult
 import au.iris.local.audio.ScribeState
+import au.iris.local.audio.VoiceConfirmationDecision
+import au.iris.local.audio.VoiceConfirmationParser
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -27,6 +29,11 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.tools.LocalToolAction
+import au.iris.local.tools.LocalToolExecutor
+import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.QuickNote
+import au.iris.local.tools.QuickNoteStore
 import au.iris.local.ui.theme.IrisThemeOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +118,8 @@ data class IrisUiState(
     val pendingDictationText: String? = null,
     val isSpeaking: Boolean = false,
     val speakingMessageId: String? = null,
+    val pendingToolAction: LocalToolAction? = null,
+    val quickNotes: List<QuickNote> = emptyList(),
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -134,6 +143,7 @@ internal fun resetStateForNewChat(
         pendingImage = null,
         pendingDictationText = null,
         pendingOnlineRequest = null,
+        pendingToolAction = null,
         driveFallbackChat = null,
         statusBanner = null,
         engineState = if (current.engineState is EngineState.Error) EngineState.Idle else current.engineState,
@@ -153,6 +163,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val geminiClient = GeminiOnlineClient()
     private val driveSyncClient = DriveSyncClient()
     private val evalRunner = Phase1EvalRunner()
+    private val quickNoteStore = QuickNoteStore(application)
+    private val localToolExecutor = LocalToolExecutor(application, quickNoteStore)
 
     private var generationJob: Job? = null
 
@@ -179,6 +191,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             messages = initialMessages,
             chatArchive = archive,
             memoryItems = memoryStore.loadAll(),
+            quickNotes = quickNoteStore.loadAll(),
         )
     }
 
@@ -428,9 +441,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             result.cappedAtMaxDuration -> "Stopped at ${OfflineAudioScribe.MAX_CLIP_SECONDS} seconds to keep memory light."
             else -> null
         }
+        val spoken = result.text.trim()
+        if (spoken.isNotEmpty() && _uiState.value.pendingToolAction != null) {
+            handleVoiceConfirmation(spoken)
+            if (notice != null) {
+                _uiState.update { it.copy(statusBanner = notice) }
+            }
+            return
+        }
         _uiState.update { state ->
             state.copy(
-                pendingDictationText = result.text.takeIf { it.isNotBlank() } ?: state.pendingDictationText,
+                pendingDictationText = spoken.takeIf { it.isNotEmpty() } ?: state.pendingDictationText,
                 statusBanner = notice ?: state.statusBanner,
             )
         }
@@ -705,6 +726,20 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
             persistActiveChatAsync()
             return
+        }
+
+        if (attachment == null) {
+            val toolAction = LocalToolParser.parse(input)
+            if (toolAction != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages + userMsg,
+                        pendingToolAction = toolAction,
+                    )
+                }
+                persistActiveChatAsync()
+                return
+            }
         }
 
         val ready = _uiState.value.modelStatus as? ModelStatus.Ready
@@ -1190,6 +1225,74 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             val items = memoryStore.loadAll()
             _uiState.update { it.copy(memoryItems = items) }
             refreshConversationSystemPromptIfReady()
+        }
+    }
+
+    // --- Phase 4A Local Tool Layer ---
+
+    fun handleVoiceConfirmation(spokenText: String): Boolean {
+        if (_uiState.value.pendingToolAction == null) return false
+        return when (VoiceConfirmationParser.parse(spokenText)) {
+            VoiceConfirmationDecision.CONFIRMED -> {
+                confirmPendingToolAction()
+                true
+            }
+            VoiceConfirmationDecision.CANCELLED -> {
+                cancelPendingToolAction()
+                true
+            }
+            VoiceConfirmationDecision.AMBIGUOUS -> {
+                _uiState.update {
+                    it.copy(statusBanner = "Didn't catch yes or no — tap Confirm or Cancel below.")
+                }
+                false
+            }
+        }
+    }
+
+    fun confirmPendingToolAction() {
+        val action = _uiState.value.pendingToolAction ?: return
+        val result = localToolExecutor.execute(action)
+        val refreshedNotes = if (action is LocalToolAction.SaveQuickNote && result.success) {
+            quickNoteStore.loadAll()
+        } else {
+            _uiState.value.quickNotes
+        }
+        val toolMsg = ChatMessage(
+            role = if (result.success) ChatRole.ASSISTANT else ChatRole.NOTICE,
+            text = result.message,
+            backendBadge = if (result.success) "Local tool" else null,
+        )
+        _uiState.update { state ->
+            state.copy(
+                pendingToolAction = null,
+                quickNotes = refreshedNotes,
+                messages = state.messages + toolMsg,
+            )
+        }
+        persistActiveChatAsync()
+    }
+
+    fun cancelPendingToolAction() {
+        if (_uiState.value.pendingToolAction == null) return
+        val cancelMsg = ChatMessage(
+            role = ChatRole.NOTICE,
+            text = "Action cancelled.",
+        )
+        _uiState.update { state ->
+            state.copy(
+                pendingToolAction = null,
+                messages = state.messages + cancelMsg,
+            )
+        }
+        persistActiveChatAsync()
+    }
+
+    fun deleteQuickNote(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            quickNoteStore.delete(id)
+            val updated = quickNoteStore.loadAll()
+            _uiState.update { it.copy(quickNotes = updated) }
         }
     }
 
