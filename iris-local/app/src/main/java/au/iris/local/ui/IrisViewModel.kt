@@ -1,6 +1,8 @@
 package au.iris.local.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.RectF
 import android.net.Uri
 import android.os.StatFs
 import androidx.lifecycle.AndroidViewModel
@@ -30,6 +32,13 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.studio.StudioCommandParser
+import au.iris.local.studio.StudioEditStep
+import au.iris.local.studio.StudioFilterPreset
+import au.iris.local.studio.StudioHistoryStack
+import au.iris.local.studio.StudioImageProcessor
+import au.iris.local.studio.StudioVoiceCommand
+import au.iris.local.studio.StyleStrength
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderReceiver
@@ -64,6 +73,7 @@ import java.util.UUID
 
 enum class AppSection {
     CHAT,
+    STUDIO,
     MODEL_SETUP,
     SUPPORT,
     SETTINGS,
@@ -142,6 +152,17 @@ data class IrisUiState(
     val searchResults: List<LocalSearchResult> = emptyList(),
     val pendingQuickAction: String? = null,
     val freeInternalStorageBytes: Long = 0L,
+    val studioOriginalBitmap: Bitmap? = null,
+    val studioCurrentBitmap: Bitmap? = null,
+    val studioEditSummary: String? = null,
+    val studioSelectedPreset: StudioFilterPreset = StudioFilterPreset.NONE,
+    val studioSelectedStrength: StyleStrength = StyleStrength.MEDIUM,
+    val studioIsProcessing: Boolean = false,
+    val studioIsCutoutPng: Boolean = false,
+    val studioStripLocationData: Boolean = true,
+    val studioCanUndo: Boolean = false,
+    val studioCanRedo: Boolean = false,
+    val studioShowKeepReview: Boolean = false,
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -201,6 +222,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     private var generationJob: Job? = null
     private var searchJob: Job? = null
+    private var studioHistory: StudioHistoryStack<StudioBitmapSnapshot>? = null
+
+    private data class StudioBitmapSnapshot(
+        val bitmap: Bitmap,
+        val step: StudioEditStep,
+        val isCutoutPng: Boolean = false,
+        val preset: StudioFilterPreset = StudioFilterPreset.NONE,
+    )
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
@@ -1870,6 +1899,297 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val defaults = quickPromptStore.resetToDefaults()
         _uiState.update { it.copy(quickPrompts = defaults) }
         showBanner("Quick prompts reset to defaults.")
+    }
+
+    fun loadStudioPhoto(uri: Uri) {
+        if (_uiState.value.studioIsProcessing) return
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching {
+                StudioImageProcessor.loadPhotoSafely(getApplication(), uri)
+            }.getOrNull()
+            if (loaded == null) {
+                _uiState.update { it.copy(studioIsProcessing = false) }
+                showBanner("Could not load that photo.")
+                return@launch
+            }
+            val initialStep = StudioEditStep(
+                id = UUID.randomUUID().toString(),
+                label = "Original",
+                plainSummary = "Original photo loaded.",
+            )
+            studioHistory = StudioHistoryStack(
+                StudioBitmapSnapshot(bitmap = loaded, step = initialStep),
+            )
+            _uiState.update {
+                it.copy(
+                    studioOriginalBitmap = loaded,
+                    studioCurrentBitmap = loaded,
+                    studioEditSummary = null,
+                    studioSelectedPreset = StudioFilterPreset.NONE,
+                    studioIsProcessing = false,
+                    studioIsCutoutPng = false,
+                    studioCanUndo = false,
+                    studioCanRedo = false,
+                    studioShowKeepReview = false,
+                )
+            }
+        }
+    }
+
+    fun applyStudioAutoEnhance() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val (enhanced, summary) = StudioImageProcessor.applyAutoEnhance(base)
+            pushStudioSnapshot(
+                bitmap = enhanced,
+                label = "Auto-Enhance",
+                summary = summary,
+                isCutoutPng = history.current.isCutoutPng,
+                preset = StudioFilterPreset.AUTO_ENHANCE,
+            )
+        }
+    }
+
+    fun applyStudioFilter(
+        preset: StudioFilterPreset,
+        strength: StyleStrength = _uiState.value.studioSelectedStrength,
+    ) {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update {
+            it.copy(
+                studioIsProcessing = true,
+                studioSelectedPreset = preset,
+                studioSelectedStrength = strength,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val filtered = StudioImageProcessor.applyFilterPreset(base, preset, strength.fraction)
+            val summary = "${preset.plainSummary} (${strength.label.lowercase(Locale.ROOT)} strength)."
+            pushStudioSnapshot(
+                bitmap = filtered,
+                label = preset.label,
+                summary = summary,
+                isCutoutPng = history.current.isCutoutPng,
+                preset = preset,
+            )
+        }
+    }
+
+    fun setStudioStrength(strength: StyleStrength) {
+        _uiState.update { it.copy(studioSelectedStrength = strength) }
+    }
+
+    fun applyStudioPrivacyBlur(normalizedRect: RectF) {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val blurred = StudioImageProcessor.applyPrivacyBlurRegion(base, normalizedRect)
+            pushStudioSnapshot(
+                bitmap = blurred,
+                label = "Privacy blur",
+                summary = "Blurred the selected region for privacy.",
+                isCutoutPng = history.current.isCutoutPng,
+                preset = history.current.preset,
+            )
+        }
+    }
+
+    fun applyStudioCutout() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = StudioImageProcessor.segmentSubjectCutout(base)
+            result.fold(
+                onSuccess = { cutout ->
+                    pushStudioSnapshot(
+                        bitmap = cutout,
+                        label = "Cut out subject",
+                        summary = "Cut out the main subject onto a transparent background.",
+                        isCutoutPng = true,
+                        preset = history.current.preset,
+                    )
+                },
+                onFailure = { err ->
+                    _uiState.update { it.copy(studioIsProcessing = false) }
+                    showBanner(err.message ?: "Subject cut-out is not ready yet.")
+                },
+            )
+        }
+    }
+
+    fun applyStudioBlurBackground() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = StudioImageProcessor.blurBackground(base)
+            result.fold(
+                onSuccess = { blurred ->
+                    pushStudioSnapshot(
+                        bitmap = blurred,
+                        label = "Blur background",
+                        summary = "Softly blurred the background while keeping the subject sharp.",
+                        isCutoutPng = false,
+                        preset = history.current.preset,
+                    )
+                },
+                onFailure = { err ->
+                    _uiState.update { it.copy(studioIsProcessing = false) }
+                    showBanner(err.message ?: "Background blur is not ready yet.")
+                },
+            )
+        }
+    }
+
+    fun studioUndo() {
+        val history = studioHistory ?: return
+        val prev = history.undo() ?: return
+        syncStudioStateFromHistory(history, prev, showKeep = false)
+    }
+
+    fun studioRedo() {
+        val history = studioHistory ?: return
+        val next = history.redo() ?: return
+        syncStudioStateFromHistory(history, next, showKeep = false)
+    }
+
+    fun studioResetToOriginal() {
+        val history = studioHistory ?: return
+        val orig = history.resetToOriginal()
+        syncStudioStateFromHistory(history, orig, showKeep = false)
+    }
+
+    fun studioKeepLastEdit() {
+        _uiState.update { it.copy(studioShowKeepReview = false) }
+    }
+
+    fun studioTryAgainLastEdit() {
+        studioUndo()
+    }
+
+    fun setStudioStripLocationData(strip: Boolean) {
+        _uiState.update { it.copy(studioStripLocationData = strip) }
+    }
+
+    fun saveStudioPhoto() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val stateSnapshot = _uiState.value
+        val bitmap = history.current.bitmap
+        val isPng = history.current.isCutoutPng
+        val labels = history.appliedSteps().map { it.step.label }
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val uri = StudioImageProcessor.saveToIrisStudioGallery(
+                context = getApplication(),
+                bitmap = bitmap,
+                isPng = isPng,
+                stripLocationData = stateSnapshot.studioStripLocationData,
+                appliedLabels = labels,
+            )
+            _uiState.update { it.copy(studioIsProcessing = false) }
+            if (uri != null) {
+                val privacyNote = if (stateSnapshot.studioStripLocationData) {
+                    " (location data removed)"
+                } else {
+                    ""
+                }
+                showBanner("Saved to Pictures/Iris Studio$privacyNote.")
+            } else {
+                showBanner("Could not save photo to gallery.")
+            }
+        }
+    }
+
+    fun shareStudioPhoto(onShareReady: (Uri, String) -> Unit) {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val bitmap = history.current.bitmap
+        val isPng = history.current.isCutoutPng
+        val mime = if (isPng) "image/png" else "image/jpeg"
+        viewModelScope.launch(Dispatchers.IO) {
+            val uri = StudioImageProcessor.stageShareImage(getApplication(), bitmap, isPng)
+            withContext(Dispatchers.Main) {
+                if (uri != null) {
+                    onShareReady(uri, mime)
+                } else {
+                    showBanner("Could not prepare photo for sharing.")
+                }
+            }
+        }
+    }
+
+    fun executeStudioCommand(rawCommand: String) {
+        val parsed = StudioCommandParser.parse(rawCommand)
+        if (parsed == null) {
+            showBanner("Command not recognised. Try \"auto enhance\", \"warm film a little\", or \"blur the background\".")
+            return
+        }
+        when (parsed) {
+            StudioVoiceCommand.AutoEnhance -> applyStudioAutoEnhance()
+            is StudioVoiceCommand.ApplyPreset -> applyStudioFilter(parsed.preset, parsed.strength)
+            StudioVoiceCommand.BlurBackground -> applyStudioBlurBackground()
+            StudioVoiceCommand.RemoveBackground -> applyStudioCutout()
+            StudioVoiceCommand.Undo -> studioUndo()
+            StudioVoiceCommand.Redo -> studioRedo()
+            StudioVoiceCommand.ResetToOriginal -> studioResetToOriginal()
+            is StudioVoiceCommand.SavePhoto -> {
+                _uiState.update { it.copy(studioStripLocationData = parsed.stripLocationData) }
+                saveStudioPhoto()
+            }
+        }
+    }
+
+    private fun pushStudioSnapshot(
+        bitmap: Bitmap,
+        label: String,
+        summary: String,
+        isCutoutPng: Boolean,
+        preset: StudioFilterPreset,
+    ) {
+        val history = studioHistory ?: return
+        val snapshot = StudioBitmapSnapshot(
+            bitmap = bitmap,
+            step = StudioEditStep(
+                id = UUID.randomUUID().toString(),
+                label = label,
+                plainSummary = summary,
+            ),
+            isCutoutPng = isCutoutPng,
+            preset = preset,
+        )
+        history.push(snapshot)
+        syncStudioStateFromHistory(history, snapshot, showKeep = true)
+    }
+
+    private fun syncStudioStateFromHistory(
+        history: StudioHistoryStack<StudioBitmapSnapshot>,
+        active: StudioBitmapSnapshot,
+        showKeep: Boolean,
+    ) {
+        _uiState.update {
+            it.copy(
+                studioCurrentBitmap = active.bitmap,
+                studioEditSummary = if (history.canUndo) active.step.plainSummary else null,
+                studioSelectedPreset = active.preset,
+                studioIsProcessing = false,
+                studioIsCutoutPng = active.isCutoutPng,
+                studioCanUndo = history.canUndo,
+                studioCanRedo = history.canRedo,
+                studioShowKeepReview = showKeep && history.canUndo,
+            )
+        }
     }
 
     override fun onCleared() {
