@@ -1,11 +1,15 @@
 package au.iris.local
 
+import au.iris.local.audio.OfflineAudioScribe
+import au.iris.local.audio.VoiceConfirmationDecision
+import au.iris.local.audio.VoiceConfirmationParser
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.Sha256Verifier
+import au.iris.local.model.VoiceModelManager
 import au.iris.local.online.DriveSyncClient
 import au.iris.local.safety.AustralianSupport
 import au.iris.local.safety.PromptPolicy
@@ -566,5 +570,43 @@ class IrisLocalUnitTest {
         assertTrue(fineTextSteps.min() >= 64)
         assertFalse(fineTextSteps.contains(55))
         assertFalse(fineTextSteps.contains(45))
+    }
+
+    @Test
+    fun voiceConfirmationParserRecognisesConfirmCancelAndAmbiguous() {
+        assertEquals(VoiceConfirmationDecision.CONFIRMED, VoiceConfirmationParser.parse("Yes"))
+        assertEquals(VoiceConfirmationDecision.CONFIRMED, VoiceConfirmationParser.parse("yeah, go ahead!"))
+        assertEquals(VoiceConfirmationDecision.CONFIRMED, VoiceConfirmationParser.parse("Confirm please"))
+        assertEquals(VoiceConfirmationDecision.CANCELLED, VoiceConfirmationParser.parse("No"))
+        assertEquals(VoiceConfirmationDecision.CANCELLED, VoiceConfirmationParser.parse("cancel that"))
+        assertEquals(VoiceConfirmationDecision.CANCELLED, VoiceConfirmationParser.parse("Stop, don't do it"))
+        assertEquals(VoiceConfirmationDecision.AMBIGUOUS, VoiceConfirmationParser.parse(""))
+        assertEquals(VoiceConfirmationDecision.AMBIGUOUS, VoiceConfirmationParser.parse("maybe later"))
+        assertEquals(VoiceConfirmationDecision.AMBIGUOUS, VoiceConfirmationParser.parse("yes no"))
+    }
+
+    @Test
+    fun moonshineVoiceModelLayoutValidationRequiresAllFiveFiles() {
+        val complete = setOf(
+            "preprocess.onnx",
+            "encode.int8.onnx",
+            "uncached_decode.int8.onnx",
+            "cached_decode.int8.onnx",
+            "tokens.txt",
+        )
+        assertTrue(VoiceModelManager.validateMoonshineLayout(complete))
+        assertFalse(VoiceModelManager.validateMoonshineLayout(complete - "tokens.txt"))
+        assertFalse(VoiceModelManager.validateMoonshineLayout(complete - "cached_decode.int8.onnx"))
+        assertFalse(VoiceModelManager.validateMoonshineLayout(emptySet()))
+    }
+
+    @Test
+    fun offlineAudioScribePcm16NormalisesToFloatRange() {
+        val pcm = byteArrayOf(0x00, 0x00, 0xFF.toByte(), 0x7F, 0x00, 0x80.toByte())
+        val floats = OfflineAudioScribe.pcm16LittleEndianToFloatArray(pcm)
+        assertEquals(3, floats.size)
+        assertEquals(0.0f, floats[0], 0.0001f)
+        assertTrue(floats[1] > 0.99f && floats[1] <= 1.0f)
+        assertEquals(-1.0f, floats[2], 0.0001f)
     }
 }

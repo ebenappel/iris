@@ -1,9 +1,11 @@
 package au.iris.local.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -66,18 +68,25 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -124,8 +133,10 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import au.iris.local.audio.ScribeState
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -133,6 +144,7 @@ import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.Sha256Verifier
+import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
@@ -296,11 +308,17 @@ fun IrisLocalApp(
                                 viewModel.showBanner("Voice recognition is not available on this device.")
                             },
                             onImageUnavailable = { message -> viewModel.showBanner(message) },
+                            onStartOfflineDictation = viewModel::startOfflineDictation,
+                            onStopOfflineDictation = viewModel::stopOfflineDictation,
+                            onConsumePendingDictation = viewModel::clearPendingDictationText,
+                            onTranslateText = viewModel::translateTextOffline,
+                            onToggleSpeakMessage = viewModel::toggleSpeakMessage,
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
                             modelStatus = state.modelStatus,
                             engineState = state.engineState,
+                            voiceModelStatus = state.voiceModelStatus,
                             onStartOrResume = { viewModel.startOrResumeModelDownload(allowCellular = false) },
                             onScheduleWifi = viewModel::scheduleWifiBackgroundDownload,
                             onPause = viewModel::pauseModelDownload,
@@ -310,6 +328,9 @@ fun IrisLocalApp(
                             onImportFromDownloads = { openDocumentLauncher.launch(arrayOf("*/*")) },
                             onLoadEngine = { path -> viewModel.warmUpEngine(path) },
                             onDeleteModel = viewModel::deleteInstalledModel,
+                            onStartVoiceDownload = viewModel::startVoiceModelDownload,
+                            onCancelVoiceDownload = viewModel::cancelVoiceModelDownload,
+                            onDeleteVoiceModel = viewModel::deleteVoiceModel,
                         )
 
                         AppSection.SUPPORT -> SupportScreen(
@@ -321,6 +342,7 @@ fun IrisLocalApp(
                             onThemeSelected = viewModel::setThemeOption,
                             onFontSizeChanged = viewModel::setBodyFontSizeSp,
                             onThinkingChanged = viewModel::setThinkingEnabled,
+                            onAutoReadRepliesChanged = viewModel::setAutoReadRepliesAloud,
                             onSaveGeminiKey = viewModel::saveGeminiApiKey,
                             onAddMemoryFact = viewModel::addMemoryFact,
                             onUpdateMemoryFact = viewModel::updateMemoryFact,
@@ -768,10 +790,17 @@ private fun ChatScreen(
     onReturnToLowEnergyHome: () -> Unit,
     onVoiceInputUnavailable: () -> Unit,
     onImageUnavailable: (String) -> Unit,
+    onStartOfflineDictation: () -> Unit,
+    onStopOfflineDictation: () -> Unit,
+    onConsumePendingDictation: () -> Unit,
+    onTranslateText: (String, String) -> Unit,
+    onToggleSpeakMessage: (ChatMessage) -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showPhotoSourceSheet by remember { mutableStateOf(false) }
+    var showTranslateMenu by remember { mutableStateOf(false) }
+    var showVoiceHintBanner by rememberSaveable { mutableStateOf(true) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
@@ -824,6 +853,28 @@ private fun ChatScreen(
                     "${inputText.trimEnd()} $spoken"
                 }
             }
+        }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onStartOfflineDictation()
+        } else {
+            onImageUnavailable("Microphone permission is needed for offline dictation.")
+        }
+    }
+
+    LaunchedEffect(state.pendingDictationText) {
+        val dictated = state.pendingDictationText?.trim().orEmpty()
+        if (dictated.isNotEmpty()) {
+            inputText = if (inputText.isBlank()) {
+                dictated
+            } else {
+                "${inputText.trimEnd()} $dictated"
+            }
+            onConsumePendingDictation()
         }
     }
 
@@ -916,6 +967,8 @@ private fun ChatScreen(
             items(state.messages, key = { it.id }) { message ->
                 ChatMessageCard(
                     message = message,
+                    isSpeakingThisMessage = state.isSpeaking && state.speakingMessageId == message.id,
+                    onToggleSpeak = { onToggleSpeakMessage(message) },
                     onSaveToMemory = { initialDraft -> memoryDraftToSave = initialDraft },
                     onRequestGeminiOnline = onRequestGeminiOnline,
                     onPreviewImage = { path -> previewImagePath = path },
@@ -924,6 +977,75 @@ private fun ChatScreen(
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+        if (state.scribeState !is ScribeState.Idle) {
+            val scribeStatusText = when (val scribe = state.scribeState) {
+                is ScribeState.Listening ->
+                    "Listening offline… Tap to stop (${scribe.elapsedSeconds}s / 90s)"
+                is ScribeState.Transcribing ->
+                    "Transcribing offline…"
+                ScribeState.Idle -> ""
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = scribeStatusText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else if (state.voiceModelStatus !is VoiceModelStatus.Ready && showVoiceHintBanner) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Download Moonshine Tiny in Model Setup for 100% offline dictation.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onOpenModelSetup,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Setup")
+                    }
+                    IconButton(
+                        onClick = { showVoiceHintBanner = false },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss offline voice hint",
+                        )
+                    }
+                }
+            }
+        }
 
         if (state.isPreparingImage || state.pendingImage != null) {
             PendingAttachmentStrip(
@@ -939,6 +1061,48 @@ private fun ChatScreen(
             )
         }
 
+        if (inputText.isNotBlank() && !state.isGenerating && state.scribeState is ScribeState.Idle) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    FilterChip(
+                        selected = showTranslateMenu,
+                        onClick = { showTranslateMenu = true },
+                        label = { Text("Translate offline") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    )
+                    DropdownMenu(
+                        expanded = showTranslateMenu,
+                        onDismissRequest = { showTranslateMenu = false },
+                    ) {
+                        listOf("English", "Afrikaans", "Arabic", "French", "Spanish").forEach { language ->
+                            DropdownMenuItem(
+                                text = { Text("Translate to $language") },
+                                onClick = {
+                                    showTranslateMenu = false
+                                    val toTranslate = inputText
+                                    inputText = ""
+                                    onTranslateText(toTranslate, language)
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -948,8 +1112,8 @@ private fun ChatScreen(
         ) {
             IconButton(
                 onClick = { showPhotoSourceSheet = true },
-                enabled = !state.isGenerating && !state.isPreparingImage,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+                enabled = !state.isGenerating && !state.isPreparingImage && state.scribeState is ScribeState.Idle,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.AddAPhoto,
@@ -968,39 +1132,67 @@ private fun ChatScreen(
                 textSizeSp = state.prefs.bodyFontSizeSp.toFloat(),
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp),
+                    .defaultMinSize(minHeight = 56.dp),
             )
 
-            IconButton(
+            val isListeningOffline = state.scribeState is ScribeState.Listening
+            val isTranscribingOffline = state.scribeState is ScribeState.Transcribing
+            FilledTonalIconButton(
                 onClick = {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                        )
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
-                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak calmly to Iris Local")
-                    }
-                    try {
-                        speechLauncher.launch(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        onVoiceInputUnavailable()
+                    if (isListeningOffline) {
+                        onStopOfflineDictation()
+                    } else if (state.voiceModelStatus is VoiceModelStatus.Ready) {
+                        val hasPermission = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPermission) {
+                            onStartOfflineDictation()
+                        } else {
+                            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    } else {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                            )
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
+                            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak calmly to Iris Local")
+                        }
+                        try {
+                            speechLauncher.launch(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            onVoiceInputUnavailable()
+                        }
                     }
                 },
-                enabled = !state.isGenerating,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+                enabled = !state.isGenerating && !isTranscribingOffline,
+                colors = if (isListeningOffline) {
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                } else {
+                    IconButtonDefaults.filledTonalIconButtonColors()
+                },
+                modifier = Modifier.size(56.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Voice input",
+                    imageVector = if (isListeningOffline) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = if (isListeningOffline) {
+                        "Stop offline listening"
+                    } else {
+                        "Voice input"
+                    },
                 )
             }
 
             if (state.isGenerating) {
                 OutlinedButton(
                     onClick = onStopGenerating,
-                    modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 52.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 56.dp),
                 ) {
                     Text("Stop")
                 }
@@ -1011,8 +1203,10 @@ private fun ChatScreen(
                         inputText = ""
                         onSendMessage(toSend)
                     },
-                    enabled = (inputText.isNotBlank() || state.pendingImage != null) && !state.isPreparingImage,
-                    modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 52.dp),
+                    enabled = (inputText.isNotBlank() || state.pendingImage != null) &&
+                        !state.isPreparingImage &&
+                        state.scribeState is ScribeState.Idle,
+                    modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 56.dp),
                 ) {
                     Text("Send")
                 }
@@ -1870,6 +2064,8 @@ private fun ExportChatDialog(
 @Composable
 private fun ChatMessageCard(
     message: ChatMessage,
+    isSpeakingThisMessage: Boolean,
+    onToggleSpeak: () -> Unit,
     onSaveToMemory: (String) -> Unit,
     onRequestGeminiOnline: (String, String?) -> Unit,
     onPreviewImage: (String) -> Unit,
@@ -1933,6 +2129,31 @@ private fun ChatMessageCard(
                             }
                         }
                         if (message.text.isNotBlank() && !message.isStreaming) {
+                            if (!isUser && message.role == ChatRole.ASSISTANT) {
+                                IconButton(
+                                    onClick = onToggleSpeak,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeakingThisMessage) {
+                                            Icons.Default.Stop
+                                        } else {
+                                            Icons.Default.VolumeUp
+                                        },
+                                        contentDescription = if (isSpeakingThisMessage) {
+                                            "Stop speaking"
+                                        } else {
+                                            "Speak reply aloud"
+                                        },
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (isSpeakingThisMessage) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     val concise = message.text.trim().replace(Regex("\\s+"), " ").take(200)
@@ -2062,6 +2283,7 @@ private fun ChatMessageCard(
 private fun ModelSetupScreen(
     modelStatus: ModelStatus,
     engineState: EngineState,
+    voiceModelStatus: VoiceModelStatus,
     onStartOrResume: () -> Unit,
     onScheduleWifi: () -> Unit,
     onPause: () -> Unit,
@@ -2071,6 +2293,9 @@ private fun ModelSetupScreen(
     onImportFromDownloads: () -> Unit,
     onLoadEngine: (String) -> Unit,
     onDeleteModel: () -> Unit,
+    onStartVoiceDownload: () -> Unit,
+    onCancelVoiceDownload: () -> Unit,
+    onDeleteVoiceModel: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -2404,6 +2629,118 @@ private fun ModelSetupScreen(
                 }
             }
         }
+
+        // Offline Voice Model (Moonshine Tiny)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Offline Voice Model (Moonshine Tiny)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Sherpa-ONNX Moonshine Tiny EN INT8 · Licence: MIT",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "100% offline speech-to-text on your phone. Loaded only while transcribing and released straight away to protect 8 GB RAM.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                when (voiceModelStatus) {
+                    is VoiceModelStatus.NotDownloaded -> {
+                        voiceModelStatus.errorMessage?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        if (voiceModelStatus.partialBytes > 0L) {
+                            Text(
+                                text = "Partial download saved: ${Sha256Verifier.formatMegabytes(voiceModelStatus.partialBytes)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Button(
+                            onClick = onStartVoiceDownload,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(
+                                if (voiceModelStatus.partialBytes > 0L) {
+                                    "Resume voice model download"
+                                } else {
+                                    "Download Moonshine Tiny (~75 MB)"
+                                },
+                            )
+                        }
+                    }
+
+                    is VoiceModelStatus.Downloading -> {
+                        val total = voiceModelStatus.totalBytes.coerceAtLeast(1L)
+                        val progress = (voiceModelStatus.downloadedBytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        val percent = (progress * 100f).roundToInt()
+                        Text(
+                            text = "Downloading: $percent% (${Sha256Verifier.formatMegabytes(voiceModelStatus.downloadedBytes)})",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedButton(
+                            onClick = onCancelVoiceDownload,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Cancel download")
+                        }
+                    }
+
+                    is VoiceModelStatus.Extracting -> {
+                        val total = voiceModelStatus.totalFiles.coerceAtLeast(1)
+                        val progress = (voiceModelStatus.extractedFiles.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        Text(
+                            text = "Unpacking voice model (${voiceModelStatus.extractedFiles}/$total files)...",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    is VoiceModelStatus.Ready -> {
+                        Text(
+                            text = "Ready offline (${Sha256Verifier.formatMegabytes(voiceModelStatus.sizeBytes)})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        OutlinedButton(
+                            onClick = onDeleteVoiceModel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Delete voice model")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (confirmDelete) {
@@ -2475,6 +2812,7 @@ private fun SettingsAndEvalScreen(
     onThemeSelected: (IrisThemeOption) -> Unit,
     onFontSizeChanged: (Int) -> Unit,
     onThinkingChanged: (Boolean) -> Unit,
+    onAutoReadRepliesChanged: (Boolean) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
     onAddMemoryFact: (String) -> Unit,
     onUpdateMemoryFact: (String, String, Boolean) -> Unit,
@@ -2658,6 +2996,42 @@ private fun SettingsAndEvalScreen(
                     checked = state.prefs.thinkingEnabled && !state.prefs.lowEnergyMode,
                     enabled = !state.prefs.lowEnergyMode,
                     onCheckedChange = onThinkingChanged,
+                )
+            }
+        }
+
+        // Auto-read replies aloud (Australian English TTS)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-read replies aloud",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (state.prefs.lowEnergyMode) {
+                            "Paused automatically while Low-Energy Mode is active."
+                        } else {
+                            "Off by default. Speaks finished Iris replies aloud in calm Australian English using Android offline speech."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.prefs.autoReadRepliesAloud && !state.prefs.lowEnergyMode,
+                    enabled = !state.prefs.lowEnergyMode,
+                    onCheckedChange = onAutoReadRepliesChanged,
                 )
             }
         }
