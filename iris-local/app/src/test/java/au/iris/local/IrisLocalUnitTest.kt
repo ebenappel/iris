@@ -5,6 +5,12 @@ import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.SilenceAutoStopDetector
 import au.iris.local.audio.VoiceConfirmationDecision
 import au.iris.local.audio.VoiceConfirmationParser
+import au.iris.local.companion.AutonomyActionKeys
+import au.iris.local.companion.AutonomyDecision
+import au.iris.local.companion.AutonomyEngine
+import au.iris.local.companion.AutonomyTier
+import au.iris.local.companion.VoiceMacroEngine
+import au.iris.local.companion.isWithinQuietHours
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -1246,5 +1252,131 @@ class IrisLocalUnitTest {
         val encoded = StudioPresetStore.encodePresets(presets)
         val decoded = StudioPresetStore.decodePresets(encoded)
         assertEquals(presets, decoded)
+    }
+
+    @Test
+    fun autonomyEngineEvaluatesTiersAndKillSwitch() {
+        assertEquals(
+            AutonomyDecision.BLOCKED_PAUSED,
+            AutonomyEngine.evaluate(
+                tier = AutonomyTier.TIER_A_AUTO,
+                actionKey = AutonomyActionKeys.DEVICE_TORCH,
+                isPaused = true,
+                alwaysAllowKeys = setOf(AutonomyActionKeys.DEVICE_TORCH),
+            ),
+        )
+        assertEquals(
+            AutonomyDecision.RUN_IMMEDIATELY,
+            AutonomyEngine.evaluate(
+                tier = AutonomyTier.TIER_A_AUTO,
+                actionKey = AutonomyActionKeys.DEVICE_TORCH,
+                isPaused = false,
+                alwaysAllowKeys = emptySet(),
+            ),
+        )
+        assertEquals(
+            AutonomyDecision.REQUIRE_CONFIRMATION,
+            AutonomyEngine.evaluate(
+                tier = AutonomyTier.TIER_B_CONFIRM_OR_ALWAYS,
+                actionKey = AutonomyActionKeys.DEVICE_DND,
+                isPaused = false,
+                alwaysAllowKeys = emptySet(),
+            ),
+        )
+        assertEquals(
+            AutonomyDecision.RUN_IMMEDIATELY,
+            AutonomyEngine.evaluate(
+                tier = AutonomyTier.TIER_B_CONFIRM_OR_ALWAYS,
+                actionKey = AutonomyActionKeys.DEVICE_DND,
+                isPaused = false,
+                alwaysAllowKeys = setOf(AutonomyActionKeys.DEVICE_DND),
+            ),
+        )
+        // Tier C cannot be bypassed even if key is in alwaysAllowKeys
+        assertEquals(
+            AutonomyDecision.REQUIRE_CONFIRMATION,
+            AutonomyEngine.evaluate(
+                tier = AutonomyTier.TIER_C_ALWAYS_CONFIRM,
+                actionKey = AutonomyActionKeys.DEVICE_DIAL,
+                isPaused = false,
+                alwaysAllowKeys = setOf(AutonomyActionKeys.DEVICE_DIAL),
+            ),
+        )
+    }
+
+    @Test
+    fun quietHoursHandlesOvernightAndDaytimeSpans() {
+        // Overnight 22 -> 7
+        assertTrue(isWithinQuietHours(currentHour = 22, startHour = 22, endHour = 7))
+        assertTrue(isWithinQuietHours(currentHour = 2, startHour = 22, endHour = 7))
+        assertFalse(isWithinQuietHours(currentHour = 7, startHour = 22, endHour = 7))
+        assertFalse(isWithinQuietHours(currentHour = 14, startHour = 22, endHour = 7))
+
+        // Daytime 9 -> 17
+        assertTrue(isWithinQuietHours(currentHour = 9, startHour = 9, endHour = 17))
+        assertTrue(isWithinQuietHours(currentHour = 16, startHour = 9, endHour = 17))
+        assertFalse(isWithinQuietHours(currentHour = 17, startHour = 9, endHour = 17))
+        assertFalse(isWithinQuietHours(currentHour = 20, startHour = 9, endHour = 17))
+    }
+
+    @Test
+    fun voiceMacroEngineMatchesBuiltInRoutines() {
+        assertEquals("bedtime", VoiceMacroEngine.matchMacro("Start bedtime routine")?.id)
+        assertEquals("bedtime", VoiceMacroEngine.matchMacro("Sleep wind-down please")?.id)
+        assertEquals("leaving_house", VoiceMacroEngine.matchMacro("I'm leaving the house")?.id)
+        assertEquals("appointment", VoiceMacroEngine.matchMacro("Turn on appointment mode")?.id)
+        assertNull(VoiceMacroEngine.matchMacro("What is the weather in Canberra?"))
+    }
+
+    @Test
+    fun localToolParserRecognisesDeviceControlsAndActivityLog() {
+        assertEquals(
+            LocalToolAction.SetTorch(enabled = true),
+            LocalToolParser.parse("Turn on the torch"),
+        )
+        assertEquals(
+            LocalToolAction.SetTorch(enabled = false),
+            LocalToolParser.parse("flashlight off"),
+        )
+        assertEquals(
+            LocalToolAction.SetDoNotDisturb(enabled = true),
+            LocalToolParser.parse("Turn on do not disturb"),
+        )
+        assertEquals(
+            LocalToolAction.SetDoNotDisturb(enabled = false),
+            LocalToolParser.parse("turn off DND"),
+        )
+        assertEquals(
+            LocalToolAction.SetMediaVolume(levelPercent = 0),
+            LocalToolParser.parse("Mute volume"),
+        )
+        assertEquals(
+            LocalToolAction.SetMediaVolume(levelPercent = 50),
+            LocalToolParser.parse("set volume to 50%"),
+        )
+        assertEquals(
+            LocalToolAction.SetScreenBrightness(levelPercent = 20),
+            LocalToolParser.parse("Dim the screen"),
+        )
+        assertEquals(
+            LocalToolAction.SetScreenBrightness(levelPercent = 85),
+            LocalToolParser.parse("brighten the screen"),
+        )
+        assertEquals(
+            LocalToolAction.DialPhone(phoneNumber = "0412345678", displayLabel = "0412 345 678"),
+            LocalToolParser.parse("Call 0412 345 678"),
+        )
+        assertEquals(
+            LocalToolAction.NavigateMaps(destination = "Canberra Hospital"),
+            LocalToolParser.parse("Navigate to Canberra Hospital"),
+        )
+        assertEquals(
+            LocalToolAction.NavigateMaps(destination = "Greenway"),
+            LocalToolParser.parse("directions to Greenway"),
+        )
+        assertEquals(
+            LocalToolAction.ShowActivityLog,
+            LocalToolParser.parse("What did you just do?"),
+        )
     }
 }

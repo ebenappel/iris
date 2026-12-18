@@ -136,6 +136,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import au.iris.local.companion.VoiceMacro
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -185,6 +186,14 @@ fun IrisLocalApp(
     var fallbackExportTarget by remember { mutableStateOf<Pair<String?, String>?>(null) }
     val rootContext = LocalContext.current
 
+    LaunchedEffect(state.screenBrightnessOverride) {
+        val brightness = state.screenBrightnessOverride ?: return@LaunchedEffect
+        val activity = rootContext as? Activity ?: return@LaunchedEffect
+        val lp = activity.window.attributes
+        lp.screenBrightness = brightness.coerceIn(0.05f, 1.0f)
+        activity.window.attributes = lp
+    }
+
     LaunchedEffect(state.modelStatus) {
         if (state.modelStatus !is ModelStatus.ChecksumMismatchConfirmationRequired) {
             dismissedMismatchSha = null
@@ -227,6 +236,34 @@ fun IrisLocalApp(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
+                if (state.prefs.irisPaused) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = "Iris automations paused",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { viewModel.setIrisPaused(false) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Resume")
+                            }
+                        }
+                    }
+                }
                 state.statusBanner?.let { banner ->
                     Surface(
                         modifier = Modifier
@@ -347,6 +384,10 @@ fun IrisLocalApp(
                             onMarkReminderDone = viewModel::markReminderDone,
                             onDeleteReminder = viewModel::deleteReminder,
                             onConsumeQuickAction = viewModel::consumeQuickAction,
+                            onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
+                            onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
+                            onConfirmVoiceMacro = viewModel::confirmPendingVoiceMacro,
+                            onCancelVoiceMacro = viewModel::cancelPendingVoiceMacro,
                         )
 
                         AppSection.STUDIO -> IrisStudioScreen(
@@ -463,6 +504,8 @@ fun IrisLocalApp(
                             onResetQuickPrompts = viewModel::resetQuickPromptsToDefaults,
                             onClearTemporaryCache = viewModel::clearTemporaryCache,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
+                            onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
+                            onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                         )
                     }
                 }
@@ -472,6 +515,30 @@ fun IrisLocalApp(
         if (state.showGroundingSheet) {
             GroundingBottomSheet(
                 onDismiss = { viewModel.setGroundingSheetVisible(false) },
+            )
+        }
+
+        if (state.showCompanionControlsSheet) {
+            CompanionControlsSheet(
+                prefs = state.prefs,
+                activityLog = state.activityLog,
+                moodCheckIns = state.moodCheckIns,
+                onDismiss = { viewModel.setCompanionControlsSheetVisible(false) },
+                onSetIrisPaused = viewModel::setIrisPaused,
+                onToggleAlwaysAllow = viewModel::toggleAlwaysAllowActionKey,
+                onUpdateQuietHours = viewModel::updateQuietHours,
+                onUpdateDailySuggestionCap = viewModel::updateDailySuggestionCap,
+                onRunVoiceMacro = viewModel::runVoiceMacro,
+                onRecordMoodCheckIn = viewModel::recordMoodCheckIn,
+                onClearActivityLog = viewModel::clearActivityLog,
+                onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
+            )
+        }
+
+        if (state.showNotOkaySupportSheet) {
+            NotOkaySupportSheet(
+                onDismiss = { viewModel.setNotOkaySupportSheetVisible(false) },
+                onOpenGroundingGuide = { viewModel.setGroundingSheetVisible(true) },
             )
         }
 
@@ -951,6 +1018,10 @@ private fun ChatScreen(
     onMarkReminderDone: (String) -> Unit,
     onDeleteReminder: (String) -> Unit,
     onConsumeQuickAction: () -> Unit,
+    onOpenCompanionControls: () -> Unit,
+    onOpenNotOkaySupport: () -> Unit,
+    onConfirmVoiceMacro: () -> Unit,
+    onCancelVoiceMacro: () -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
@@ -1192,6 +1263,18 @@ private fun ChatScreen(
                         Text("History")
                     }
                     TextButton(
+                        onClick = onOpenCompanionControls,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Controls")
+                    }
+                    TextButton(
+                        onClick = onOpenNotOkaySupport,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("I'm not okay")
+                    }
+                    TextButton(
                         onClick = onNewChat,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
@@ -1225,6 +1308,14 @@ private fun ChatScreen(
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+        state.pendingVoiceMacro?.let { pendingMacro ->
+            PendingVoiceMacroCard(
+                macro = pendingMacro,
+                onConfirm = onConfirmVoiceMacro,
+                onCancel = onCancelVoiceMacro,
+            )
+        }
 
         state.pendingToolAction?.let { pendingAction ->
             PendingToolActionCard(
@@ -2172,6 +2263,63 @@ private fun NativeSpellcheckEditText(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PendingVoiceMacroCard(
+    macro: VoiceMacro,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Confirm Routine: ${macro.title}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = macro.previewSummary(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Run routine")
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -3883,6 +4031,8 @@ private fun SettingsAndEvalScreen(
     onResetQuickPrompts: () -> Unit,
     onClearTemporaryCache: () -> Unit,
     onRunPhase1Eval: () -> Unit,
+    onOpenCompanionControls: () -> Unit,
+    onOpenNotOkaySupport: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
     var newMemoryDraft by rememberSaveable { mutableStateOf("") }
@@ -3918,6 +4068,52 @@ private fun SettingsAndEvalScreen(
             text = "Accessibility, Privacy & Checks",
             style = MaterialTheme.typography.titleLarge,
         )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Companion & Controls",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (state.prefs.irisPaused) {
+                        "Iris automations are currently paused."
+                    } else {
+                        "Manage Pause Iris, Always Allow permissions, Quiet Hours, Voice Macros, Mood Check-Ins, and Activity Log."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenCompanionControls,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Companion & Controls")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenNotOkaySupport,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("I'm not okay")
+                    }
+                }
+            }
+        }
 
         // Low-stimulation themes
         Card(

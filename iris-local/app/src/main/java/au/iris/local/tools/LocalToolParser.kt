@@ -1,5 +1,7 @@
 package au.iris.local.tools
 
+import au.iris.local.companion.AutonomyActionKeys
+import au.iris.local.companion.AutonomyTier
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -40,6 +42,65 @@ sealed class LocalToolAction {
         val packageHint: String?,
     ) : LocalToolAction()
 
+    data class SetTorch(
+        val enabled: Boolean,
+    ) : LocalToolAction()
+
+    data class SetDoNotDisturb(
+        val enabled: Boolean,
+    ) : LocalToolAction()
+
+    data class SetMediaVolume(
+        val levelPercent: Int,
+    ) : LocalToolAction()
+
+    data class SetScreenBrightness(
+        val levelPercent: Int,
+    ) : LocalToolAction()
+
+    data class DialPhone(
+        val phoneNumber: String,
+        val displayLabel: String = phoneNumber,
+    ) : LocalToolAction()
+
+    data class NavigateMaps(
+        val destination: String,
+    ) : LocalToolAction()
+
+    data object ShowActivityLog : LocalToolAction()
+
+    fun autonomyTier(): AutonomyTier = when (this) {
+        is SetTorch,
+        is SetMediaVolume,
+        is SetScreenBrightness,
+        ShowActivityLog -> AutonomyTier.TIER_A_AUTO
+        is SetDoNotDisturb,
+        is NavigateMaps,
+        is SetAlarm,
+        is SetTimer,
+        is CreateCalendarEvent,
+        is SaveQuickNote,
+        is SetReminder,
+        is OpenApp -> AutonomyTier.TIER_B_CONFIRM_OR_ALWAYS
+        is DialPhone -> AutonomyTier.TIER_C_ALWAYS_CONFIRM
+    }
+
+    fun autonomyKey(): String = when (this) {
+        is SetTorch -> AutonomyActionKeys.DEVICE_TORCH
+        is SetDoNotDisturb -> AutonomyActionKeys.DEVICE_DND
+        is SetMediaVolume -> AutonomyActionKeys.DEVICE_VOLUME
+        is SetScreenBrightness -> AutonomyActionKeys.DEVICE_BRIGHTNESS
+        is DialPhone -> AutonomyActionKeys.DEVICE_DIAL
+        is NavigateMaps -> AutonomyActionKeys.DEVICE_MAPS
+        ShowActivityLog -> AutonomyActionKeys.ACTIVITY_LOG
+        is SetAlarm -> AutonomyActionKeys.LOCAL_ALARM
+        is SetTimer -> AutonomyActionKeys.LOCAL_TIMER
+        is CreateCalendarEvent -> AutonomyActionKeys.LOCAL_CALENDAR
+        is SaveQuickNote -> AutonomyActionKeys.LOCAL_NOTE
+        is SetReminder -> AutonomyActionKeys.LOCAL_REMINDER
+        is OpenApp -> AutonomyActionKeys.LOCAL_OPEN_APP
+    }
+
     fun summaryLabel(): String = when (this) {
         is SetAlarm -> {
             val timeText = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
@@ -69,6 +130,13 @@ sealed class LocalToolAction {
             "Set reminder: \"$message\" ($whenText)"
         }
         is OpenApp -> "Open $appName"
+        is SetTorch -> if (enabled) "Turn on torch" else "Turn off torch"
+        is SetDoNotDisturb -> if (enabled) "Turn on Do Not Disturb" else "Turn off Do Not Disturb"
+        is SetMediaVolume -> if (levelPercent == 0) "Mute media volume" else "Set media volume to $levelPercent%"
+        is SetScreenBrightness -> "Set screen brightness to $levelPercent%"
+        is DialPhone -> "Pre-fill phone dialler with $displayLabel"
+        is NavigateMaps -> "Navigate to $destination"
+        ShowActivityLog -> "Open Activity Log"
     }
 
     companion object {
@@ -186,6 +254,9 @@ object LocalToolParser {
         val normalised = leadingPolitePrefix.replace(trimmed, "").trim()
         if (normalised.isEmpty()) return null
 
+        // Check activity log query before general question guard
+        parseActivityLogQuery(normalised)?.let { return it }
+
         // Avoid triggering tools on questions like "How do alarms work?" or "What time is my alarm?"
         if (trimmed.endsWith("?") && !trimmed.lowercase(Locale.ROOT).startsWith("can you") &&
             !trimmed.lowercase(Locale.ROOT).startsWith("could you")
@@ -193,6 +264,12 @@ object LocalToolParser {
             return null
         }
 
+        parseTorch(normalised)?.let { return it }
+        parseDoNotDisturb(normalised)?.let { return it }
+        parseMediaVolume(normalised)?.let { return it }
+        parseScreenBrightness(normalised)?.let { return it }
+        parseDialPhone(normalised)?.let { return it }
+        parseNavigateMaps(normalised)?.let { return it }
         parseReminder(normalised, nowMillis)?.let { return it }
         parseAlarm(normalised)?.let { return it }
         parseTimer(normalised)?.let { return it }
@@ -455,6 +532,114 @@ object LocalToolParser {
             appName = known.first,
             packageHint = known.second,
         )
+    }
+
+    private fun parseActivityLogQuery(text: String): LocalToolAction.ShowActivityLog? {
+        val cleaned = text.lowercase(Locale.ROOT).trim('?', '.', '!', ' ')
+        val isMatch = cleaned == "what did you just do" ||
+            cleaned == "what did you do" ||
+            cleaned == "show activity log" ||
+            cleaned == "open activity log" ||
+            cleaned == "activity log"
+        return if (isMatch) LocalToolAction.ShowActivityLog else null
+    }
+
+    private fun parseTorch(text: String): LocalToolAction.SetTorch? {
+        val lower = text.lowercase(Locale.ROOT).trim('.', '!', ' ')
+        if (!lower.contains("torch") && !lower.contains("flashlight")) return null
+        return when {
+            Regex("\\b(on|enable|activate|start)\\b").containsMatchIn(lower) ->
+                LocalToolAction.SetTorch(enabled = true)
+            Regex("\\b(off|disable|deactivate|stop)\\b").containsMatchIn(lower) ->
+                LocalToolAction.SetTorch(enabled = false)
+            else -> null
+        }
+    }
+
+    private fun parseDoNotDisturb(text: String): LocalToolAction.SetDoNotDisturb? {
+        val lower = text.lowercase(Locale.ROOT).trim('.', '!', ' ')
+        if (!lower.contains("do not disturb") && !Regex("\\bdnd\\b").containsMatchIn(lower)) {
+            return null
+        }
+        return when {
+            Regex("\\b(on|enable|activate|start)\\b").containsMatchIn(lower) ->
+                LocalToolAction.SetDoNotDisturb(enabled = true)
+            Regex("\\b(off|disable|deactivate|stop)\\b").containsMatchIn(lower) ->
+                LocalToolAction.SetDoNotDisturb(enabled = false)
+            else -> null
+        }
+    }
+
+    private fun parseMediaVolume(text: String): LocalToolAction.SetMediaVolume? {
+        val lower = text.lowercase(Locale.ROOT).trim('.', '!', ' ')
+        if (Regex("^mute(?:\\s+(?:the\\s+)?(?:media\\s+)?volume)?$").matches(lower)) {
+            return LocalToolAction.SetMediaVolume(levelPercent = 0)
+        }
+        if (!lower.contains("volume")) return null
+        if (lower.contains("mute") || lower.contains("silent")) {
+            return LocalToolAction.SetMediaVolume(levelPercent = 0)
+        }
+        val percentMatch = Regex("(\\d{1,3})\\s*%?").find(lower)
+        if (percentMatch != null) {
+            val pct = percentMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: return null
+            return LocalToolAction.SetMediaVolume(levelPercent = pct)
+        }
+        return when {
+            lower.contains("quiet") || lower.contains("low") || lower.contains("down") ->
+                LocalToolAction.SetMediaVolume(levelPercent = 25)
+            lower.contains("medium") || lower.contains("half") ->
+                LocalToolAction.SetMediaVolume(levelPercent = 50)
+            lower.contains("loud") || lower.contains("max") || lower.contains("full") || lower.contains("up") ->
+                LocalToolAction.SetMediaVolume(levelPercent = 85)
+            else -> null
+        }
+    }
+
+    private fun parseScreenBrightness(text: String): LocalToolAction.SetScreenBrightness? {
+        val lower = text.lowercase(Locale.ROOT).trim('.', '!', ' ')
+        if (Regex("^(?:dim|lower)\\s+(?:the\\s+)?screen$").matches(lower)) {
+            return LocalToolAction.SetScreenBrightness(levelPercent = 20)
+        }
+        if (Regex("^(?:brighten|raise)\\s+(?:the\\s+)?screen$").matches(lower)) {
+            return LocalToolAction.SetScreenBrightness(levelPercent = 85)
+        }
+        if (!lower.contains("brightness") && !lower.contains("screen")) return null
+        val percentMatch = Regex("(\\d{1,3})\\s*%?").find(lower)
+        if (percentMatch != null) {
+            val pct = percentMatch.groupValues[1].toIntOrNull()?.coerceIn(5, 100) ?: return null
+            return LocalToolAction.SetScreenBrightness(levelPercent = pct)
+        }
+        return when {
+            lower.contains("dim") || lower.contains("low") ->
+                LocalToolAction.SetScreenBrightness(levelPercent = 20)
+            lower.contains("bright") || lower.contains("high") || lower.contains("max") ->
+                LocalToolAction.SetScreenBrightness(levelPercent = 85)
+            else -> null
+        }
+    }
+
+    private fun parseDialPhone(text: String): LocalToolAction.DialPhone? {
+        val match = Regex(
+            "^(?:call|dial|phone|ring)\\s+([+0-9][0-9\\s\\-()*#]{2,})$",
+            RegexOption.IGNORE_CASE,
+        ).find(text.trim().trimEnd('.', '!', '?')) ?: return null
+        val display = match.groupValues[1].trim()
+        val sanitised = DeviceControlExecutor.sanitisePhoneNumber(display)
+        if (sanitised.length < 3) return null
+        return LocalToolAction.DialPhone(
+            phoneNumber = sanitised,
+            displayLabel = display,
+        )
+    }
+
+    private fun parseNavigateMaps(text: String): LocalToolAction.NavigateMaps? {
+        val match = Regex(
+            "^(?:navigate(?:\\s+to)?|directions\\s+to|take\\s+me\\s+to|route\\s+to)\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text.trim().trimEnd('.', '!', '?')) ?: return null
+        val destination = match.groupValues[1].trim()
+        if (destination.isEmpty()) return null
+        return LocalToolAction.NavigateMaps(destination = destination)
     }
 
     private fun sumDurationSeconds(text: String): Int {

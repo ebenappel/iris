@@ -22,6 +22,11 @@ data class UserPreferences(
     val hasPollinationsKey: Boolean = false,
     val allowHfZeroGpuUpload: Boolean = false,
     val allowPollinationsUpload: Boolean = false,
+    val irisPaused: Boolean = false,
+    val alwaysAllowActionKeys: Set<String> = emptySet(),
+    val quietHoursStartHour: Int = 22,
+    val quietHoursEndHour: Int = 7,
+    val dailySuggestionCap: Int = 3,
 )
 
 class SecurePrefs(context: Context) {
@@ -80,6 +85,13 @@ class SecurePrefs(context: Context) {
         val hasPollinationsKey = getPollinationsApiKey() != null
         val allowHfZeroGpuUpload = regularPrefs.getBoolean(KEY_ALLOW_HF_ZEROGPU_UPLOAD, false)
         val allowPollinationsUpload = regularPrefs.getBoolean(KEY_ALLOW_POLLINATIONS_UPLOAD, false)
+        val irisPaused = regularPrefs.getBoolean(KEY_IRIS_PAUSED, false)
+        val alwaysAllowActionKeys = regularPrefs.getStringSet(KEY_ALWAYS_ALLOW_KEYS, emptySet())
+            ?.toSet()
+            .orEmpty()
+        val quietHoursStartHour = regularPrefs.getInt(KEY_QUIET_HOURS_START, 22).coerceIn(0, 23)
+        val quietHoursEndHour = regularPrefs.getInt(KEY_QUIET_HOURS_END, 7).coerceIn(0, 23)
+        val dailySuggestionCap = regularPrefs.getInt(KEY_DAILY_SUGGESTION_CAP, 3).coerceIn(0, 10)
         return UserPreferences(
             themeOption = theme,
             bodyFontSizeSp = fontSize,
@@ -96,6 +108,11 @@ class SecurePrefs(context: Context) {
             hasPollinationsKey = hasPollinationsKey,
             allowHfZeroGpuUpload = allowHfZeroGpuUpload,
             allowPollinationsUpload = allowPollinationsUpload,
+            irisPaused = irisPaused,
+            alwaysAllowActionKeys = alwaysAllowActionKeys,
+            quietHoursStartHour = quietHoursStartHour,
+            quietHoursEndHour = quietHoursEndHour,
+            dailySuggestionCap = dailySuggestionCap,
         )
     }
 
@@ -206,6 +223,25 @@ class SecurePrefs(context: Context) {
         regularPrefs.edit().putBoolean(KEY_ALLOW_POLLINATIONS_UPLOAD, allow).apply()
     }
 
+    fun saveIrisPaused(paused: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_IRIS_PAUSED, paused).apply()
+    }
+
+    fun saveAlwaysAllowActionKeys(keys: Set<String>) {
+        regularPrefs.edit().putStringSet(KEY_ALWAYS_ALLOW_KEYS, HashSet(keys)).apply()
+    }
+
+    fun saveQuietHours(startHour: Int, endHour: Int) {
+        regularPrefs.edit()
+            .putInt(KEY_QUIET_HOURS_START, startHour.coerceIn(0, 23))
+            .putInt(KEY_QUIET_HOURS_END, endHour.coerceIn(0, 23))
+            .apply()
+    }
+
+    fun saveDailySuggestionCap(cap: Int) {
+        regularPrefs.edit().putInt(KEY_DAILY_SUGGESTION_CAP, cap.coerceIn(0, 10)).apply()
+    }
+
     companion object {
         private const val PREFS_GENERAL = "iris_local_prefs"
         private const val PREFS_SECURE = "iris_local_secure_prefs"
@@ -223,5 +259,10 @@ class SecurePrefs(context: Context) {
         private const val KEY_POLLINATIONS_API_KEY = "pollinations_api_key"
         private const val KEY_ALLOW_HF_ZEROGPU_UPLOAD = "allow_hf_zerogpu_upload"
         private const val KEY_ALLOW_POLLINATIONS_UPLOAD = "allow_pollinations_upload"
+        private const val KEY_IRIS_PAUSED = "iris_paused"
+        private const val KEY_ALWAYS_ALLOW_KEYS = "always_allow_action_keys"
+        private const val KEY_QUIET_HOURS_START = "quiet_hours_start_hour"
+        private const val KEY_QUIET_HOURS_END = "quiet_hours_end_hour"
+        private const val KEY_DAILY_SUGGESTION_CAP = "daily_suggestion_cap"
     }
 }
