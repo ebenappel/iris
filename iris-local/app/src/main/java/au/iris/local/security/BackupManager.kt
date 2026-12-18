@@ -7,6 +7,8 @@ import au.iris.local.games.CalmFlashcardsStore
 import au.iris.local.games.FlashcardDeck
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeStore
+import au.iris.local.life.DailyRoutineItem
+import au.iris.local.life.DailyRoutineStore
 import au.iris.local.life.SavedPlace
 import au.iris.local.life.SavedPlacesStore
 import au.iris.local.tools.LocalReminder
@@ -50,6 +52,7 @@ data class VaultBackupPayload(
     val aboutMe: AboutMeData? = null,
     val savedPlaces: List<SavedPlace>? = null,
     val flashcardDecks: List<FlashcardDeck>? = null,
+    val dailyRoutines: List<DailyRoutineItem>? = null,
 )
 
 /**
@@ -66,6 +69,7 @@ class BackupManager(
     private val aboutMeStore: AboutMeStore = AboutMeStore(context),
     private val savedPlacesStore: SavedPlacesStore = SavedPlacesStore(context),
     private val calmFlashcardsStore: CalmFlashcardsStore = CalmFlashcardsStore(context),
+    private val dailyRoutineStore: DailyRoutineStore = DailyRoutineStore(context),
 ) {
     private val appContext = context.applicationContext
 
@@ -105,6 +109,7 @@ class BackupManager(
         val aboutMe = aboutMeStore.load()
         val savedPlaces = savedPlacesStore.loadAll()
         val flashcardDecks = calmFlashcardsStore.loadDecks()
+        val dailyRoutines = dailyRoutineStore.loadAll()
         val root = JSONObject().apply {
             put("version", VAULT_VERSION)
             put("exportedAt", System.currentTimeMillis())
@@ -116,6 +121,7 @@ class BackupManager(
             put("aboutMe", AboutMeStore.encodeAboutMeJson(aboutMe))
             put("savedPlaces", SavedPlacesStore.encodePlacesJson(savedPlaces))
             put("flashcardDecks", CalmFlashcardsStore.encodeDecksJson(flashcardDecks))
+            put("dailyRoutines", DailyRoutineStore.encodeRoutinesJson(dailyRoutines))
         }
 
         return VaultCrypto.encrypt(root.toString(), password)
@@ -201,6 +207,8 @@ class BackupManager(
             val savedPlaces = savedPlacesArr?.let { SavedPlacesStore.decodePlacesJson(it) }
             val flashcardDecksArr = root.optJSONArray("flashcardDecks")
             val flashcardDecks = flashcardDecksArr?.let { CalmFlashcardsStore.decodeDecksJson(it) }
+            val dailyRoutinesArr = root.optJSONArray("dailyRoutines")
+            val dailyRoutines = dailyRoutinesArr?.let { DailyRoutineStore.decodeRoutinesJson(it.toString()) }
             Result.success(
                 VaultBackupPayload(
                     version = version,
@@ -213,6 +221,7 @@ class BackupManager(
                     aboutMe = aboutMe,
                     savedPlaces = savedPlaces,
                     flashcardDecks = flashcardDecks,
+                    dailyRoutines = dailyRoutines,
                 )
             )
         } catch (e: Exception) {
@@ -275,6 +284,9 @@ class BackupManager(
             }
             if (!payload.flashcardDecks.isNullOrEmpty()) {
                 calmFlashcardsStore.importFromVault(payload.flashcardDecks)
+            }
+            if (!payload.dailyRoutines.isNullOrEmpty()) {
+                dailyRoutineStore.importFromVault(payload.dailyRoutines)
             }
         }
         return restoredChats to restoredMemory

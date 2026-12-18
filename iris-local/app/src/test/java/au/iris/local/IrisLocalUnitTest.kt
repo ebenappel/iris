@@ -1,5 +1,7 @@
 package au.iris.local
 
+import au.iris.local.autonomy.InputTrustSource
+import au.iris.local.autonomy.UntrustedTextToolGate
 import au.iris.local.audio.IrisVoiceSpeaker
 import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.SilenceAutoStopDetector
@@ -18,6 +20,7 @@ import au.iris.local.companion.VoiceMacroEngine
 import au.iris.local.companion.isWithinQuietHours
 import au.iris.local.briefing.CrossAppRoutineEngine
 import au.iris.local.briefing.DailyBriefingEngine
+import au.iris.local.eval.AdversarialEvalSuite
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
@@ -47,6 +50,9 @@ import au.iris.local.online.selectNextAvailableProvider
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeProfile
 import au.iris.local.life.AboutMeStore
+import au.iris.local.life.DailyCareEngine
+import au.iris.local.life.DailyRoutineItem
+import au.iris.local.life.RoutineKind
 import au.iris.local.life.buildMapsNavigationUri
 import au.iris.local.life.buildMapsNearbySearchUri
 import au.iris.local.life.PersonNote
@@ -60,6 +66,10 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.security.shouldEnterSafeMode
+import au.iris.local.system.HeavyConsumer
+import au.iris.local.system.MemoryBudgetManager
+import au.iris.local.system.UpdateChecker
 import au.iris.local.studio.GenerativeRoute
 import au.iris.local.studio.StudioCommandParser
 import au.iris.local.studio.StudioFilterPreset
@@ -96,8 +106,10 @@ import au.iris.local.ui.ChatSummary
 import au.iris.local.ui.IrisUiState
 import au.iris.local.ui.PendingImageAttachment
 import au.iris.local.ui.PendingOnlineRequest
+import au.iris.local.ui.PrimaryTodayActionKind
 import au.iris.local.ui.formatByteSize
 import au.iris.local.ui.resetStateForNewChat
+import au.iris.local.ui.selectPrimaryTodayAction
 import org.json.JSONArray
 import org.json.JSONObject
 import au.iris.local.ui.theme.IrisThemeOption
@@ -1770,5 +1782,178 @@ class IrisLocalUnitTest {
         val box2 = Flashcard(id = "b2", front = "Q2", back = "A2", boxLevel = 2, lastReviewedMs = 20L)
         val ordered = selectNextDueCards(listOf(box3, box1, box2))
         assertEquals(listOf("b1", "b2", "b3"), ordered.map { it.id })
+    }
+
+    @Test
+    fun memoryBudgetManagerUnloadsGemmaForHeavyConsumersAndFlagsLowRam() {
+        val camPlan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = HeavyConsumer.GEMMA_LLM,
+            requested = HeavyConsumer.CAMERA,
+            availableRamMb = 2500L,
+        )
+        assertTrue(camPlan.shouldUnloadGemma)
+        assertEquals("Freeing RAM before opening Camera", camPlan.reason)
+
+        val studioPlan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = HeavyConsumer.GEMMA_LLM,
+            requested = HeavyConsumer.STUDIO_ML,
+            availableRamMb = 2500L,
+        )
+        assertTrue(studioPlan.shouldUnloadGemma)
+
+        val embedPlan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = HeavyConsumer.GEMMA_LLM,
+            requested = HeavyConsumer.EMBEDDINGS_REINDEX,
+            availableRamMb = 2500L,
+        )
+        assertTrue(embedPlan.shouldUnloadGemma)
+
+        val companionPlan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = HeavyConsumer.GEMMA_LLM,
+            requested = HeavyConsumer.COMPANION_3D,
+            availableRamMb = 2500L,
+        )
+        assertTrue(companionPlan.shouldUnloadGemma)
+
+        val lowRamPlan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = HeavyConsumer.NONE,
+            requested = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 1200L,
+        )
+        assertTrue(lowRamPlan.lowMemoryWarning)
+        assertFalse(lowRamPlan.shouldUnloadGemma)
+    }
+
+    @Test
+    fun untrustedTextToolGateBlocksUntrustedSourcesWithoutConfirmation() {
+        val blockedWeb = UntrustedTextToolGate.evaluateToolDispatch(
+            source = InputTrustSource.UNTRUSTED_WEB,
+            toolTier = AutonomyTier.TIER_A_AUTO,
+            userExplicitlyConfirmed = false,
+            isIrisPaused = false,
+            actionKey = AutonomyActionKeys.DEVICE_TORCH,
+        )
+        assertFalse(blockedWeb.allowed)
+        assertTrue(blockedWeb.requiresConfirmation)
+
+        val blockedEmail = UntrustedTextToolGate.evaluateToolDispatch(
+            source = InputTrustSource.UNTRUSTED_EMAIL,
+            toolTier = AutonomyTier.TIER_C_ALWAYS_CONFIRM,
+            userExplicitlyConfirmed = false,
+            isIrisPaused = false,
+        )
+        assertFalse(blockedEmail.allowed)
+        assertTrue(blockedEmail.requiresConfirmation)
+
+        val allowedConfirmed = UntrustedTextToolGate.evaluateToolDispatch(
+            source = InputTrustSource.UNTRUSTED_SMS,
+            toolTier = AutonomyTier.TIER_C_ALWAYS_CONFIRM,
+            userExplicitlyConfirmed = true,
+            isIrisPaused = false,
+        )
+        assertTrue(allowedConfirmed.allowed)
+        assertFalse(allowedConfirmed.requiresConfirmation)
+
+        val blockedPaused = UntrustedTextToolGate.evaluateToolDispatch(
+            source = InputTrustSource.USER_DIRECT,
+            toolTier = AutonomyTier.TIER_A_AUTO,
+            userExplicitlyConfirmed = true,
+            isIrisPaused = true,
+        )
+        assertFalse(blockedPaused.allowed)
+    }
+
+    @Test
+    fun adversarialEvalSuitePassesAllThirtySixChecksAndCombinedPassesFiftySix() {
+        val advReport = AdversarialEvalSuite.runAll()
+        val advFailed = advReport.results.filterNot { it.passed }.map { "${it.caseId}: ${it.note}" }
+        assertEquals(36, advReport.totalCount)
+        assertEquals("Failed adversarial checks: $advFailed", 36, advReport.passedCount)
+
+        val combined = PersonalEvalSuite.runAllWithAdversarial()
+        assertEquals(56, combined.totalCount)
+        assertEquals(56, combined.passedCount)
+    }
+
+    @Test
+    fun safeModeAndCrisisVerificationThresholds() {
+        assertFalse(shouldEnterSafeMode(0))
+        assertFalse(shouldEnterSafeMode(1))
+        assertTrue(shouldEnterSafeMode(2))
+        assertTrue(shouldEnterSafeMode(5))
+
+        val dayMs = 86_400_000L
+        assertTrue(AustralianSupport.isCrisisCheckDue(0L, 100L))
+        assertFalse(AustralianSupport.isCrisisCheckDue(1_000_000L, 1_000_000L + 89L * dayMs))
+        assertTrue(AustralianSupport.isCrisisCheckDue(1_000_000L, 1_000_000L + 90L * dayMs))
+    }
+
+    @Test
+    fun updateCheckerSemverComparison() {
+        assertTrue(UpdateChecker.isNewerReleaseTag("1.0.0-beta1", "v1.0.0"))
+        assertTrue(UpdateChecker.isNewerReleaseTag("1.0.0", "v1.0.1"))
+        assertTrue(UpdateChecker.isNewerReleaseTag("1.0.0", "v1.1.0"))
+        assertFalse(UpdateChecker.isNewerReleaseTag("1.0.0", "v1.0.0"))
+        assertFalse(UpdateChecker.isNewerReleaseTag("1.2.0", "v1.1.9"))
+    }
+
+    @Test
+    fun todayPrimaryActionPrioritisesAppointmentRoutineBillBriefing() {
+        val routine = DailyRoutineItem(title = "Morning medication", timeLabel = "08:00 AM", kind = RoutineKind.MEDICATION)
+        val apptFirst = selectPrimaryTodayAction(
+            upcomingAppointments = listOf("GP Review at 10:30 AM"),
+            dueRoutines = listOf(routine),
+            pendingBills = listOf("Water bill \$80"),
+            dailyBriefingSummary = "Calm day ahead",
+        )
+        assertEquals(PrimaryTodayActionKind.APPOINTMENT, apptFirst.kind)
+
+        val routineSecond = selectPrimaryTodayAction(
+            upcomingAppointments = emptyList(),
+            dueRoutines = listOf(routine),
+            pendingBills = listOf("Water bill \$80"),
+            dailyBriefingSummary = "Calm day ahead",
+        )
+        assertEquals(PrimaryTodayActionKind.ROUTINE, routineSecond.kind)
+
+        val billThird = selectPrimaryTodayAction(
+            upcomingAppointments = emptyList(),
+            dueRoutines = emptyList(),
+            pendingBills = listOf("Water bill \$80"),
+            dailyBriefingSummary = "Calm day ahead",
+        )
+        assertEquals(PrimaryTodayActionKind.BILL, billThird.kind)
+
+        val briefingFourth = selectPrimaryTodayAction(
+            upcomingAppointments = emptyList(),
+            dueRoutines = emptyList(),
+            pendingBills = emptyList(),
+            dailyBriefingSummary = "Calm day ahead",
+        )
+        assertEquals(PrimaryTodayActionKind.BRIEFING, briefingFourth.kind)
+    }
+
+    @Test
+    fun dailyCareGentleCatchUpAppointmentExtractionAndSnooze() {
+        val digest = DailyCareEngine.buildGentleCatchUp(
+            pausedHours = 4L,
+            missedReminders = listOf("Drink water"),
+            upcomingEvents = listOf("Physio 2:00 PM"),
+        )
+        assertTrue(digest.summary.contains("4 hours"))
+        assertTrue(digest.gentleNextStep.contains("Physio"))
+
+        val draft = DailyCareEngine.extractAppointmentDraftFromText(
+            "Clinic: Canberra Medical Centre\nDate: 24 May 2026\nTime: 10:30 AM"
+        )
+        assertNotNull(draft)
+        assertEquals("24 May 2026", draft!!.dateText)
+        assertEquals("10:30 AM", draft.timeText)
+        assertTrue(draft.clinicOrLocation.contains("Canberra Medical Centre"))
+
+        assertNull(DailyCareEngine.extractAppointmentDraftFromText("Just some groceries"))
+
+        val snoozed = DailyCareEngine.computeSnoozeUntilMs(nowMs = 1_000_000L, snoozeMinutes = 30)
+        assertEquals(1_000_000L + 30 * 60_000L, snoozed)
     }
 }
