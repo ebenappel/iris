@@ -18,6 +18,10 @@ data class UserPreferences(
     val driveAutoSaveEnabled: Boolean = false,
     val autoReadRepliesAloud: Boolean = false,
     val preferGpuBackend: Boolean = true,
+    val hfZeroGpuSpaceUrl: String = "",
+    val hasPollinationsKey: Boolean = false,
+    val allowHfZeroGpuUpload: Boolean = false,
+    val allowPollinationsUpload: Boolean = false,
 )
 
 class SecurePrefs(context: Context) {
@@ -72,6 +76,10 @@ class SecurePrefs(context: Context) {
         val driveAutoSave = regularPrefs.getBoolean(KEY_DRIVE_AUTO_SAVE, false)
         val autoReadReplies = regularPrefs.getBoolean(KEY_AUTO_READ_REPLIES, false)
         val preferGpuBackend = regularPrefs.getBoolean(KEY_PREFER_GPU_BACKEND, true)
+        val hfZeroGpuSpaceUrl = regularPrefs.getString(KEY_HF_ZEROGPU_SPACE_URL, "").orEmpty().trim()
+        val hasPollinationsKey = getPollinationsApiKey() != null
+        val allowHfZeroGpuUpload = regularPrefs.getBoolean(KEY_ALLOW_HF_ZEROGPU_UPLOAD, false)
+        val allowPollinationsUpload = regularPrefs.getBoolean(KEY_ALLOW_POLLINATIONS_UPLOAD, false)
         return UserPreferences(
             themeOption = theme,
             bodyFontSizeSp = fontSize,
@@ -84,6 +92,10 @@ class SecurePrefs(context: Context) {
             driveAutoSaveEnabled = driveAutoSave,
             autoReadRepliesAloud = autoReadReplies,
             preferGpuBackend = preferGpuBackend,
+            hfZeroGpuSpaceUrl = hfZeroGpuSpaceUrl,
+            hasPollinationsKey = hasPollinationsKey,
+            allowHfZeroGpuUpload = allowHfZeroGpuUpload,
+            allowPollinationsUpload = allowPollinationsUpload,
         )
     }
 
@@ -162,6 +174,38 @@ class SecurePrefs(context: Context) {
         }
     }
 
+    fun getHfZeroGpuSpaceUrl(): String =
+        regularPrefs.getString(KEY_HF_ZEROGPU_SPACE_URL, "").orEmpty().trim()
+
+    fun saveHfZeroGpuSpaceUrl(url: String) {
+        regularPrefs.edit().putString(KEY_HF_ZEROGPU_SPACE_URL, url.trim()).apply()
+    }
+
+    fun getPollinationsApiKey(): String? {
+        return try {
+            encryptedPrefs.getString(KEY_POLLINATIONS_API_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun savePollinationsApiKey(apiKey: String?) {
+        val cleaned = apiKey?.trim().orEmpty()
+        if (cleaned.isEmpty()) {
+            encryptedPrefs.edit().remove(KEY_POLLINATIONS_API_KEY).apply()
+        } else {
+            encryptedPrefs.edit().putString(KEY_POLLINATIONS_API_KEY, cleaned).apply()
+        }
+    }
+
+    fun saveAllowHfZeroGpuUpload(allow: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_ALLOW_HF_ZEROGPU_UPLOAD, allow).apply()
+    }
+
+    fun saveAllowPollinationsUpload(allow: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_ALLOW_POLLINATIONS_UPLOAD, allow).apply()
+    }
+
     companion object {
         private const val PREFS_GENERAL = "iris_local_prefs"
         private const val PREFS_SECURE = "iris_local_secure_prefs"
@@ -175,5 +219,9 @@ class SecurePrefs(context: Context) {
         private const val KEY_DRIVE_AUTO_SAVE = "drive_auto_save_enabled"
         private const val KEY_AUTO_READ_REPLIES = "auto_read_replies_aloud"
         private const val KEY_PREFER_GPU_BACKEND = "prefer_gpu_backend"
+        private const val KEY_HF_ZEROGPU_SPACE_URL = "hf_zerogpu_space_url"
+        private const val KEY_POLLINATIONS_API_KEY = "pollinations_api_key"
+        private const val KEY_ALLOW_HF_ZEROGPU_UPLOAD = "allow_hf_zerogpu_upload"
+        private const val KEY_ALLOW_POLLINATIONS_UPLOAD = "allow_pollinations_upload"
     }
 }
