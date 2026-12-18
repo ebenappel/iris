@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.InputType
@@ -136,7 +137,9 @@ import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import au.iris.local.MainActivity
 import au.iris.local.audio.ScribeState
+import au.iris.local.tools.LocalReminder
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -323,6 +326,9 @@ fun IrisLocalApp(
                             onCancelToolAction = viewModel::cancelPendingToolAction,
                             onHandleVoiceConfirmation = viewModel::handleVoiceConfirmation,
                             onDeleteQuickNote = viewModel::deleteQuickNote,
+                            onMarkReminderDone = viewModel::markReminderDone,
+                            onDeleteReminder = viewModel::deleteReminder,
+                            onConsumeQuickAction = viewModel::consumeQuickAction,
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -490,7 +496,25 @@ fun IrisLocalApp(
             )
         }
 
-        if (showTodaysOneThingDialog) {
+        LaunchedEffect(state.pendingQuickAction) {
+        val action = state.pendingQuickAction ?: return@LaunchedEffect
+        when (action) {
+            MainActivity.ACTION_GROUNDING -> {
+                viewModel.setGroundingSheetVisible(true)
+                viewModel.consumeQuickAction()
+            }
+            MainActivity.ACTION_NOTES, MainActivity.ACTION_DICTATE -> {
+                if (state.showLowEnergyHome && state.prefs.lowEnergyMode) {
+                    viewModel.openLowEnergyTalk()
+                }
+                if (state.activeSection != AppSection.CHAT) {
+                    viewModel.selectSection(AppSection.CHAT)
+                }
+            }
+        }
+    }
+
+    if (showTodaysOneThingDialog) {
             TodaysOneThingDialog(
                 currentText = state.todaysOneThing,
                 onDismiss = { showTodaysOneThingDialog = false },
@@ -823,6 +847,9 @@ private fun ChatScreen(
     onCancelToolAction: () -> Unit,
     onHandleVoiceConfirmation: (String) -> Boolean,
     onDeleteQuickNote: (String) -> Unit,
+    onMarkReminderDone: (String) -> Unit,
+    onDeleteReminder: (String) -> Unit,
+    onConsumeQuickAction: () -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
@@ -897,6 +924,33 @@ private fun ChatScreen(
             onStartOfflineDictation()
         } else {
             onImageUnavailable("Microphone permission is needed for offline dictation.")
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        onConfirmToolAction()
+    }
+
+    LaunchedEffect(state.pendingQuickAction) {
+        when (state.pendingQuickAction) {
+            MainActivity.ACTION_NOTES -> {
+                showNotesSheet = true
+                onConsumeQuickAction()
+            }
+            MainActivity.ACTION_DICTATE -> {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    onStartOfflineDictation()
+                } else {
+                    recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                onConsumeQuickAction()
+            }
         }
     }
 
@@ -1034,7 +1088,19 @@ private fun ChatScreen(
         state.pendingToolAction?.let { pendingAction ->
             PendingToolActionCard(
                 action = pendingAction,
-                onConfirm = onConfirmToolAction,
+                onConfirm = {
+                    val needsNotifPermission = pendingAction is LocalToolAction.SetReminder &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    if (needsNotifPermission) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onConfirmToolAction()
+                    }
+                },
                 onCancel = onCancelToolAction,
             )
         }
@@ -1292,8 +1358,11 @@ private fun ChatScreen(
     if (showNotesSheet) {
         SavedNotesBottomSheet(
             notes = state.quickNotes,
+            reminders = state.localReminders,
             onDismiss = { showNotesSheet = false },
             onDeleteNote = onDeleteQuickNote,
+            onMarkReminderDone = onMarkReminderDone,
+            onDeleteReminder = onDeleteReminder,
         )
     }
 
@@ -1848,13 +1917,19 @@ private fun PendingToolActionCard(
 @Composable
 private fun SavedNotesBottomSheet(
     notes: List<QuickNote>,
+    reminders: List<LocalReminder>,
     onDismiss: () -> Unit,
     onDeleteNote: (String) -> Unit,
+    onMarkReminderDone: (String) -> Unit,
+    onDeleteReminder: (String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboardManager = LocalClipboardManager.current
     val dateFormatter = remember {
         DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
+    }
+    val reminderFormatter = remember {
+        DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.getDefault())
     }
 
     ModalBottomSheet(
@@ -1869,13 +1944,13 @@ private fun SavedNotesBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Saved Notes",
+                text = "Saved Notes & Reminders",
                 style = MaterialTheme.typography.titleLarge,
             )
 
-            if (notes.isEmpty()) {
+            if (notes.isEmpty() && reminders.isEmpty()) {
                 Text(
-                    text = "No saved notes yet. Say or type \"Save a note: ...\" or \"Remember to ...\" in Talk.",
+                    text = "No saved notes or reminders yet. Say or type \"Remind me in 20 minutes to ...\" or \"Save a note: ...\" in Talk.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 20.dp),
@@ -1884,11 +1959,99 @@ private fun SavedNotesBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(360.dp),
+                        .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 20.dp),
                 ) {
-                    items(notes, key = { it.id }) { note ->
+                    if (reminders.isNotEmpty()) {
+                        item(key = "reminders_header") {
+                            Text(
+                                text = "Reminders",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        items(reminders, key = { "rem_${it.id}" }) { reminder ->
+                            val scheduledText = remember(reminder.triggerAtMillis) {
+                                Instant.ofEpochMilli(reminder.triggerAtMillis)
+                                    .atZone(ZoneId.systemDefault())
+                                    .format(reminderFormatter)
+                            }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (reminder.isDone) {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = reminder.message,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (reminder.isDone) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                    )
+                                    Text(
+                                        text = if (reminder.isDone) {
+                                            "$scheduledText · Done"
+                                        } else {
+                                            scheduledText
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (reminder.isDone) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                        },
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (!reminder.isDone) {
+                                            FilledTonalButton(
+                                                onClick = { onMarkReminderDone(reminder.id) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp),
+                                            ) {
+                                                Text("Done")
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onDeleteReminder(reminder.id) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text("Delete")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (notes.isNotEmpty()) {
+                        item(key = "notes_header") {
+                            Text(
+                                text = "Quick Notes",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = if (reminders.isNotEmpty()) 6.dp else 0.dp),
+                            )
+                        }
+                        items(notes, key = { "note_${it.id}" }) { note ->
                         val formattedTime = remember(note.createdAt) {
                             Instant.ofEpochMilli(note.createdAt)
                                 .atZone(ZoneId.systemDefault())
@@ -1946,6 +2109,7 @@ private fun SavedNotesBottomSheet(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -3118,7 +3282,7 @@ private fun SettingsAndEvalScreen(
     onSaveVaultToUri: (Uri, String, String) -> Unit,
     onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
-    onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean, Boolean) -> Unit,
+    onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onRunPhase1Eval: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -3761,8 +3925,8 @@ private fun SettingsAndEvalScreen(
             uri = pendingRestoreUri,
             onDismiss = { restoreUri = null },
             onDecryptVaultFromUri = onDecryptVaultFromUri,
-            onApplyRestore = { payload, restoreSettings, restoreChats, restoreMemory ->
-                onApplyVaultRestore(payload, restoreSettings, restoreChats, restoreMemory)
+            onApplyRestore = { payload, restoreSettings, restoreChats, restoreMemory, restoreNotesAndReminders ->
+                onApplyVaultRestore(payload, restoreSettings, restoreChats, restoreMemory, restoreNotesAndReminders)
                 restoreUri = null
             },
         )
@@ -3987,7 +4151,7 @@ private fun RestoreVaultDialog(
     uri: Uri,
     onDismiss: () -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
-    onApplyRestore: (VaultBackupPayload, Boolean, Boolean, Boolean) -> Unit,
+    onApplyRestore: (VaultBackupPayload, Boolean, Boolean, Boolean, Boolean) -> Unit,
 ) {
     var password by remember { mutableStateOf("") }
     var isDecrypting by remember { mutableStateOf(false) }
@@ -3996,6 +4160,7 @@ private fun RestoreVaultDialog(
     var restoreSettings by remember { mutableStateOf(true) }
     var restoreChats by remember { mutableStateOf(true) }
     var restoreMemory by remember { mutableStateOf(true) }
+    var restoreNotesAndReminders by remember { mutableStateOf(true) }
 
     val payload = decryptedPayload
     if (payload == null) {
@@ -4057,6 +4222,8 @@ private fun RestoreVaultDialog(
                                 restoreSettings = decoded.settings != null
                                 restoreChats = decoded.chats.isNotEmpty()
                                 restoreMemory = decoded.memory.isNotEmpty()
+                                restoreNotesAndReminders =
+                                    decoded.quickNotes.isNotEmpty() || decoded.localReminders.isNotEmpty()
                             }.onFailure { err ->
                                 errorText = err.message ?: "Incorrect password or corrupted backup file"
                             }
@@ -4117,6 +4284,21 @@ private fun RestoreVaultDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val hasNotesOrReminders = payload.quickNotes.isNotEmpty() || payload.localReminders.isNotEmpty()
+                        Checkbox(
+                            checked = restoreNotesAndReminders,
+                            onCheckedChange = { restoreNotesAndReminders = it },
+                            enabled = hasNotesOrReminders,
+                        )
+                        Text(
+                            text = "Notes & Reminders (${payload.quickNotes.size} notes, ${payload.localReminders.size} reminders)",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             },
             dismissButton = {
@@ -4129,8 +4311,16 @@ private fun RestoreVaultDialog(
             },
             confirmButton = {
                 Button(
-                    onClick = { onApplyRestore(payload, restoreSettings, restoreChats, restoreMemory) },
-                    enabled = restoreSettings || restoreChats || restoreMemory,
+                    onClick = {
+                        onApplyRestore(
+                            payload,
+                            restoreSettings,
+                            restoreChats,
+                            restoreMemory,
+                            restoreNotesAndReminders,
+                        )
+                    },
+                    enabled = restoreSettings || restoreChats || restoreMemory || restoreNotesAndReminders,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Restore")

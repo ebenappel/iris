@@ -19,8 +19,12 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.tools.LocalReminder
+import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.QuickNote
+import au.iris.local.tools.QuickNoteStore
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -783,5 +787,102 @@ class IrisLocalUnitTest {
         assertNull(LocalToolParser.parse("What is the best way to cook pasta?"))
         assertNull(LocalToolParser.parse("Can you explain how alarms work on Android?"))
         assertNull(LocalToolParser.parse("Tell me a calm story about the coast."))
+    }
+
+    @Test
+    fun localToolParserParsesRelativeAndExplicitReminders() {
+        val zone = ZoneId.systemDefault()
+        val nowMillis = LocalDateTime.of(2026, 12, 18, 10, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val relMinutes = LocalToolParser.parse("Remind me in 20 minutes to check the oven", nowMillis)
+        assertEquals(
+            LocalToolAction.SetReminder(
+                message = "check the oven",
+                triggerAtMillis = nowMillis + 20 * 60_000L,
+            ),
+            relMinutes,
+        )
+
+        val relHours = LocalToolParser.parse("Remind me in 2 hours to stretch", nowMillis)
+        assertEquals(
+            LocalToolAction.SetReminder(
+                message = "stretch",
+                triggerAtMillis = nowMillis + 2 * 3_600_000L,
+            ),
+            relHours,
+        )
+
+        val expected630Pm = LocalDateTime.of(2026, 12, 18, 18, 30).atZone(zone).toInstant().toEpochMilli()
+        val explicit12h = LocalToolParser.parse("Remind me at 6:30 pm to back up my notes", nowMillis)
+        assertEquals(
+            LocalToolAction.SetReminder(
+                message = "back up my notes",
+                triggerAtMillis = expected630Pm,
+            ),
+            explicit12h,
+        )
+
+        val expected1845 = LocalDateTime.of(2026, 12, 18, 18, 45).atZone(zone).toInstant().toEpochMilli()
+        val explicit24h = LocalToolParser.parse("Remind me at 18:45 to feed the dog", nowMillis)
+        assertEquals(
+            LocalToolAction.SetReminder(
+                message = "feed the dog",
+                triggerAtMillis = expected1845,
+            ),
+            explicit24h,
+        )
+
+        val expectedTomorrow8Am = LocalDateTime.of(2026, 12, 19, 8, 0).atZone(zone).toInstant().toEpochMilli()
+        val pastTimeRollsNextDay = LocalToolParser.parse("Remind me at 8:00 am to take vitamins", nowMillis)
+        assertEquals(
+            LocalToolAction.SetReminder(
+                message = "take vitamins",
+                triggerAtMillis = expectedTomorrow8Am,
+            ),
+            pastTimeRollsNextDay,
+        )
+    }
+
+    @Test
+    fun vaultBackupJsonRoundTripsNotesAndRemindersWithBackwardsCompatibility() {
+        val legacyVaultJson = JSONObject().apply {
+            put("version", 1)
+            put("exportedAt", 1700000000000L)
+            put("chats", JSONArray())
+            put("memory", JSONArray())
+        }.toString()
+
+        val (legacyNotes, legacyReminders) = BackupManager.extractNotesAndRemindersFromVaultJson(legacyVaultJson)
+        assertTrue(legacyNotes.isEmpty())
+        assertTrue(legacyReminders.isEmpty())
+
+        val notes = listOf(
+            QuickNote(id = "note-1", text = "Pick up sourdough", createdAt = 1700000001000L),
+        )
+        val reminders = listOf(
+            LocalReminder(
+                id = "rem-1",
+                message = "Check the oven",
+                triggerAtMillis = 1700001200000L,
+                isDone = false,
+            ),
+            LocalReminder(
+                id = "rem-2",
+                message = "Stretch",
+                triggerAtMillis = 1700002400000L,
+                isDone = true,
+            ),
+        )
+
+        val modernVaultJson = JSONObject().apply {
+            put("version", 1)
+            put("exportedAt", 1700000000000L)
+            put("quickNotes", JSONArray(QuickNoteStore.encodeNotes(notes)))
+            put("localReminders", JSONArray(LocalReminderStore.encodeReminders(reminders)))
+        }.toString()
+
+        val (decodedNotes, decodedReminders) = BackupManager.extractNotesAndRemindersFromVaultJson(modernVaultJson)
+        assertEquals(notes, decodedNotes)
+        assertEquals(reminders, decodedReminders)
     }
 }

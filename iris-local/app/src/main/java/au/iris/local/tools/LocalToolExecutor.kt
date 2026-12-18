@@ -9,6 +9,10 @@ import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 data class QuickNote(
@@ -53,51 +57,71 @@ class QuickNoteStore(context: Context) {
         writeAllLocked(updated)
     }
 
+    fun importNotes(items: List<QuickNote>): Int = synchronized(ioLock) {
+        if (items.isEmpty()) return 0
+        val existing = readAllLocked()
+        val existingIds = existing.mapTo(HashSet()) { it.id }
+        val toAdd = items.filter { it.id.isNotBlank() && it.text.isNotBlank() && it.id !in existingIds }
+        if (toAdd.isEmpty()) return 0
+        writeAllLocked(existing + toAdd)
+        return toAdd.size
+    }
+
     private fun readAllLocked(): List<QuickNote> {
         if (!notesFile.exists()) return emptyList()
         val raw = runCatching { notesFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
         if (raw.isBlank()) return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.optJSONObject(i) ?: continue
-                    val id = obj.optString("id").trim()
-                    val text = obj.optString("text").trim()
-                    if (id.isEmpty() || text.isEmpty()) continue
-                    add(
-                        QuickNote(
-                            id = id,
-                            text = text,
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
+        return decodeNotes(raw)
     }
 
     private fun writeAllLocked(notes: List<QuickNote>) {
-        val array = JSONArray()
-        for (note in notes) {
-            array.put(
-                JSONObject().apply {
-                    put("id", note.id)
-                    put("text", note.text)
-                    put("createdAt", note.createdAt)
-                }
-            )
-        }
+        val encoded = encodeNotes(notes)
         notesFile.parentFile?.mkdirs()
-        tempFile.writeText(array.toString(2), Charsets.UTF_8)
+        tempFile.writeText(encoded, Charsets.UTF_8)
         if (!tempFile.renameTo(notesFile)) {
-            notesFile.writeText(array.toString(2), Charsets.UTF_8)
+            notesFile.writeText(encoded, Charsets.UTF_8)
             tempFile.delete()
         }
     }
 
     companion object {
         private const val FILE_NAME = "iris_quick_notes.json"
+
+        fun encodeNotes(notes: List<QuickNote>): String {
+            val array = JSONArray()
+            for (note in notes) {
+                array.put(
+                    JSONObject().apply {
+                        put("id", note.id)
+                        put("text", note.text)
+                        put("createdAt", note.createdAt)
+                    }
+                )
+            }
+            return array.toString(2)
+        }
+
+        fun decodeNotes(rawJson: String): List<QuickNote> {
+            if (rawJson.isBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(rawJson)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        val text = obj.optString("text").trim()
+                        if (id.isEmpty() || text.isEmpty()) continue
+                        add(
+                            QuickNote(
+                                id = id,
+                                text = text,
+                                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
     }
 }
 
@@ -107,6 +131,7 @@ class QuickNoteStore(context: Context) {
 class LocalToolExecutor(
     private val context: Context,
     private val quickNoteStore: QuickNoteStore = QuickNoteStore(context),
+    private val localReminderStore: LocalReminderStore = LocalReminderStore(context),
 ) {
     fun execute(action: LocalToolAction): ToolExecutionResult {
         return when (action) {
@@ -114,6 +139,7 @@ class LocalToolExecutor(
             is LocalToolAction.SetTimer -> executeSetTimer(action)
             is LocalToolAction.CreateCalendarEvent -> executeCreateCalendarEvent(action)
             is LocalToolAction.SaveQuickNote -> executeSaveQuickNote(action)
+            is LocalToolAction.SetReminder -> executeSetReminder(action)
             is LocalToolAction.OpenApp -> executeOpenApp(action)
         }
     }
@@ -206,6 +232,23 @@ class LocalToolExecutor(
                 message = "Could not save an empty quick note.",
             )
         }
+    }
+
+    private fun executeSetReminder(action: LocalToolAction.SetReminder): ToolExecutionResult {
+        val saved = localReminderStore.add(action.message, action.triggerAtMillis)
+            ?: return ToolExecutionResult(
+                success = false,
+                message = "Could not save an empty reminder.",
+            )
+        LocalReminderReceiver.schedule(context, saved)
+        val formatter = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.getDefault())
+        val whenText = Instant.ofEpochMilli(saved.triggerAtMillis)
+            .atZone(ZoneId.systemDefault())
+            .format(formatter)
+        return ToolExecutionResult(
+            success = true,
+            message = "Reminder scheduled offline for $whenText: \"${saved.message}\".",
+        )
     }
 
     private fun executeOpenApp(action: LocalToolAction.OpenApp): ToolExecutionResult {

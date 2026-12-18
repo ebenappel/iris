@@ -5,4 +5,11 @@
     <string name="grounding_label">Grounding</string>
     <string name="model_setup_title">Model Setup &amp; Storage</string>
     <string name="support_contacts_title">Australian Support Contacts</string>
+    <string name="quick_widget_description">Quick-launch Iris Local mic, saved notes &amp; reminders, or calm grounding.</string>
+    <string name="widget_mic_label">Mic</string>
+    <string name="widget_mic_desc">Start offline voice dictation in Iris Local</string>
+    <string name="widget_note_label">Note</string>
+    <string name="widget_note_desc">Open saved notes and reminders in Iris Local</string>
+    <string name="widget_grounding_label">Grounding</string>
+    <string name="widget_grounding_desc">Open calm grounding guide in Iris Local</string>
 </resources>

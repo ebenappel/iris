@@ -29,6 +29,9 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.tools.LocalReminder
+import au.iris.local.tools.LocalReminderReceiver
+import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolExecutor
 import au.iris.local.tools.LocalToolParser
@@ -120,6 +123,8 @@ data class IrisUiState(
     val speakingMessageId: String? = null,
     val pendingToolAction: LocalToolAction? = null,
     val quickNotes: List<QuickNote> = emptyList(),
+    val localReminders: List<LocalReminder> = emptyList(),
+    val pendingQuickAction: String? = null,
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -154,7 +159,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
     private val chatHistoryStore = ChatHistoryStore(application)
     private val memoryStore = MemoryStore(application)
-    private val backupManager = BackupManager(application, securePrefs, chatHistoryStore, memoryStore)
+    private val quickNoteStore = QuickNoteStore(application)
+    private val localReminderStore = LocalReminderStore(application)
+    private val backupManager = BackupManager(
+        application,
+        securePrefs,
+        chatHistoryStore,
+        memoryStore,
+        quickNoteStore,
+        localReminderStore,
+    )
     private val modelManager = ModelManager.getInstance(application)
     private val voiceModelManager = VoiceModelManager(application)
     private val audioScribe = OfflineAudioScribe(voiceModelManager)
@@ -163,8 +177,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val geminiClient = GeminiOnlineClient()
     private val driveSyncClient = DriveSyncClient()
     private val evalRunner = Phase1EvalRunner()
-    private val quickNoteStore = QuickNoteStore(application)
-    private val localToolExecutor = LocalToolExecutor(application, quickNoteStore)
+    private val localToolExecutor = LocalToolExecutor(application, quickNoteStore, localReminderStore)
 
     private var generationJob: Job? = null
 
@@ -192,6 +205,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             chatArchive = archive,
             memoryItems = memoryStore.loadAll(),
             quickNotes = quickNoteStore.loadAll(),
+            localReminders = localReminderStore.loadAll(),
         )
     }
 
@@ -294,6 +308,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 showLowEnergyHome = true,
             )
         }
+    }
+
+    fun triggerQuickAction(action: String) {
+        _uiState.update { it.copy(pendingQuickAction = action) }
+    }
+
+    fun consumeQuickAction() {
+        _uiState.update { it.copy(pendingQuickAction = null) }
     }
 
     fun setGroundingSheetVisible(visible: Boolean) {
@@ -1143,6 +1165,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         restoreSettings: Boolean,
         restoreChats: Boolean,
         restoreMemory: Boolean = true,
+        restoreNotesAndReminders: Boolean = true,
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val (restoredChatCount, restoredMemoryCount) = backupManager.applyRestore(
@@ -1150,10 +1173,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 restoreSettings = restoreSettings,
                 restoreChats = restoreChats,
                 restoreMemory = restoreMemory,
+                restoreNotesAndReminders = restoreNotesAndReminders,
             )
             val updatedPrefs = securePrefs.loadPreferences()
             val updatedArchive = chatHistoryStore.loadIndex()
             val updatedMemory = memoryStore.loadAll()
+            val updatedNotes = quickNoteStore.loadAll()
+            val updatedReminders = localReminderStore.loadAll()
             val currentState = _uiState.value
             val shouldLoadRestoredChat = restoreChats &&
                 !currentState.messages.any { it.role == ChatRole.USER } &&
@@ -1167,6 +1193,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         prefs = updatedPrefs,
                         chatArchive = updatedArchive,
                         memoryItems = updatedMemory,
+                        quickNotes = updatedNotes,
+                        localReminders = updatedReminders,
                         activeChatId = latest?.id ?: state.activeChatId,
                         activeChatCreatedAt = latest?.createdAt ?: state.activeChatCreatedAt,
                         messages = latestMessages ?: state.messages,
@@ -1175,6 +1203,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                             if (restoreSettings) append(" · Settings updated")
                             if (restoreChats) append(" · $restoredChatCount chat(s)")
                             if (restoreMemory) append(" · $restoredMemoryCount memory item(s)")
+                            if (restoreNotesAndReminders && (payload.quickNotes.isNotEmpty() || payload.localReminders.isNotEmpty())) {
+                                append(" · Notes & reminders updated")
+                            }
                         },
                     )
                 }
@@ -1258,6 +1289,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _uiState.value.quickNotes
         }
+        val refreshedReminders = if (action is LocalToolAction.SetReminder && result.success) {
+            localReminderStore.loadAll()
+        } else {
+            _uiState.value.localReminders
+        }
         val toolMsg = ChatMessage(
             role = if (result.success) ChatRole.ASSISTANT else ChatRole.NOTICE,
             text = result.message,
@@ -1267,6 +1303,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 pendingToolAction = null,
                 quickNotes = refreshedNotes,
+                localReminders = refreshedReminders,
                 messages = state.messages + toolMsg,
             )
         }
@@ -1293,6 +1330,24 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             quickNoteStore.delete(id)
             val updated = quickNoteStore.loadAll()
             _uiState.update { it.copy(quickNotes = updated) }
+        }
+    }
+
+    fun markReminderDone(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            localReminderStore.markDone(id)
+            LocalReminderReceiver.cancel(getApplication(), id)
+            val updated = localReminderStore.loadAll()
+            _uiState.update { it.copy(localReminders = updated) }
+        }
+    }
+
+    fun deleteReminder(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            localReminderStore.delete(id)
+            LocalReminderReceiver.cancel(getApplication(), id)
+            val updated = localReminderStore.loadAll()
+            _uiState.update { it.copy(localReminders = updated) }
         }
     }
 
