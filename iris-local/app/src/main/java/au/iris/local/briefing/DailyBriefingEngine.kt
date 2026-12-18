@@ -178,9 +178,9 @@ object DailyBriefingEngine {
             }
             if (pendingBills.isNotEmpty()) {
                 pendingBills.take(3).forEach { bill ->
-                    val due = bill.dueDateText.ifBlank { "due soon" }
-                    val amt = bill.amountText.ifBlank { "amount TBC" }
-                    add("Bill (${bill.vendor}): $amt · $due")
+                    val due = bill.dueDate?.takeIf { it.isNotBlank() } ?: "due soon"
+                    val amt = bill.totalAud?.takeIf { it.isNotBlank() } ?: "amount TBC"
+                    add("Bill (${bill.merchant}): $amt · $due")
                 }
             }
         }
