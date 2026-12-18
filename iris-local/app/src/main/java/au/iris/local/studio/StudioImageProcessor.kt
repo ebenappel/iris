@@ -208,6 +208,63 @@ object StudioImageProcessor {
     }
 
     /**
+     * Performs a safe 2x filtered upscale (capped at [MAX_STUDIO_EDGE_PX]) with gentle
+     * on-device noise reduction and unsharp-mask detail restoration.
+     */
+    fun applyOfflineUpscaleAndRestore(bitmap: Bitmap): Pair<Bitmap, String> {
+        val desiredW = bitmap.width * 2
+        val desiredH = bitmap.height * 2
+        val longest = max(desiredW, desiredH).coerceAtLeast(1)
+        val scale = if (longest > MAX_STUDIO_EDGE_PX) {
+            MAX_STUDIO_EDGE_PX.toFloat() / longest.toFloat()
+        } else {
+            1f
+        }
+        val targetW = (desiredW * scale).roundToInt().coerceAtLeast(bitmap.width)
+        val targetH = (desiredH * scale).roundToInt().coerceAtLeast(bitmap.height)
+        val upscaled = if (targetW == bitmap.width && targetH == bitmap.height) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        } else {
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        }
+
+        val w = upscaled.width
+        val h = upscaled.height
+        val src = IntArray(w * h)
+        upscaled.getPixels(src, 0, w, 0, 0, w, h)
+        val smoothed = boxSmoothPixels(src, w, h, radius = 1)
+        val out = IntArray(w * h)
+
+        for (i in src.indices) {
+            val orig = src[i]
+            val blur = smoothed[i]
+            val or = (orig shr 16) and 0xFF
+            val og = (orig shr 8) and 0xFF
+            val ob = orig and 0xFF
+            val br = (blur shr 16) and 0xFF
+            val bg = (blur shr 8) and 0xFF
+            val bb = blur and 0xFF
+
+            // Gentle denoise in flat areas, subtle unsharp mask on real edges.
+            val dr = or - br
+            val dg = og - bg
+            val db = ob - bb
+            val nr = if (abs(dr) < 8) (or + br) / 2 else or + (dr * 0.45f).roundToInt()
+            val ng = if (abs(dg) < 8) (og + bg) / 2 else og + (dg * 0.45f).roundToInt()
+            val nb = if (abs(db) < 8) (ob + bb) / 2 else ob + (db * 0.45f).roundToInt()
+            out[i] = packRgb(nr, ng, nb)
+        }
+        upscaled.setPixels(out, 0, w, 0, 0, w, h)
+
+        val summary = if (targetW > bitmap.width) {
+            "Upscaled to ${targetW}×${targetH} px, softened grain, and sharpened fine detail."
+        } else {
+            "Softened grain and gently sharpened fine detail at ${targetW}×${targetH} px."
+        }
+        return upscaled to summary
+    }
+
+    /**
      * Removes unwanted clutter or objects offline using multi-pass boundary-diffusion inpainting.
      */
     fun applyMagicEraser(bitmap: Bitmap, maskRects: List<RectF>): Bitmap {

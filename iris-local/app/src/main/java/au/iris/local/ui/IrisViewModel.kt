@@ -32,13 +32,22 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.studio.AccessibilityPreviewMode
+import au.iris.local.studio.AlbumCleanCandidate
 import au.iris.local.studio.GenerativeRoute
+import au.iris.local.studio.StudioAlbumCleaner
+import au.iris.local.studio.StudioCardTemplate
+import au.iris.local.studio.StudioCollageAndCardEngine
 import au.iris.local.studio.StudioCommandParser
 import au.iris.local.studio.StudioEditStep
 import au.iris.local.studio.StudioFilterPreset
 import au.iris.local.studio.StudioGenerativeClient
 import au.iris.local.studio.StudioHistoryStack
 import au.iris.local.studio.StudioImageProcessor
+import au.iris.local.studio.StudioPassportHelper
+import au.iris.local.studio.StudioPresetStore
+import au.iris.local.studio.StudioSavedPreset
+import au.iris.local.studio.StudioSlideshowSlide
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
 import au.iris.local.studio.selectGenerativeRoute
@@ -170,6 +179,10 @@ data class IrisUiState(
     val studioSmartResult: String? = null,
     val studioPendingGenerativeConsent: PendingStudioGenerativeRequest? = null,
     val studioGenerativeProgressLabel: String? = null,
+    val studioAccessibilityPreviewMode: AccessibilityPreviewMode = AccessibilityPreviewMode.NORMAL,
+    val studioSavedPresets: List<StudioSavedPreset> = emptyList(),
+    val studioAlbumCleanCandidates: List<AlbumCleanCandidate> = emptyList(),
+    val studioSlideshowSlides: List<StudioSlideshowSlide> = emptyList(),
 )
 
 data class PendingStudioGenerativeRequest(
@@ -273,6 +286,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             quickPrompts = quickPromptStore.loadAll(),
             autoReadReplies = prefs.autoReadRepliesAloud,
             freeInternalStorageBytes = queryFreeInternalStorageBytes(),
+            studioSavedPresets = StudioPresetStore.loadPresets(getApplication()),
         )
     }
 
@@ -2477,6 +2491,209 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         showBanner("Online generation cancelled.")
+    }
+
+    fun applyStudioUpscaleAndRestore() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val (restored, summary) = StudioImageProcessor.applyOfflineUpscaleAndRestore(base)
+            pushStudioSnapshot(
+                bitmap = restored,
+                label = "Upscale & Restore",
+                summary = summary,
+                isCutoutPng = history.current.isCutoutPng,
+                preset = history.current.preset,
+            )
+        }
+    }
+
+    fun applyStudioPassportCrop() {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cropped = StudioPassportHelper.cropToPassportRatio(base)
+            pushStudioSnapshot(
+                bitmap = cropped,
+                label = "Passport Crop",
+                summary = "Cropped cleanly to the 35:45 Australian passport ratio with no beauty or retouching filters.",
+                isCutoutPng = false,
+                preset = StudioFilterPreset.NONE,
+            )
+        }
+    }
+
+    fun createStudioCollage(uris: List<Uri>, twoByTwo: Boolean) {
+        if (uris.isEmpty() || _uiState.value.studioIsProcessing) return
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = uris.take(if (twoByTwo) 4 else 2).mapNotNull { uri ->
+                runCatching { StudioImageProcessor.loadPhotoSafely(getApplication(), uri) }.getOrNull()
+            }
+            if (loaded.isEmpty()) {
+                _uiState.update { it.copy(studioIsProcessing = false) }
+                showBanner("Could not load those photos for a collage.")
+                return@launch
+            }
+            val collage = StudioCollageAndCardEngine.createCollage(loaded, twoByTwo)
+            loaded.forEach { it.recycle() }
+
+            val step = StudioEditStep(
+                id = UUID.randomUUID().toString(),
+                label = if (twoByTwo) "2×2 Collage" else "Side-by-Side Collage",
+                plainSummary = "Created a ${if (twoByTwo) "4-photo grid" else "2-photo side-by-side"} collage.",
+            )
+            studioHistory = StudioHistoryStack(
+                StudioBitmapSnapshot(bitmap = collage, step = step),
+            )
+            _uiState.update {
+                it.copy(
+                    studioOriginalBitmap = collage,
+                    studioCurrentBitmap = collage,
+                    studioEditSummary = step.plainSummary,
+                    studioSelectedPreset = StudioFilterPreset.NONE,
+                    studioIsProcessing = false,
+                    studioIsCutoutPng = false,
+                    studioCanUndo = false,
+                    studioCanRedo = false,
+                    studioShowKeepReview = false,
+                )
+            }
+        }
+    }
+
+    fun applyStudioCardFrame(template: StudioCardTemplate, title: String, message: String) {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val card = StudioCollageAndCardEngine.renderCardOrFrame(base, template, title, message)
+            pushStudioSnapshot(
+                bitmap = card,
+                label = template.label,
+                summary = "Added a ${template.label.lowercase(Locale.ROOT)} frame around your photo.",
+                isCutoutPng = false,
+                preset = history.current.preset,
+            )
+        }
+    }
+
+    fun setStudioAccessibilityPreviewMode(mode: AccessibilityPreviewMode) {
+        _uiState.update { it.copy(studioAccessibilityPreviewMode = mode) }
+    }
+
+    fun saveCurrentStudioPreset(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            showBanner("Please enter a preset name first.")
+            return
+        }
+        val state = _uiState.value
+        val preset = StudioSavedPreset(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            filterPreset = state.studioSelectedPreset,
+            strength = state.studioSelectedStrength,
+        )
+        val updated = state.studioSavedPresets + preset
+        StudioPresetStore.savePresets(getApplication(), updated)
+        _uiState.update { it.copy(studioSavedPresets = updated) }
+        showBanner("Saved preset \"$cleanName\".")
+    }
+
+    fun applySavedStudioPreset(saved: StudioSavedPreset) {
+        applyStudioFilter(saved.filterPreset, saved.strength)
+    }
+
+    fun scanStudioAlbumForCleanup(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.studioIsProcessing) return
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val flagged = StudioAlbumCleaner.scanPickedPhotos(getApplication(), uris)
+            _uiState.update {
+                it.copy(
+                    studioIsProcessing = false,
+                    studioAlbumCleanCandidates = flagged,
+                )
+            }
+            if (flagged.isEmpty()) {
+                showBanner("No duplicates or blurry shots found in the selected photos.")
+            } else {
+                showBanner("Found ${flagged.size} photo(s) to review in Album Clean-Up.")
+            }
+        }
+    }
+
+    fun moveStudioCandidateToArchive(candidate: AlbumCleanCandidate) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = StudioAlbumCleaner.logMoveToIrisArchive(getApplication(), candidate)
+            if (ok) {
+                _uiState.update { state ->
+                    state.copy(
+                        studioAlbumCleanCandidates = state.studioAlbumCleanCandidates.map {
+                            if (it.uriString == candidate.uriString) it.copy(archived = true) else it
+                        },
+                    )
+                }
+                showBanner("Logged ${candidate.displayLabel} to Iris Archive (original kept safe).")
+            }
+        }
+    }
+
+    fun dismissStudioAlbumCleanup() {
+        _uiState.update { it.copy(studioAlbumCleanCandidates = emptyList()) }
+    }
+
+    fun startStudioSlideshow(uris: List<Uri>, caption: String) {
+        if (_uiState.value.studioIsProcessing) return
+        val cleanCaption = caption.trim()
+        if (uris.isEmpty()) {
+            val current = _uiState.value.studioCurrentBitmap ?: return
+            _uiState.update {
+                it.copy(
+                    studioSlideshowSlides = listOf(
+                        StudioSlideshowSlide(bitmap = current, caption = cleanCaption),
+                    ),
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val slides = uris.take(10).mapIndexedNotNull { idx, uri ->
+                val bmp = runCatching { StudioImageProcessor.loadPhotoSafely(getApplication(), uri) }.getOrNull()
+                    ?: return@mapIndexedNotNull null
+                val slideCaption = if (cleanCaption.isNotEmpty() && idx == 0) cleanCaption else ""
+                StudioSlideshowSlide(bitmap = bmp, caption = slideCaption)
+            }
+            _uiState.update {
+                it.copy(
+                    studioIsProcessing = false,
+                    studioSlideshowSlides = slides,
+                )
+            }
+            if (slides.isEmpty()) {
+                showBanner("Could not load photos for the slideshow.")
+            }
+        }
+    }
+
+    fun speakSlideshowCaption(text: String) {
+        voiceSpeaker.speak(text)
+    }
+
+    fun stopSlideshowSpeech() {
+        voiceSpeaker.stop()
+    }
+
+    fun closeStudioSlideshow() {
+        voiceSpeaker.stop()
+        _uiState.update { it.copy(studioSlideshowSlides = emptyList()) }
     }
 
     private fun pushStudioSnapshot(
