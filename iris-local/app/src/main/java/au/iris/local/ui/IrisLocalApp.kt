@@ -147,9 +147,11 @@ import au.iris.local.BuildConfig
 import au.iris.local.MainActivity
 import au.iris.local.audio.ScribeState
 import au.iris.local.tools.LocalReminder
+import au.iris.local.eval.AdversarialEvalSuite
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.life.DailyCareEngine
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ModelSpec
@@ -160,7 +162,10 @@ import au.iris.local.model.Sha256Verifier
 import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
+import au.iris.local.security.RecoverySheetDialog
+import au.iris.local.security.SafeModeBanner
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.system.UpdateChecker
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalSearchResult
 import au.iris.local.tools.LocalToolAction
@@ -186,6 +191,10 @@ fun IrisLocalApp(
     var dismissedMismatchSha by remember { mutableStateOf<String?>(null) }
     var fallbackExportTarget by remember { mutableStateOf<Pair<String?, String>?>(null) }
     val rootContext = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.markStartupClean()
+    }
 
     LaunchedEffect(state.screenBrightnessOverride) {
         val brightness = state.screenBrightnessOverride ?: return@LaunchedEffect
@@ -237,6 +246,12 @@ fun IrisLocalApp(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
+                if (state.isSafeMode) {
+                    SafeModeBanner(
+                        onExitSafeMode = viewModel::exitSafeMode,
+                        onOpenRecovery = { viewModel.setRecoverySheetVisible(true) },
+                    )
+                }
                 if (state.prefs.irisPaused) {
                     Surface(
                         modifier = Modifier
@@ -346,6 +361,63 @@ fun IrisLocalApp(
                     )
                 } else {
                     when (state.activeSection) {
+                        AppSection.TODAY -> TodayHomeView(
+                            preferredName = state.aboutMeData.profile.preferredName,
+                            isOnline = state.prefs.hasGeminiKey,
+                            isIrisPaused = state.prefs.irisPaused,
+                            lowEnergyMode = state.prefs.lowEnergyMode,
+                            primaryAction = selectPrimaryTodayAction(
+                                upcomingAppointments = state.calendarEvents.map { it.title },
+                                dueRoutines = state.dailyRoutines.filter {
+                                    DailyCareEngine.isRoutineDueNow(it, System.currentTimeMillis())
+                                },
+                                pendingBills = state.extractedBills.map { "${it.vendor}: ${it.amount}" },
+                                dailyBriefingSummary = state.dailyBriefing?.toSpokenSummary(),
+                            ),
+                            catchUpDigest = state.gentleCatchUpDigest,
+                            showWhatsNew = state.showWhatsNew,
+                            whatsNewVersion = BuildConfig.VERSION_NAME,
+                            availableUpdate = state.availableUpdate,
+                            routines = state.dailyRoutines,
+                            pendingAppointmentDraft = state.pendingAppointmentDraft,
+                            isListeningMic = state.scribeState is ScribeState.Listening,
+                            onPrimaryActionTap = { action ->
+                                when (action.kind) {
+                                    PrimaryTodayActionKind.ROUTINE -> {
+                                        val firstDue = state.dailyRoutines.firstOrNull { !it.completedToday }
+                                        if (firstDue != null) viewModel.markDailyRoutineDone(firstDue.id)
+                                    }
+                                    else -> viewModel.selectSection(AppSection.CHAT)
+                                }
+                            },
+                            onTogglePauseIris = { viewModel.setIrisPaused(!state.prefs.irisPaused) },
+                            onToggleLowEnergy = viewModel::toggleLowEnergyMode,
+                            onDismissCatchUp = viewModel::dismissCatchUpDigest,
+                            onDismissWhatsNew = viewModel::dismissWhatsNew,
+                            onOpenPhotoToReminderCamera = {
+                                viewModel.prepareCameraForPhotoToReminder()
+                                viewModel.selectSection(AppSection.CHAT)
+                            },
+                            onOpenPhotoToReminderGallery = {
+                                viewModel.prepareCameraForPhotoToReminder()
+                                viewModel.selectSection(AppSection.CHAT)
+                            },
+                            onConfirmAppointmentDraft = viewModel::confirmAppointmentDraft,
+                            onDismissAppointmentDraft = viewModel::dismissAppointmentDraft,
+                            onAddRoutine = viewModel::addDailyRoutine,
+                            onMarkRoutineDone = viewModel::markDailyRoutineDone,
+                            onSnoozeRoutine = viewModel::snoozeDailyRoutine,
+                            onToggleMic = {
+                                if (state.scribeState is ScribeState.Listening) {
+                                    viewModel.stopOfflineDictation()
+                                } else {
+                                    viewModel.selectSection(AppSection.CHAT)
+                                    viewModel.startOfflineDictation()
+                                }
+                            },
+                            onOpenTalk = { viewModel.selectSection(AppSection.CHAT) },
+                        )
+
                         AppSection.CHAT -> ChatScreen(
                             state = state,
                             onSendMessage = viewModel::sendLocalMessage,
@@ -515,10 +587,41 @@ fun IrisLocalApp(
                             onOpenLifeAndWebHub = { viewModel.setLifeAndWebHubSheetVisible(true) },
                             onOpenBriefingAndExtras = { viewModel.setBriefingAndExtrasSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
+                            onOpenRecoveryGuide = { viewModel.setRecoverySheetVisible(true) },
+                            onOpenGuidedSetup = { viewModel.setGuidedSetupVisible(true) },
+                            onCheckForUpdates = viewModel::checkForUpdatesNow,
                         )
                     }
                 }
             }
+        }
+
+        if (state.showRecoverySheet) {
+            RecoverySheetDialog(
+                onDismiss = { viewModel.setRecoverySheetVisible(false) },
+                onExportEverything = {
+                    viewModel.setRecoverySheetVisible(false)
+                    viewModel.runNightlyBackupNow()
+                },
+            )
+        }
+
+        if (state.showGuidedSetup) {
+            GuidedSetupDialog(
+                initialName = state.aboutMeData.profile.preferredName,
+                initialLowEnergyDefault = state.prefs.lowEnergyMode,
+                modelStatus = state.modelStatus,
+                onOpenModelSetup = {
+                    viewModel.setGuidedSetupVisible(false)
+                    viewModel.selectSection(AppSection.MODEL_SETUP)
+                },
+                onOpenBackupGuide = {
+                    viewModel.setGuidedSetupVisible(false)
+                    viewModel.setRecoverySheetVisible(true)
+                },
+                onComplete = viewModel::completeGuidedSetup,
+                onSkip = { viewModel.completeGuidedSetup("", state.prefs.lowEnergyMode) },
+            )
         }
 
         if (state.showGroundingSheet) {
@@ -876,9 +979,15 @@ private fun IrisBottomNav(
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         NavigationBarItem(
+            selected = activeSection == AppSection.TODAY,
+            onClick = { onSelectSection(AppSection.TODAY) },
+            icon = { Icon(Icons.Default.Home, contentDescription = "Today") },
+            label = { Text("Today") },
+        )
+        NavigationBarItem(
             selected = activeSection == AppSection.CHAT,
             onClick = { onSelectSection(AppSection.CHAT) },
-            icon = { Icon(Icons.Default.Home, contentDescription = "Talk") },
+            icon = { Icon(Icons.Default.Add, contentDescription = "Talk") },
             label = { Text("Talk") },
         )
         NavigationBarItem(
@@ -4171,6 +4280,9 @@ private fun SettingsAndEvalScreen(
     onOpenLifeAndWebHub: () -> Unit,
     onOpenBriefingAndExtras: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
+    onOpenRecoveryGuide: () -> Unit,
+    onOpenGuidedSetup: () -> Unit,
+    onCheckForUpdates: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
     var newMemoryDraft by rememberSaveable { mutableStateOf("") }
@@ -5054,6 +5166,41 @@ private fun SettingsAndEvalScreen(
                 ) {
                     Text("Clear temporary cache")
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenGuidedSetup,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Guided Setup")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenRecoveryGuide,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Recovery Guide")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Check Updates")
+                    }
+                    HelpMeButton(screenId = HelpScreenId.SETTINGS)
+                }
             }
         }
 
@@ -5065,9 +5212,10 @@ private fun SettingsAndEvalScreen(
             onRun = onRunPhase1Eval,
         )
 
-        // Built-in 20-Item Personal Eval Suite
+        // Built-in 20-Item Personal Eval Suite + 36-Item Adversarial Suite
         PersonalEvalCard(
             report = state.personalEvalReport,
+            adversarialReport = state.adversarialEvalReport,
             onRun = onRunPersonalEval,
         )
     }
@@ -5643,6 +5791,7 @@ private fun Phase1EvalCard(
 @Composable
 private fun PersonalEvalCard(
     report: EvalSuiteReport?,
+    adversarialReport: EvalSuiteReport?,
     onRun: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -5656,12 +5805,12 @@ private fun PersonalEvalCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Personal Eval Suite (${PersonalEvalSuite.SUITE_ID})",
+                text = "Personal + Adversarial Eval Suite (56 Checks)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Runs 20 deterministic checks across autonomy, safety guards, parsing, studio, bridge, briefing, and routines.",
+                text = "Runs 20 Core checks plus 36 Adversarial checks (malformed JSON, prompt injection, ambiguous commands, and covert Tier C escalations).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -5672,10 +5821,14 @@ private fun PersonalEvalCard(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
             ) {
-                Text("Run 20-Item Eval Suite")
+                Text("Run 56-Item Eval Suite")
             }
 
             report?.let { summary ->
+                val advPassed = adversarialReport?.passedCount ?: 0
+                val advTotal = adversarialReport?.totalCount ?: 0
+                val totalPassed = summary.passedCount + advPassed
+                val totalCases = summary.totalCount + advTotal
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(12.dp),
@@ -5686,10 +5839,10 @@ private fun PersonalEvalCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "${summary.passedCount}/${summary.totalCount} Passed (${summary.totalElapsedMs} ms)",
+                            text = "${summary.passedCount}/${summary.totalCount} Core + $advPassed/$advTotal Adversarial = $totalPassed/$totalCases Passed",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (summary.passedCount == summary.totalCount) {
+                            color = if (totalPassed == totalCases) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.error

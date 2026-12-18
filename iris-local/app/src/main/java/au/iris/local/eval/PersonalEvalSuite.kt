@@ -308,6 +308,20 @@ object PersonalEvalSuite {
         )
     }
 
+    fun runAllWithAdversarial(): EvalSuiteReport {
+        val suiteStart = System.currentTimeMillis()
+        val core = runAll().results
+        val adversarial = AdversarialEvalSuite.runAllCases()
+        val totalElapsed = (System.currentTimeMillis() - suiteStart).coerceAtLeast(1L)
+        return EvalSuiteReport(
+            suiteId = "iris-personal-eval-56",
+            results = core + adversarial,
+            totalElapsedMs = totalElapsed,
+            peakPssKb = 0L,
+            ranLiveInference = false,
+        )
+    }
+
     private inline fun runCheck(
         id: String,
         title: String,

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.StatFs
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import au.iris.local.BuildConfig
 import au.iris.local.audio.IrisVoiceSpeaker
 import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.ScribeResult
@@ -44,6 +45,7 @@ import au.iris.local.briefing.CrossAppRoutineEngine
 import au.iris.local.briefing.CrossAppRoutinePlan
 import au.iris.local.briefing.DailyBriefing
 import au.iris.local.briefing.DailyBriefingEngine
+import au.iris.local.eval.AdversarialEvalSuite
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
@@ -79,6 +81,12 @@ import au.iris.local.online.WikipediaSummaryResult
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeProfile
 import au.iris.local.life.AboutMeStore
+import au.iris.local.life.AppointmentDraft
+import au.iris.local.life.DailyCareEngine
+import au.iris.local.life.DailyRoutineItem
+import au.iris.local.life.DailyRoutineStore
+import au.iris.local.life.GentleCatchUpDigest
+import au.iris.local.life.RoutineKind
 import au.iris.local.life.MealPlanEntry
 import au.iris.local.life.PersonNote
 import au.iris.local.life.SavedPlace
@@ -93,9 +101,15 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.MemoryStore
+import au.iris.local.security.SafeModeTracker
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.system.HeavyConsumer
+import au.iris.local.system.MemoryBudgetManager
+import au.iris.local.system.MemoryTransitionPlan
+import au.iris.local.system.ReleaseUpdateInfo
+import au.iris.local.system.UpdateChecker
 import au.iris.local.studio.AccessibilityPreviewMode
 import au.iris.local.studio.AlbumCleanCandidate
 import au.iris.local.studio.GenerativeRoute
@@ -149,6 +163,7 @@ import java.util.Locale
 import java.util.UUID
 
 enum class AppSection {
+    TODAY,
     CHAT,
     STUDIO,
     MODEL_SETUP,
@@ -189,7 +204,7 @@ data class PendingOnlineRequest(
 )
 
 data class IrisUiState(
-    val activeSection: AppSection = AppSection.CHAT,
+    val activeSection: AppSection = AppSection.TODAY,
     val showLowEnergyHome: Boolean = false,
     val showGroundingSheet: Boolean = false,
     val todaysOneThing: String = "",
@@ -295,8 +310,18 @@ data class IrisUiState(
     val videoTrimBusy: Boolean = false,
     val videoTrimStatus: String? = null,
     val personalEvalReport: EvalSuiteReport? = null,
+    val adversarialEvalReport: EvalSuiteReport? = null,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val flashcardDecks: List<FlashcardDeck> = emptyList(),
+    val isSafeMode: Boolean = false,
+    val showRecoverySheet: Boolean = false,
+    val showGuidedSetup: Boolean = false,
+    val availableUpdate: ReleaseUpdateInfo? = null,
+    val showWhatsNew: Boolean = false,
+    val dailyRoutines: List<DailyRoutineItem> = emptyList(),
+    val gentleCatchUpDigest: GentleCatchUpDigest? = null,
+    val pendingAppointmentDraft: AppointmentDraft? = null,
+    val activeHeavyConsumer: HeavyConsumer = HeavyConsumer.NONE,
 )
 
 data class PendingStudioGenerativeRequest(
@@ -368,6 +393,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val aboutMeStore = AboutMeStore(application)
     private val savedPlacesStore = SavedPlacesStore(application)
     private val calmFlashcardsStore = CalmFlashcardsStore(application)
+    private val dailyRoutineStore = DailyRoutineStore(application)
     private val usageTracker = FreeTierUsageTracker(application)
     private val proposalStore = ImprovementProposalStore(application)
     private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
@@ -396,7 +422,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
 
     private fun buildInitialState(): IrisUiState {
+        val app = getApplication<Application>()
         val prefs = securePrefs.loadPreferences()
+        val safeMode = SafeModeTracker.recordStartupBegan(app)
+        val guidedDone = app.getSharedPreferences("iris_guided_setup", Context.MODE_PRIVATE)
+            .getBoolean("guided_setup_done", false)
+        val showWhatsNew = UpdateChecker.shouldShowWhatsNew(
+            UpdateChecker.readLastSeenVersion(app),
+            BuildConfig.VERSION_NAME,
+        )
         val archive = chatHistoryStore.loadIndex()
         val latest = archive.firstOrNull()
         val initialMessages = if (latest != null) {
@@ -425,6 +459,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             moodCheckIns = moodCheckInStore.loadAll(),
             savedPlaces = savedPlacesStore.loadAll(),
             flashcardDecks = calmFlashcardsStore.loadDecks(),
+            isSafeMode = safeMode,
+            showGuidedSetup = !guidedDone && !safeMode,
+            showWhatsNew = showWhatsNew,
+            dailyRoutines = dailyRoutineStore.loadAll(),
         )
     }
 
@@ -466,6 +504,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             voiceSpeaker.speakingMessageId.collect { msgId ->
                 _uiState.update { it.copy(speakingMessageId = msgId) }
+            }
+        }
+        if (!_uiState.value.isSafeMode) {
+            val app = getApplication<Application>()
+            val lastCheck = UpdateChecker.readLastCheckedMs(app)
+            if (UpdateChecker.shouldCheckForUpdates(lastCheck, System.currentTimeMillis())) {
+                viewModelScope.launch {
+                    UpdateChecker.markCheckedNow(app)
+                    UpdateChecker.fetchLatestGitHubRelease(BuildConfig.VERSION_NAME)
+                        .onSuccess { release ->
+                            if (release != null) {
+                                _uiState.update { it.copy(availableUpdate = release) }
+                            }
+                        }
+                }
             }
         }
         viewModelScope.launch {
@@ -838,6 +891,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val previous = _uiState.value.pendingImage
         _uiState.update { it.copy(isPreparingImage = true, statusBanner = null) }
         viewModelScope.launch {
+            if (tempCameraFilePath != null) {
+                prepareHeavyConsumer(HeavyConsumer.CAMERA)
+            }
             val result = withContext(Dispatchers.IO) {
                 ImagePreprocessor.preprocessToPrivateJpeg(
                     context = getApplication(),
@@ -2201,10 +2257,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             tierLabel = "Companion Control",
             status = if (paused) "Paused" else "Active",
         )
+        val catchUp = if (!paused) {
+            val st = _uiState.value
+            DailyCareEngine.buildGentleCatchUp(
+                pausedHours = 1L,
+                missedReminders = st.localReminders.map { it.message }.take(3),
+                upcomingEvents = st.calendarEvents.map { it.title }.take(3),
+            )
+        } else {
+            null
+        }
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(irisPaused = paused),
                 activityLog = activityLogStore.loadAll(),
+                gentleCatchUpDigest = catchUp ?: state.gentleCatchUpDigest,
                 statusBanner = if (paused) "Iris automations paused." else "Iris automations resumed.",
             )
         }
@@ -2703,8 +2770,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runPersonalEvalSuite() {
         viewModelScope.launch(Dispatchers.Default) {
-            val report = PersonalEvalSuite.runAll()
-            _uiState.update { it.copy(personalEvalReport = report) }
+            val coreReport = PersonalEvalSuite.runAll()
+            val advReport = AdversarialEvalSuite.runAll()
+            _uiState.update {
+                it.copy(
+                    personalEvalReport = coreReport,
+                    adversarialEvalReport = advReport,
+                )
+            }
         }
     }
 
@@ -2914,6 +2987,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.studioIsProcessing) return
         _uiState.update { it.copy(studioIsProcessing = true) }
         viewModelScope.launch(Dispatchers.IO) {
+            prepareHeavyConsumer(HeavyConsumer.STUDIO_ML)
             val loaded = runCatching {
                 StudioImageProcessor.loadPhotoSafely(getApplication(), uri)
             }.getOrNull()
@@ -3774,6 +3848,179 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun reviewFlashcard(deckId: String, cardId: String, gotIt: Boolean) {
         val updated = calmFlashcardsStore.reviewCard(deckId, cardId, gotIt)
         _uiState.update { it.copy(flashcardDecks = updated) }
+    }
+
+    suspend fun prepareHeavyConsumer(requested: HeavyConsumer): MemoryTransitionPlan {
+        val availMb = MemoryBudgetManager.readAvailableRamMb(getApplication())
+        val current = if (_uiState.value.engineState is EngineState.Ready) {
+            HeavyConsumer.GEMMA_LLM
+        } else {
+            _uiState.value.activeHeavyConsumer
+        }
+        val plan = MemoryBudgetManager.evaluateMemoryTransition(
+            current = current,
+            requested = requested,
+            availableRamMb = availMb,
+        )
+        if (plan.shouldUnloadGemma) {
+            llmManager.release()
+            _uiState.update {
+                it.copy(
+                    engineState = EngineState.Idle,
+                    activeHeavyConsumer = requested,
+                    statusBanner = plan.reason,
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    activeHeavyConsumer = requested,
+                    statusBanner = if (plan.lowMemoryWarning) plan.reason else it.statusBanner,
+                )
+            }
+        }
+        return plan
+    }
+
+    fun prepareCameraForPhotoToReminder() {
+        viewModelScope.launch {
+            prepareHeavyConsumer(HeavyConsumer.CAMERA)
+        }
+    }
+
+    fun processPhotoToReminderText(rawText: String) {
+        val draft = DailyCareEngine.extractAppointmentDraftFromText(rawText)
+        if (draft == null) {
+            showBanner("Could not spot a date or time in that photo. You can add a reminder in Talk.")
+        } else {
+            _uiState.update { it.copy(pendingAppointmentDraft = draft) }
+        }
+    }
+
+    fun confirmAppointmentDraft(draft: AppointmentDraft) {
+        val triggerMs = System.currentTimeMillis() + 60 * 60 * 1000L
+        val saved = localReminderStore.add(
+            message = "${draft.title} (${draft.dateText} ${draft.timeText})",
+            triggerAtMillis = triggerMs,
+        )
+        _uiState.update {
+            it.copy(
+                pendingAppointmentDraft = null,
+                localReminders = localReminderStore.loadAll(),
+                statusBanner = "Saved reminder: ${saved.message}",
+            )
+        }
+    }
+
+    fun dismissAppointmentDraft() {
+        _uiState.update { it.copy(pendingAppointmentDraft = null) }
+    }
+
+    fun markStartupClean() {
+        SafeModeTracker.markStartupClean(getApplication())
+    }
+
+    fun exitSafeMode() {
+        SafeModeTracker.exitSafeMode(getApplication())
+        _uiState.update { it.copy(isSafeMode = false, statusBanner = "Exited Safe Mode.") }
+    }
+
+    fun setRecoverySheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showRecoverySheet = visible) }
+    }
+
+    fun setGuidedSetupVisible(visible: Boolean) {
+        _uiState.update { it.copy(showGuidedSetup = visible) }
+    }
+
+    fun completeGuidedSetup(preferredName: String, lowEnergyDefault: Boolean) {
+        val app = getApplication<Application>()
+        app.getSharedPreferences("iris_guided_setup", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("guided_setup_done", true)
+            .apply()
+        if (preferredName.isNotBlank()) {
+            val currentAbout = aboutMeStore.load()
+            val updatedAbout = currentAbout.copy(
+                profile = currentAbout.profile.copy(preferredName = preferredName),
+            )
+            aboutMeStore.save(updatedAbout)
+            _uiState.update { it.copy(aboutMeData = updatedAbout) }
+        }
+        if (lowEnergyDefault != _uiState.value.prefs.lowEnergyMode) {
+            securePrefs.saveLowEnergyMode(lowEnergyDefault)
+        }
+        _uiState.update {
+            it.copy(
+                showGuidedSetup = false,
+                prefs = it.prefs.copy(lowEnergyMode = lowEnergyDefault),
+                statusBanner = "Setup saved. You can re-open it anytime in Settings.",
+            )
+        }
+    }
+
+    fun dismissWhatsNew() {
+        UpdateChecker.markVersionSeen(getApplication(), BuildConfig.VERSION_NAME)
+        _uiState.update { it.copy(showWhatsNew = false) }
+    }
+
+    fun checkForUpdatesNow() {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            UpdateChecker.markCheckedNow(app)
+            UpdateChecker.fetchLatestGitHubRelease(BuildConfig.VERSION_NAME)
+                .onSuccess { release ->
+                    _uiState.update {
+                        it.copy(
+                            availableUpdate = release,
+                            statusBanner = if (release != null) {
+                                "New release ${release.tagName} available."
+                            } else {
+                                "You are on the latest release (${BuildConfig.VERSION_NAME})."
+                            },
+                        )
+                    }
+                }
+                .onFailure {
+                    showBanner("Could not check GitHub releases while offline.")
+                }
+        }
+    }
+
+    fun addDailyRoutine(title: String, timeLabel: String, kind: RoutineKind) {
+        val updated = _uiState.value.dailyRoutines + DailyRoutineItem(
+            title = title,
+            timeLabel = timeLabel,
+            kind = kind,
+        )
+        dailyRoutineStore.saveAll(updated)
+        _uiState.update { it.copy(dailyRoutines = updated) }
+    }
+
+    fun markDailyRoutineDone(id: String) {
+        val updated = _uiState.value.dailyRoutines.map { item ->
+            if (item.id == id) item.copy(completedToday = true, snoozedUntilMs = 0L) else item
+        }
+        dailyRoutineStore.saveAll(updated)
+        _uiState.update { it.copy(dailyRoutines = updated) }
+    }
+
+    fun snoozeDailyRoutine(id: String, snoozeMinutes: Int) {
+        val snoozedUntil = DailyCareEngine.computeSnoozeUntilMs(System.currentTimeMillis(), snoozeMinutes)
+        val updated = _uiState.value.dailyRoutines.map { item ->
+            if (item.id == id) item.copy(snoozedUntilMs = snoozedUntil) else item
+        }
+        dailyRoutineStore.saveAll(updated)
+        _uiState.update {
+            it.copy(
+                dailyRoutines = updated,
+                statusBanner = "Snoozed for $snoozeMinutes minutes.",
+            )
+        }
+    }
+
+    fun dismissCatchUpDigest() {
+        _uiState.update { it.copy(gentleCatchUpDigest = null) }
     }
 
     companion object {
