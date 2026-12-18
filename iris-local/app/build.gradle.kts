@@ -17,6 +17,9 @@ android {
         versionCode = 10001
         versionName = "1.0.0-alpha1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -66,6 +69,8 @@ kotlin {
 
 dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
@@ -89,4 +94,50 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+val sherpaOnnxVersion = "2.0.4"
+val sherpaOnnxAarFile = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar").asFile
+val sherpaOnnxAarUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+
+val downloadSherpaOnnxAar by tasks.registering {
+    description = "Downloads the pinned Sherpa-ONNX Android AAR if missing."
+    outputs.file(sherpaOnnxAarFile)
+    onlyIf { !sherpaOnnxAarFile.exists() || sherpaOnnxAarFile.length() == 0L }
+    doLast {
+        require(sherpaOnnxAarUrl.startsWith("https://")) { "Sherpa-ONNX URL must use HTTPS" }
+        sherpaOnnxAarFile.parentFile.mkdirs()
+        val tempFile = File(sherpaOnnxAarFile.parentFile, "${sherpaOnnxAarFile.name}.part")
+        val client = java.net.http.HttpClient.newBuilder()
+            .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+            .build()
+        val request = java.net.http.HttpRequest.newBuilder()
+            .uri(java.net.URI.create(sherpaOnnxAarUrl))
+            .GET()
+            .build()
+        val response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofInputStream())
+        if (response.statusCode() !in 200..299) {
+            throw GradleException("Failed to download Sherpa-ONNX AAR: HTTP ${response.statusCode()}")
+        }
+        val finalUri = response.uri()
+        require(finalUri.scheme.equals("https", ignoreCase = true)) {
+            "Sherpa-ONNX AAR redirect must remain HTTPS: $finalUri"
+        }
+        response.body().use { input ->
+            tempFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        if (sherpaOnnxAarFile.exists()) {
+            sherpaOnnxAarFile.delete()
+        }
+        if (!tempFile.renameTo(sherpaOnnxAarFile)) {
+            throw GradleException("Failed to move downloaded Sherpa-ONNX AAR into ${sherpaOnnxAarFile.absolutePath}")
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(downloadSherpaOnnxAar)
 }

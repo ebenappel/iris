@@ -1,4 +1,4 @@
-# Iris Local (`au.iris.local`) — Phase 0, Phase 1 MVP, Phase 2 Foundation & Phase 3A Ask Image
+# Iris Local (`au.iris.local`) — Phase 0, Phase 1 MVP, Phase 2 Foundation, Phase 3A Ask Image & Phase 3B Offline Audio Scribe
 
 **Iris Local** is a self-contained, zero-cost, offline-first Android companion built with Kotlin, Jetpack Compose Material 3, and Google AI Edge **LiteRT-LM** (`0.20.1`), sized for devices such as the **Samsung Galaxy S23 Ultra (8 GB RAM, Snapdragon 8 Gen 2)** running **Gemma 4 E2B (QAT 4-bit)** on-device (live Build #14, commit `31db2c7`).
 
@@ -6,6 +6,7 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
 - **Phase 0 & Phase 1 MVP:** Offline Gemma 4 E2B chat runtime, Model Setup & Storage, Low-Energy Mode, Grounding Sheet, safety boundary + Australian support contacts, optional online Gemini escalation, and built-in `iris-eval-v1` evaluation runner.
 - **Phase 2 Foundation:** `ChatHistoryStore` multi-session archive & keyword recall, `MemoryStore` personal memory, `.irisvault` / `.irisbackup` encrypted backups, Markdown export/share, `DriveSyncClient` HTTPS Google Drive Auto-Save, native spellcheck input, and offline-preferred voice input.
 - **Phase 3A — Ask Image:** 100% offline multimodal vision with Gemma 4 E2B.
+- **Phase 3B — Offline Audio Scribe & Voice-First Foundation:** 100% offline Moonshine Tiny speech-to-text via Sherpa-ONNX, Australian English (`en-AU`) text-to-speech, and offline Gemma 4 E2B translation.
 
 ---
 
@@ -38,6 +39,11 @@ It lives side-by-side inside `ebenappel/iris` without modifying the existing web
   - `ImagePreprocessor` corrects EXIF orientation, downscales to `1024 px` longest edge (or `1536 px` when **Fine text (receipt / label)** is toggled on), and compresses to app-private JPEG (`<= 350 KB`) in `files/chat_images/` to protect the S23 Ultra's 8 GB RAM budget.
   - Calm bottom sheet offers **Take photo** (`FileProvider` + `TakePicture`, no `CAMERA` manifest permission needed) and **Choose photo** (privacy-preserving Android Photo Picker `PickVisualMedia`), plus a pending attachment strip with **Remove**, **Fine text (receipt / label)**, and 1-tap starter chips (`Read receipt`, `Summarise text`, `Describe photo`).
   - Tap-to-expand full-screen photo preview inside user chat bubbles, automatic cleanup of `chat_images/` on chat deletion, `*[Photo attached: <filename>]*` references in Markdown/Drive exports, and optional inline JPEG escalation only when the user explicitly confirms **Ask Gemini (online)**.
+- **Phase 3B — Offline Audio Scribe & Voice-First Foundation:**
+  - `VoiceModelManager` downloads and atomically unpacks the MIT-licensed **Moonshine Tiny EN INT8** model (`sherpa-onnx-moonshine-tiny-en-int8.tar.bz2`) into `files/models/moonshine-tiny-en-int8/` via HTTPS with `StatFs` storage checks and resumable `.part` downloads.
+  - `OfflineAudioScribe` captures 16 kHz mono PCM16 audio via tap-to-start / tap-to-stop (capped at 90 seconds per clip) and runs Sherpa-ONNX `OfflineRecognizer`, immediately releasing the native recogniser in `finally` to protect the 8 GB RAM budget alongside Gemma 4 E2B. Falls back to Android's offline-preferred `RecognizerIntent` if Moonshine is not downloaded yet.
+  - `IrisVoiceSpeaker` wraps Android's offline `TextToSpeech` with `en-AU` preference at a calm `0.95f` rate, a `48 × 48 dp` **Speak / Stop** button on assistant replies, and an **Auto-read replies aloud** toggle in Settings (automatically paused in Low-Energy Mode).
+  - Chat includes a **Translate offline** chip (English, Afrikaans, Arabic, French, Spanish) powered by Gemma 4 E2B with zero extra weights, plus `VoiceConfirmationParser` for upcoming Phase 4A voice confirmations.
 
 ---
 

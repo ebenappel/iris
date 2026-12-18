@@ -4,6 +4,10 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import au.iris.local.audio.IrisVoiceSpeaker
+import au.iris.local.audio.OfflineAudioScribe
+import au.iris.local.audio.ScribeResult
+import au.iris.local.audio.ScribeState
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -11,6 +15,8 @@ import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
+import au.iris.local.model.VoiceModelManager
+import au.iris.local.model.VoiceModelStatus
 import au.iris.local.online.DriveSyncClient
 import au.iris.local.online.GeminiOnlineClient
 import au.iris.local.safety.PromptPolicy
@@ -97,6 +103,11 @@ data class IrisUiState(
     val evalProgressText: String? = null,
     val evalReport: EvalSuiteReport? = null,
     val statusBanner: String? = null,
+    val voiceModelStatus: VoiceModelStatus = VoiceModelStatus.NotDownloaded(),
+    val scribeState: ScribeState = ScribeState.Idle,
+    val pendingDictationText: String? = null,
+    val isSpeaking: Boolean = false,
+    val speakingMessageId: String? = null,
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -113,6 +124,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val memoryStore = MemoryStore(application)
     private val backupManager = BackupManager(application, securePrefs, chatHistoryStore, memoryStore)
     private val modelManager = ModelManager.getInstance(application)
+    private val voiceModelManager = VoiceModelManager(application)
+    private val audioScribe = OfflineAudioScribe(voiceModelManager)
+    private val voiceSpeaker = IrisVoiceSpeaker(application)
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
     private val driveSyncClient = DriveSyncClient()
@@ -135,6 +149,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         return IrisUiState(
             prefs = prefs,
             modelStatus = modelManager.status.value,
+            voiceModelStatus = voiceModelManager.status.value,
             showLowEnergyHome = prefs.lowEnergyMode,
             activeChatId = latest?.id ?: UUID.randomUUID().toString(),
             activeChatCreatedAt = latest?.createdAt ?: System.currentTimeMillis(),
@@ -145,6 +160,26 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        viewModelScope.launch {
+            voiceModelManager.status.collect { voiceStatus ->
+                _uiState.update { it.copy(voiceModelStatus = voiceStatus) }
+            }
+        }
+        viewModelScope.launch {
+            audioScribe.state.collect { scribeState ->
+                _uiState.update { it.copy(scribeState = scribeState) }
+            }
+        }
+        viewModelScope.launch {
+            voiceSpeaker.isSpeaking.collect { speaking ->
+                _uiState.update { it.copy(isSpeaking = speaking) }
+            }
+        }
+        viewModelScope.launch {
+            voiceSpeaker.speakingMessageId.collect { msgId ->
+                _uiState.update { it.copy(speakingMessageId = msgId) }
+            }
+        }
         viewModelScope.launch {
             modelManager.status.collect { status ->
                 _uiState.update { state ->
@@ -213,6 +248,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleLowEnergyMode() {
         val next = !_uiState.value.prefs.lowEnergyMode
         securePrefs.saveLowEnergyMode(next)
+        if (next) {
+            voiceSpeaker.stop()
+        }
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(lowEnergyMode = next),
@@ -243,6 +281,91 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 thinkingEnabled = effectiveThinking,
             )
         }
+    }
+
+    fun setAutoReadRepliesAloud(enabled: Boolean) {
+        securePrefs.saveAutoReadRepliesAloud(enabled)
+        if (!enabled) {
+            voiceSpeaker.stop()
+        }
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(autoReadRepliesAloud = enabled))
+        }
+    }
+
+    fun toggleSpeakMessage(message: ChatMessage) {
+        val currentlySpeakingThis = _uiState.value.isSpeaking &&
+            _uiState.value.speakingMessageId == message.id
+        if (currentlySpeakingThis) {
+            voiceSpeaker.stop()
+        } else {
+            voiceSpeaker.speak(message.text, message.id)
+        }
+    }
+
+    fun stopSpeaking() {
+        voiceSpeaker.stop()
+    }
+
+    fun startVoiceModelDownload() {
+        voiceModelManager.startDownload()
+    }
+
+    fun cancelVoiceModelDownload() {
+        voiceModelManager.cancelDownload()
+    }
+
+    fun deleteVoiceModel() {
+        audioScribe.cancel()
+        voiceModelManager.deleteVoiceModel()
+        _uiState.update {
+            it.copy(statusBanner = "Offline voice model removed from internal storage.")
+        }
+    }
+
+    fun startOfflineDictation() {
+        if (_uiState.value.isGenerating) return
+        val started = audioScribe.startListening { result ->
+            handleScribeResult(result)
+        }
+        if (!started) {
+            _uiState.update {
+                it.copy(statusBanner = "Could not start microphone capture. Check audio permission.")
+            }
+        }
+    }
+
+    fun stopOfflineDictation() {
+        viewModelScope.launch {
+            val result = audioScribe.stopAndTranscribe()
+            handleScribeResult(result)
+        }
+    }
+
+    private fun handleScribeResult(result: ScribeResult) {
+        val notice = when {
+            result.errorMessage != null -> result.errorMessage
+            result.cappedAtMaxDuration -> "Stopped at ${OfflineAudioScribe.MAX_CLIP_SECONDS} seconds to keep memory light."
+            else -> null
+        }
+        _uiState.update { state ->
+            state.copy(
+                pendingDictationText = result.text.takeIf { it.isNotBlank() } ?: state.pendingDictationText,
+                statusBanner = notice ?: state.statusBanner,
+            )
+        }
+    }
+
+    fun clearPendingDictationText() {
+        _uiState.update { it.copy(pendingDictationText = null) }
+    }
+
+    fun translateTextOffline(sourceText: String, targetLanguage: String) {
+        val cleaned = sourceText.trim()
+        if (cleaned.isEmpty() || _uiState.value.isGenerating) return
+        val prompt = "Translate the following text into $targetLanguage. " +
+            "Keep the tone natural and accurate, and reply with only the translation:\n\n$cleaned"
+        sendLocalMessage(prompt)
     }
 
     fun setThemeOption(option: IrisThemeOption) {
@@ -608,6 +731,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         isGenerating = false,
                         engineState = EngineState.Ready(ready.modelPath, backendUsed.removePrefix("On-device · ")),
                     )
+                }
+                if (_uiState.value.prefs.autoReadRepliesAloud && !lowEnergy) {
+                    voiceSpeaker.speak(finalText, replyId)
                 }
                 persistActiveChatAsync()
             } catch (_: CancellationException) {
@@ -1322,6 +1448,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         generationJob?.cancel()
+        audioScribe.cancel()
+        voiceSpeaker.release()
         llmManager.shutdown()
         super.onCleared()
     }
