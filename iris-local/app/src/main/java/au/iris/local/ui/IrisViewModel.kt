@@ -39,6 +39,7 @@ import au.iris.local.companion.MoodCheckInStore
 import au.iris.local.companion.ShowMeHowGuide
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
+import au.iris.local.companion.canActivateCompanion3d
 import au.iris.local.companion.cancelWatchQuickActionNotification
 import au.iris.local.companion.isWithinQuietHours
 import au.iris.local.companion.postWatchQuickActionNotification
@@ -356,6 +357,8 @@ data class IrisUiState(
     val reindexBusy: Boolean = false,
     val benchmarkReport: StudioBenchmarkReport? = null,
     val benchmarkBusy: Boolean = false,
+    val companion3dPreviewActive: Boolean = false,
+    val companion3dStatusMessage: String? = null,
 ) {
     val effectiveAnimationLevel: AnimationLevel
         get() = resolveEffectiveAnimationLevel(
@@ -4185,6 +4188,86 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         )
         themePackManager.saveComfortSettings(updated)
         _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun toggleCompanion3dEnabled() {
+        val current = _uiState.value.themeComfortSettings.companion3dConfig
+        val nextEnabled = !current.enabled
+        val updated = _uiState.value.themeComfortSettings.copy(
+            companion3dConfig = current.copy(enabled = nextEnabled),
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update {
+            it.copy(
+                themeComfortSettings = updated,
+                companion3dPreviewActive = if (nextEnabled) it.companion3dPreviewActive else false,
+                companion3dStatusMessage = if (nextEnabled) {
+                    "Experimental 3D Companion enabled for this session."
+                } else {
+                    "Experimental 3D Companion turned off (using calm 2D companion)."
+                },
+            )
+        }
+        if (!nextEnabled && _uiState.value.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
+            _uiState.update { it.copy(activeHeavyConsumer = HeavyConsumer.NONE) }
+        }
+    }
+
+    fun toggleCompanion3dNoticeAccepted() {
+        val current = _uiState.value.themeComfortSettings.companion3dConfig
+        val updated = _uiState.value.themeComfortSettings.copy(
+            companion3dConfig = current.copy(
+                experimentalNoticeAccepted = !current.experimentalNoticeAccepted,
+            ),
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun previewCompanion3d() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val availMb = MemoryBudgetManager.readAvailableRamMb(getApplication())
+            val decision = canActivateCompanion3d(
+                config = state.themeComfortSettings.companion3dConfig,
+                isSafeMode = state.isSafeMode,
+                isLowEnergyMode = state.prefs.lowEnergyMode,
+                availableRamMb = availMb,
+            )
+            if (!decision.allowed) {
+                _uiState.update {
+                    it.copy(
+                        companion3dPreviewActive = false,
+                        companion3dStatusMessage = decision.reason,
+                        statusBanner = decision.reason,
+                    )
+                }
+                return@launch
+            }
+            prepareHeavyConsumer(HeavyConsumer.COMPANION_3D)
+            _uiState.update {
+                it.copy(
+                    companion3dPreviewActive = true,
+                    companion3dStatusMessage = decision.reason,
+                    statusBanner = decision.reason,
+                )
+            }
+        }
+    }
+
+    fun closeCompanion3dPreview() {
+        viewModelScope.launch {
+            if (_uiState.value.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
+                prepareHeavyConsumer(HeavyConsumer.NONE)
+            }
+            _uiState.update {
+                it.copy(
+                    companion3dPreviewActive = false,
+                    companion3dStatusMessage = "Returned to 2D Companion.",
+                    statusBanner = "Returned to 2D Companion.",
+                )
+            }
+        }
     }
 
     fun installOptionalThemePack(themeId: IrisThemeId) {

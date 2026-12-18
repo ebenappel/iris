@@ -102,8 +102,12 @@ import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolParser
 import au.iris.local.tools.MarkdownExporter
 import au.iris.local.tools.PendingDocumentAttachment
+import au.iris.local.companion.Companion3dConfig
 import au.iris.local.companion.ShowMeHowGuide
+import au.iris.local.companion.canActivateCompanion3d
 import au.iris.local.companion.computeLipSyncOpenness
+import au.iris.local.companion.planCompanion3dActivation
+import au.iris.local.companion.projectOrbitPoint
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
@@ -2154,5 +2158,118 @@ class IrisLocalUnitTest {
         assertEquals(152L, summary.deltaRamMb)
         assertTrue(summary.headline.contains("73 ms"))
         assertTrue(summary.headline.contains("152 MB"))
+    }
+
+    @Test
+    fun companion3dGateBlocksDisabledUnacceptedSafeLowEnergyAndLowRam() {
+        val defaultConfig = Companion3dConfig()
+        assertFalse(defaultConfig.enabled)
+        assertFalse(
+            canActivateCompanion3d(
+                config = defaultConfig,
+                isSafeMode = false,
+                isLowEnergyMode = false,
+                availableRamMb = 3200L,
+            ).allowed,
+        )
+
+        val enabledNoNotice = Companion3dConfig(enabled = true, experimentalNoticeAccepted = false)
+        assertFalse(
+            canActivateCompanion3d(
+                config = enabledNoNotice,
+                isSafeMode = false,
+                isLowEnergyMode = false,
+                availableRamMb = 3200L,
+            ).allowed,
+        )
+
+        val readyConfig = Companion3dConfig(enabled = true, experimentalNoticeAccepted = true)
+        assertFalse(
+            canActivateCompanion3d(
+                config = readyConfig,
+                isSafeMode = true,
+                isLowEnergyMode = false,
+                availableRamMb = 3200L,
+            ).allowed,
+        )
+        assertFalse(
+            canActivateCompanion3d(
+                config = readyConfig,
+                isSafeMode = false,
+                isLowEnergyMode = true,
+                availableRamMb = 3200L,
+            ).allowed,
+        )
+        assertFalse(
+            canActivateCompanion3d(
+                config = readyConfig,
+                isSafeMode = false,
+                isLowEnergyMode = false,
+                availableRamMb = 1799L,
+            ).allowed,
+        )
+    }
+
+    @Test
+    fun companion3dGateAllowsOnlyWhenAllGuardsPassAndUnloadsGemma() {
+        val readyConfig = Companion3dConfig(enabled = true, experimentalNoticeAccepted = true)
+        val decision = canActivateCompanion3d(
+            config = readyConfig,
+            isSafeMode = false,
+            isLowEnergyMode = false,
+            availableRamMb = 1800L,
+        )
+        assertTrue(decision.allowed)
+
+        val plan = planCompanion3dActivation(
+            currentConsumer = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 2400L,
+        )
+        assertTrue(plan.shouldUnloadGemma)
+        assertEquals(HeavyConsumer.COMPANION_3D, plan.requested)
+    }
+
+    @Test
+    fun companion3dOrbitProjectionPreservesFiniteCoordinates() {
+        val angles = listOf(-3.14f, -1.2f, 0f, 0.75f, 2.5f, 6.28f)
+        for (yaw in angles) {
+            for (pitch in angles) {
+                val projected = projectOrbitPoint(
+                    x = 0.6f,
+                    y = -0.4f,
+                    z = 0.9f,
+                    yawRad = yaw,
+                    pitchRad = pitch,
+                )
+                assertTrue(projected.x.isFinite())
+                assertTrue(projected.y.isFinite())
+                assertTrue(projected.z.isFinite())
+                assertTrue(projected.scale.isFinite())
+                assertTrue(projected.scale > 0f)
+            }
+        }
+    }
+
+    @Test
+    fun companion3dConfigRoundTripsInThemePrefsWithOffDefault() {
+        val defaults = ThemePackManager.decodeComfortSettingsJson(null)
+        assertFalse(defaults.companion3dConfig.enabled)
+        assertFalse(defaults.companion3dConfig.experimentalNoticeAccepted)
+
+        val custom = IrisThemeComfortSettings(
+            activeTheme = IrisThemeId.PIXAR_POP,
+            companion3dConfig = Companion3dConfig(
+                enabled = false,
+                experimentalNoticeAccepted = true,
+                customGlbPackPath = "packs/companion/custom.glb",
+                estimatedActiveRamMb = 220L,
+            ),
+        )
+        val json = ThemePackManager.encodeComfortSettingsJson(custom)
+        val decoded = ThemePackManager.decodeComfortSettingsJson(json)
+        assertFalse(decoded.companion3dConfig.enabled)
+        assertTrue(decoded.companion3dConfig.experimentalNoticeAccepted)
+        assertEquals("packs/companion/custom.glb", decoded.companion3dConfig.customGlbPackPath)
+        assertEquals(220L, decoded.companion3dConfig.estimatedActiveRamMb)
     }
 }
