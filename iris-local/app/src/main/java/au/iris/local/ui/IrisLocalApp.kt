@@ -149,6 +149,8 @@ import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.tools.LocalToolAction
+import au.iris.local.tools.QuickNote
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
 import java.io.File
@@ -314,6 +316,10 @@ fun IrisLocalApp(
                             onConsumePendingDictation = viewModel::clearPendingDictationText,
                             onTranslateText = viewModel::translateTextOffline,
                             onToggleSpeakMessage = viewModel::toggleSpeakMessage,
+                            onConfirmToolAction = viewModel::confirmPendingToolAction,
+                            onCancelToolAction = viewModel::cancelPendingToolAction,
+                            onHandleVoiceConfirmation = viewModel::handleVoiceConfirmation,
+                            onDeleteQuickNote = viewModel::deleteQuickNote,
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -685,6 +691,14 @@ private fun LowEnergyHomeView(
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
+        state.pendingToolAction?.let { pendingAction ->
+            PendingToolActionCard(
+                action = pendingAction,
+                onConfirm = onConfirmToolAction,
+                onCancel = onCancelToolAction,
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -799,9 +813,14 @@ private fun ChatScreen(
     onConsumePendingDictation: () -> Unit,
     onTranslateText: (String, String) -> Unit,
     onToggleSpeakMessage: (ChatMessage) -> Unit,
+    onConfirmToolAction: () -> Unit,
+    onCancelToolAction: () -> Unit,
+    onHandleVoiceConfirmation: (String) -> Boolean,
+    onDeleteQuickNote: (String) -> Unit,
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showNotesSheet by remember { mutableStateOf(false) }
     var showPhotoSourceSheet by remember { mutableStateOf(false) }
     var showTranslateMenu by remember { mutableStateOf(false) }
     var showVoiceHintBanner by rememberSaveable { mutableStateOf(true) }
@@ -852,10 +871,14 @@ private fun ChatScreen(
             val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             val spoken = matches?.firstOrNull()?.trim().orEmpty()
             if (spoken.isNotEmpty()) {
-                inputText = if (inputText.isBlank()) {
-                    spoken
+                if (state.pendingToolAction != null) {
+                    onHandleVoiceConfirmation(spoken)
                 } else {
-                    "${inputText.trimEnd()} $spoken"
+                    inputText = if (inputText.isBlank()) {
+                        spoken
+                    } else {
+                        "${inputText.trimEnd()} $spoken"
+                    }
                 }
             }
         }
@@ -947,6 +970,15 @@ private fun ChatScreen(
                         Text("3 Buttons")
                     }
                 }
+                IconButton(
+                    onClick = { showNotesSheet = true },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkBorder,
+                        contentDescription = "Saved notes",
+                    )
+                }
                 TextButton(
                     onClick = { showHistorySheet = true },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
@@ -992,6 +1024,14 @@ private fun ChatScreen(
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+        state.pendingToolAction?.let { pendingAction ->
+            PendingToolActionCard(
+                action = pendingAction,
+                onConfirm = onConfirmToolAction,
+                onCancel = onCancelToolAction,
+            )
+        }
 
         if (state.scribeState !is ScribeState.Idle) {
             val scribeStatusText = when (val scribe = state.scribeState) {
@@ -1241,6 +1281,14 @@ private fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (showNotesSheet) {
+        SavedNotesBottomSheet(
+            notes = state.quickNotes,
+            onDismiss = { showNotesSheet = false },
+            onDeleteNote = onDeleteQuickNote,
+        )
     }
 
     if (showHistorySheet) {
@@ -1717,6 +1765,188 @@ private fun NativeSpellcheckEditText(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PendingToolActionCard(
+    action: LocalToolAction,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Confirm Action",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = action.summaryLabel(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = "Tap Confirm, Cancel, or tap the mic and say yes or no.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Confirm")
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SavedNotesBottomSheet(
+    notes: List<QuickNote>,
+    onDismiss: () -> Unit,
+    onDeleteNote: (String) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val clipboardManager = LocalClipboardManager.current
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Saved Notes",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            if (notes.isEmpty()) {
+                Text(
+                    text = "No saved notes yet. Say or type \"Save a note: ...\" or \"Remember to ...\" in Talk.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                ) {
+                    items(notes, key = { it.id }) { note ->
+                        val formattedTime = remember(note.createdAt) {
+                            Instant.ofEpochMilli(note.createdAt)
+                                .atZone(ZoneId.systemDefault())
+                                .format(dateFormatter)
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = note.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = formattedTime,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(note.text))
+                                            },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = "Copy note",
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDeleteNote(note.id) },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete note",
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatHistoryBottomSheet(
     chats: List<ChatSummary>,
