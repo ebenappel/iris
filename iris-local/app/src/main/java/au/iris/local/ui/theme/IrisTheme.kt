@@ -1,5 +1,9 @@
 package au.iris.local.ui.theme
 
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.theme.IrisThemeId
+import au.iris.local.theme.IrisThemeSpec
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -195,15 +199,64 @@ fun buildIrisTypography(bodyFontSizeSp: Int): Typography {
     )
 }
 
+fun colorSchemeFromSpec(spec: IrisThemeSpec): ColorScheme {
+    return if (spec.isDark) {
+        darkColorScheme(
+            primary = Color(spec.primary),
+            onPrimary = Color(spec.onPrimary),
+            primaryContainer = Color(spec.buttonContainer),
+            onPrimaryContainer = Color(spec.onButtonContainer),
+            secondary = Color(spec.primary),
+            onSecondary = Color(spec.onPrimary),
+            secondaryContainer = Color(spec.surfaceVariant),
+            onSecondaryContainer = Color(spec.onSurfaceVariant),
+            background = Color(spec.surface),
+            onBackground = Color(spec.onSurface),
+            surface = Color(spec.surface),
+            onSurface = Color(spec.onSurface),
+            surfaceVariant = Color(spec.surfaceVariant),
+            onSurfaceVariant = Color(spec.onSurfaceVariant),
+            outline = Color(spec.outline),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(spec.primary),
+            onPrimary = Color(spec.onPrimary),
+            primaryContainer = Color(spec.buttonContainer),
+            onPrimaryContainer = Color(spec.onButtonContainer),
+            secondary = Color(spec.primary),
+            onSecondary = Color(spec.onPrimary),
+            secondaryContainer = Color(spec.surfaceVariant),
+            onSecondaryContainer = Color(spec.onSurfaceVariant),
+            background = Color(spec.surface),
+            onBackground = Color(spec.onSurface),
+            surface = Color(spec.surface),
+            onSurface = Color(spec.onSurface),
+            surfaceVariant = Color(spec.surfaceVariant),
+            onSurfaceVariant = Color(spec.onSurfaceVariant),
+            outline = Color(spec.outline),
+        )
+    }
+}
+
 @Composable
 fun IrisLocalTheme(
     themeOption: IrisThemeOption,
     bodyFontSizeSp: Int,
     lowEnergyMode: Boolean,
+    themeComfortSettings: IrisThemeComfortSettings = IrisThemeComfortSettings(),
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    val colors = resolveColorScheme(themeOption, systemDark, lowEnergyMode)
+    val colors = if (themeComfortSettings.activeTheme != IrisThemeId.CALM && !lowEnergyMode) {
+        val spec = IrisThemeCatalog.specFor(
+            id = themeComfortSettings.activeTheme,
+            littleVikingAuroraNight = themeComfortSettings.littleVikingAuroraNight,
+        )
+        colorSchemeFromSpec(spec)
+    } else {
+        resolveColorScheme(themeOption, systemDark, lowEnergyMode)
+    }
     val typography = buildIrisTypography(bodyFontSizeSp)
     MaterialTheme(
         colorScheme = colors,

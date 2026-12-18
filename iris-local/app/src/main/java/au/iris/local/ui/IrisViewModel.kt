@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
 import android.os.StatFs
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import au.iris.local.BuildConfig
@@ -32,13 +33,23 @@ import au.iris.local.companion.ActivityLogEntry
 import au.iris.local.companion.ActivityLogStore
 import au.iris.local.companion.AutonomyDecision
 import au.iris.local.companion.AutonomyEngine
+import au.iris.local.companion.CompanionState
 import au.iris.local.companion.MoodCheckIn
 import au.iris.local.companion.MoodCheckInStore
+import au.iris.local.companion.ShowMeHowGuide
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
 import au.iris.local.companion.cancelWatchQuickActionNotification
+import au.iris.local.companion.isWithinQuietHours
 import au.iris.local.companion.postWatchQuickActionNotification
 import au.iris.local.companion.requestPauseTileRefresh
+import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.InstalledThemePackInfo
+import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.theme.IrisThemeId
+import au.iris.local.theme.ThemePackManager
+import au.iris.local.theme.resolveEffectiveAnimationLevel
+import kotlinx.coroutines.delay
 import au.iris.local.games.CalmFlashcardsStore
 import au.iris.local.games.FlashcardDeck
 import au.iris.local.briefing.ActRenewalTemplate
@@ -323,7 +334,37 @@ data class IrisUiState(
     val gentleCatchUpDigest: GentleCatchUpDigest? = null,
     val pendingAppointmentDraft: AppointmentDraft? = null,
     val activeHeavyConsumer: HeavyConsumer = HeavyConsumer.NONE,
-)
+    val themeComfortSettings: IrisThemeComfortSettings = IrisThemeComfortSettings(),
+    val optionalThemePacks: List<InstalledThemePackInfo> = emptyList(),
+    val systemRemoveAnimations: Boolean = false,
+    val showThemeStudioSheet: Boolean = false,
+    val companionCelebrating: Boolean = false,
+    val showMeHowGuide: ShowMeHowGuide? = null,
+) {
+    val effectiveAnimationLevel: AnimationLevel
+        get() = resolveEffectiveAnimationLevel(
+            setting = themeComfortSettings.animationLevel,
+            systemRemoveAnimations = systemRemoveAnimations,
+            isLowEnergyMode = prefs.lowEnergyMode,
+            isSafeMode = isSafeMode,
+        )
+
+    val companionState: CompanionState
+        get() {
+            val quietNow = isWithinQuietHours(
+                startHour = prefs.quietHoursStartHour,
+                endHour = prefs.quietHoursEndHour,
+            )
+            return when {
+                companionCelebrating -> CompanionState.CELEBRATING
+                scribeState is ScribeState.Listening -> CompanionState.LISTENING
+                isSpeaking && !themeComfortSettings.companionSilenced -> CompanionState.TALKING
+                isGenerating || evalRunning -> CompanionState.THINKING
+                quietNow || themeComfortSettings.activeTheme == IrisThemeId.NIGHT_SKY -> CompanionState.SLEEPY
+                else -> CompanionState.IDLE
+            }
+        }
+}
 
 data class PendingStudioGenerativeRequest(
     val route: GenerativeRoute,
@@ -395,6 +436,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val savedPlacesStore = SavedPlacesStore(application)
     private val calmFlashcardsStore = CalmFlashcardsStore(application)
     private val dailyRoutineStore = DailyRoutineStore(application)
+    private val themePackManager = ThemePackManager(application)
     private val usageTracker = FreeTierUsageTracker(application)
     private val proposalStore = ImprovementProposalStore(application)
     private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
@@ -464,6 +506,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             showGuidedSetup = !guidedDone && !safeMode,
             showWhatsNew = showWhatsNew,
             dailyRoutines = dailyRoutineStore.loadAll(),
+            themeComfortSettings = themePackManager.loadComfortSettings(),
+            optionalThemePacks = themePackManager.listOptionalPackStatuses(),
+            systemRemoveAnimations = readSystemRemoveAnimations(app),
         )
     }
 
@@ -1527,6 +1572,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 restoreNotesAndReminders = restoreNotesAndReminders,
             )
             val updatedPrefs = securePrefs.loadPreferences()
+            val updatedThemeSettings = themePackManager.loadComfortSettings()
             val updatedArchive = chatHistoryStore.loadIndex()
             val updatedMemory = memoryStore.loadAll()
             val updatedNotes = quickNoteStore.loadAll()
@@ -1542,6 +1588,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(
                         prefs = updatedPrefs,
+                        themeComfortSettings = updatedThemeSettings,
                         chatArchive = updatedArchive,
                         memoryItems = updatedMemory,
                         quickNotes = updatedNotes,
@@ -3958,6 +4005,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 statusBanner = "Setup saved. You can re-open it anytime in Settings.",
             )
         }
+        triggerCompanionCelebration()
     }
 
     fun dismissWhatsNew() {
@@ -3996,6 +4044,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         )
         dailyRoutineStore.saveAll(updated)
         _uiState.update { it.copy(dailyRoutines = updated) }
+        triggerCompanionCelebration()
     }
 
     fun markDailyRoutineDone(id: String) {
@@ -4004,6 +4053,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
         dailyRoutineStore.saveAll(updated)
         _uiState.update { it.copy(dailyRoutines = updated) }
+        triggerCompanionCelebration()
     }
 
     fun snoozeDailyRoutine(id: String, snoozeMinutes: Int) {
@@ -4022,6 +4072,164 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissCatchUpDigest() {
         _uiState.update { it.copy(gentleCatchUpDigest = null) }
+    }
+
+    private fun readSystemRemoveAnimations(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+
+    fun setThemeStudioVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showThemeStudioSheet = visible,
+                systemRemoveAnimations = readSystemRemoveAnimations(getApplication()),
+                optionalThemePacks = themePackManager.listOptionalPackStatuses(),
+            )
+        }
+    }
+
+    fun selectTheme(themeId: IrisThemeId) {
+        if (themeId.isOptionalPack && !themePackManager.isPackInstalledAndVerified(themeId)) {
+            installOptionalThemePack(themeId)
+            return
+        }
+        val updated = _uiState.value.themeComfortSettings.copy(activeTheme = themeId)
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update {
+            it.copy(
+                themeComfortSettings = updated,
+                statusBanner = "Switched theme to ${themeId.displayName}.",
+            )
+        }
+    }
+
+    fun revertToCalmTheme() {
+        val updated = themePackManager.revertToCalm()
+        _uiState.update {
+            it.copy(
+                themeComfortSettings = updated,
+                statusBanner = "Reverted to Calm default theme.",
+            )
+        }
+    }
+
+    fun setAnimationLevel(level: AnimationLevel) {
+        val updated = _uiState.value.themeComfortSettings.copy(animationLevel = level)
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun setCartoonIntensity(intensity: Float) {
+        val updated = _uiState.value.themeComfortSettings.copy(
+            cartoonIntensity = intensity.coerceIn(0f, 1f),
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun toggleCompanionVisible() {
+        val updated = _uiState.value.themeComfortSettings.copy(
+            companionVisible = !_uiState.value.themeComfortSettings.companionVisible,
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun toggleCompanionSilenced() {
+        val updated = _uiState.value.themeComfortSettings.copy(
+            companionSilenced = !_uiState.value.themeComfortSettings.companionSilenced,
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun toggleLittleVikingAurora() {
+        val updated = _uiState.value.themeComfortSettings.copy(
+            littleVikingAuroraNight = !_uiState.value.themeComfortSettings.littleVikingAuroraNight,
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun toggleNatureAmbientSound() {
+        val updated = _uiState.value.themeComfortSettings.copy(
+            natureAmbientSoundEnabled = !_uiState.value.themeComfortSettings.natureAmbientSoundEnabled,
+        )
+        themePackManager.saveComfortSettings(updated)
+        _uiState.update { it.copy(themeComfortSettings = updated) }
+    }
+
+    fun installOptionalThemePack(themeId: IrisThemeId) {
+        themePackManager.installOptionalPack(themeId)
+            .onSuccess {
+                val updatedSettings = _uiState.value.themeComfortSettings.copy(activeTheme = themeId)
+                themePackManager.saveComfortSettings(updatedSettings)
+                _uiState.update {
+                    it.copy(
+                        themeComfortSettings = updatedSettings,
+                        optionalThemePacks = themePackManager.listOptionalPackStatuses(),
+                        statusBanner = "${themeId.displayName} pack installed & verified.",
+                    )
+                }
+            }
+            .onFailure { err ->
+                showBanner("Could not install ${themeId.displayName}: ${err.message}")
+            }
+    }
+
+    fun removeOptionalThemePack(themeId: IrisThemeId) {
+        val updatedSettings = themePackManager.removeOptionalPack(themeId)
+        _uiState.update {
+            it.copy(
+                themeComfortSettings = updatedSettings,
+                optionalThemePacks = themePackManager.listOptionalPackStatuses(),
+                statusBanner = "Removed ${themeId.displayName} pack.",
+            )
+        }
+    }
+
+    fun startShowMeHowTour() {
+        val updatedSettings = _uiState.value.themeComfortSettings.copy(companionVisible = true)
+        themePackManager.saveComfortSettings(updatedSettings)
+        _uiState.update {
+            it.copy(
+                themeComfortSettings = updatedSettings,
+                showMeHowGuide = ShowMeHowGuide.defaultTour(),
+                activeSection = AppSection.TODAY,
+            )
+        }
+    }
+
+    fun advanceShowMeHowTour() {
+        val current = _uiState.value.showMeHowGuide ?: return
+        val next = current.advanceOnDone()
+        _uiState.update {
+            it.copy(
+                showMeHowGuide = if (next.isActive) next else null,
+                statusBanner = if (next.isCompleted) "Guided tour finished — you are all set!" else it.statusBanner,
+            )
+        }
+        if (next.isCompleted) {
+            triggerCompanionCelebration()
+        }
+    }
+
+    fun dismissShowMeHowTour() {
+        _uiState.update { it.copy(showMeHowGuide = null) }
+    }
+
+    fun triggerCompanionCelebration() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(companionCelebrating = true) }
+            delay(2500L)
+            _uiState.update { it.copy(companionCelebrating = false) }
+        }
     }
 
     companion object {

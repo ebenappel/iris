@@ -43,6 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import au.iris.local.companion.CompanionCard
+import au.iris.local.companion.CompanionState
+import au.iris.local.companion.ShowMeHowStep
 import au.iris.local.life.AppointmentDraft
 import au.iris.local.life.DailyCareEngine
 import au.iris.local.life.DailyRoutineItem
@@ -50,6 +53,9 @@ import au.iris.local.life.GentleCatchUpDigest
 import au.iris.local.life.RoutineKind
 import au.iris.local.system.ReleaseUpdateInfo
 import au.iris.local.system.UpdateChecker
+import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
 
 enum class PrimaryTodayActionKind {
     APPOINTMENT,
@@ -226,6 +232,16 @@ fun TodayHomeView(
     routines: List<DailyRoutineItem>,
     pendingAppointmentDraft: AppointmentDraft?,
     isListeningMic: Boolean,
+    themeComfortSettings: IrisThemeComfortSettings,
+    effectiveAnimationLevel: AnimationLevel,
+    companionState: CompanionState,
+    isSpeaking: Boolean,
+    showMeHowStep: ShowMeHowStep?,
+    onOpenThemeStudio: () -> Unit,
+    onToggleSilenceCompanion: () -> Unit,
+    onHideCompanion: () -> Unit,
+    onAdvanceShowMeHow: () -> Unit,
+    onDismissShowMeHow: () -> Unit,
     onPrimaryActionTap: (PrimaryTodayAction) -> Unit,
     onTogglePauseIris: () -> Unit,
     onToggleLowEnergy: () -> Unit,
@@ -242,6 +258,10 @@ fun TodayHomeView(
     onOpenTalk: () -> Unit,
 ) {
     val context = LocalContext.current
+    val themeSpec = IrisThemeCatalog.specFor(
+        id = themeComfortSettings.activeTheme,
+        littleVikingAuroraNight = themeComfortSettings.littleVikingAuroraNight,
+    )
     var newRoutineTitle by remember { mutableStateOf("") }
     var newRoutineTime by remember { mutableStateOf("09:00 AM") }
     var newRoutineKind by remember { mutableStateOf(RoutineKind.MEDICATION) }
@@ -258,17 +278,28 @@ fun TodayHomeView(
                 .padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                HelpMeButton(screenId = HelpScreenId.TODAY)
+            IrisHeaderSceneryBanner(themeSpec = themeSpec) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = onOpenThemeStudio,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text("Themes", maxLines = 1)
+                    }
+                    HelpMeButton(screenId = HelpScreenId.TODAY)
+                }
             }
 
             // Compact status row
@@ -290,6 +321,23 @@ fun TodayHomeView(
                     onClick = onToggleLowEnergy,
                     label = { Text(if (lowEnergyMode) "Low-Energy: On" else "Low-Energy") },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                )
+            }
+
+            if (themeComfortSettings.companionVisible) {
+                CompanionCard(
+                    themeId = themeComfortSettings.activeTheme,
+                    companionState = companionState,
+                    effectiveAnimationLevel = effectiveAnimationLevel,
+                    isSpeaking = isSpeaking,
+                    cartoonIntensity = themeComfortSettings.cartoonIntensity,
+                    companionSilenced = themeComfortSettings.companionSilenced,
+                    showMeHowStep = showMeHowStep,
+                    onAdvanceShowMeHow = onAdvanceShowMeHow,
+                    onDismissShowMeHow = onDismissShowMeHow,
+                    onHideCompanion = onHideCompanion,
+                    onToggleSilenceCompanion = onToggleSilenceCompanion,
+                    onOpenThemeStudio = onOpenThemeStudio,
                 )
             }
 
@@ -319,11 +367,11 @@ fun TodayHomeView(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    Button(
+                    IrisStyledButton(
                         onClick = { onPrimaryActionTap(primaryAction) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp),
+                        themeSpec = themeSpec,
+                        cartoonIntensity = themeComfortSettings.cartoonIntensity,
+                        effectiveAnimationLevel = effectiveAnimationLevel,
                     ) {
                         Text(primaryAction.ctaLabel)
                     }

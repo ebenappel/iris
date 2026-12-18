@@ -223,6 +223,7 @@ fun IrisLocalApp(
         themeOption = state.prefs.themeOption,
         bodyFontSizeSp = state.prefs.bodyFontSizeSp,
         lowEnergyMode = state.prefs.lowEnergyMode,
+        themeComfortSettings = state.themeComfortSettings,
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -384,6 +385,16 @@ fun IrisLocalApp(
                             routines = state.dailyRoutines,
                             pendingAppointmentDraft = state.pendingAppointmentDraft,
                             isListeningMic = state.scribeState is ScribeState.Listening,
+                            themeComfortSettings = state.themeComfortSettings,
+                            effectiveAnimationLevel = state.effectiveAnimationLevel,
+                            companionState = state.companionState,
+                            isSpeaking = state.isSpeaking,
+                            showMeHowStep = state.showMeHowGuide?.currentStep,
+                            onOpenThemeStudio = { viewModel.setThemeStudioVisible(true) },
+                            onToggleSilenceCompanion = viewModel::toggleCompanionSilenced,
+                            onHideCompanion = viewModel::toggleCompanionVisible,
+                            onAdvanceShowMeHow = viewModel::advanceShowMeHowTour,
+                            onDismissShowMeHow = viewModel::dismissShowMeHowTour,
                             onPrimaryActionTap = { action ->
                                 when (action.kind) {
                                     PrimaryTodayActionKind.ROUTINE -> {
@@ -592,6 +603,7 @@ fun IrisLocalApp(
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                             onOpenRecoveryGuide = { viewModel.setRecoverySheetVisible(true) },
                             onOpenGuidedSetup = { viewModel.setGuidedSetupVisible(true) },
+                            onOpenThemeStudio = { viewModel.setThemeStudioVisible(true) },
                             onCheckForUpdates = viewModel::checkForUpdatesNow,
                         )
                     }
@@ -614,6 +626,7 @@ fun IrisLocalApp(
                 initialName = state.aboutMeData.profile.preferredName,
                 initialLowEnergyDefault = state.prefs.lowEnergyMode,
                 modelStatus = state.modelStatus,
+                themeComfortSettings = state.themeComfortSettings,
                 onOpenModelSetup = {
                     viewModel.setGuidedSetupVisible(false)
                     viewModel.selectSection(AppSection.MODEL_SETUP)
@@ -630,6 +643,29 @@ fun IrisLocalApp(
         if (state.showGroundingSheet) {
             GroundingBottomSheet(
                 onDismiss = { viewModel.setGroundingSheetVisible(false) },
+            )
+        }
+
+        if (state.showThemeStudioSheet) {
+            ThemeStudioDialog(
+                settings = state.themeComfortSettings,
+                effectiveAnimationLevel = state.effectiveAnimationLevel,
+                systemRemoveAnimations = state.systemRemoveAnimations,
+                isLowEnergyMode = state.prefs.lowEnergyMode,
+                isSafeMode = state.isSafeMode,
+                optionalPacks = state.optionalThemePacks,
+                onSelectTheme = viewModel::selectTheme,
+                onRevertToCalm = viewModel::revertToCalmTheme,
+                onSetAnimationLevel = viewModel::setAnimationLevel,
+                onSetCartoonIntensity = viewModel::setCartoonIntensity,
+                onToggleCompanionVisible = viewModel::toggleCompanionVisible,
+                onToggleCompanionSilenced = viewModel::toggleCompanionSilenced,
+                onToggleLittleVikingAurora = viewModel::toggleLittleVikingAurora,
+                onToggleNatureAmbientSound = viewModel::toggleNatureAmbientSound,
+                onInstallOptionalPack = viewModel::installOptionalThemePack,
+                onRemoveOptionalPack = viewModel::removeOptionalThemePack,
+                onLaunchShowMeHow = viewModel::startShowMeHowTour,
+                onDismiss = { viewModel.setThemeStudioVisible(false) },
             )
         }
 
@@ -4285,6 +4321,7 @@ private fun SettingsAndEvalScreen(
     onOpenNotOkaySupport: () -> Unit,
     onOpenRecoveryGuide: () -> Unit,
     onOpenGuidedSetup: () -> Unit,
+    onOpenThemeStudio: () -> Unit,
     onCheckForUpdates: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -4367,6 +4404,14 @@ private fun SettingsAndEvalScreen(
                     ) {
                         Text("I'm not okay")
                     }
+                }
+                OutlinedButton(
+                    onClick = onOpenThemeStudio,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Themes & Companion (${state.themeComfortSettings.activeTheme.displayName})")
                 }
                 OutlinedButton(
                     onClick = onOpenLifeAndWebHub,
