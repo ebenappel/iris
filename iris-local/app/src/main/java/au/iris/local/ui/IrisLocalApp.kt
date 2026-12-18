@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -371,7 +372,9 @@ fun IrisLocalApp(
                                 dueRoutines = state.dailyRoutines.filter {
                                     DailyCareEngine.isRoutineDueNow(it, System.currentTimeMillis())
                                 },
-                                pendingBills = state.extractedBills.map { "${it.vendor}: ${it.amount}" },
+                                pendingBills = state.extractedBills.map {
+                                    "${it.merchant}${it.totalAud?.let { amt -> ": $amt" }.orEmpty()}"
+                                },
                                 dailyBriefingSummary = state.dailyBriefing?.toSpokenSummary(),
                             ),
                             catchUpDigest = state.gentleCatchUpDigest,

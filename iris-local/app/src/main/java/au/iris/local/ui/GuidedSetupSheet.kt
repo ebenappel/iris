@@ -94,7 +94,7 @@ fun GuidedSetupDialog(
                             fontWeight = FontWeight.SemiBold,
                         )
                         val statusText = when (modelStatus) {
-                            is ModelStatus.Installed -> "Gemma offline model is installed and ready."
+                            is ModelStatus.Ready -> "Gemma offline model is installed and ready."
                             else -> "No offline Gemma model installed yet. You can download or import it anytime in Model Setup."
                         }
                         Card(
