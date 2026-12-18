@@ -4310,8 +4310,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 context = getApplication(),
                 currentHeavyConsumer = currentHeavy,
                 onUnloadGemma = {
-                    llmManager.release()
-                    _uiState.update { it.copy(engineState = EngineState.Idle) }
+                    viewModelScope.launch {
+                        llmManager.release()
+                        _uiState.update { it.copy(engineState = EngineState.Idle) }
+                    }
                 },
             )
             _uiState.update { state ->
