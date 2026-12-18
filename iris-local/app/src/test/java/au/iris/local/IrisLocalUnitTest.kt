@@ -20,6 +20,7 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.tools.BootReminderRescheduler
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderStore
@@ -36,6 +37,7 @@ import au.iris.local.ui.ChatSummary
 import au.iris.local.ui.IrisUiState
 import au.iris.local.ui.PendingImageAttachment
 import au.iris.local.ui.PendingOnlineRequest
+import au.iris.local.ui.formatByteSize
 import au.iris.local.ui.resetStateForNewChat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -936,5 +938,30 @@ class IrisLocalUnitTest {
         assertTrue(longPrepared.startsWith("[Document: long.md]\n" + "a".repeat(100)))
         assertFalse(longPrepared.contains("TAIL_MARKER"))
         assertTrue(longPrepared.contains("truncated at 100 characters"))
+    }
+
+    @Test
+    fun filterRemindersToRescheduleKeepsFuturePendingAndSkipsDoneOrPastDue() {
+        val now = 1_700_000_000_000L
+        val reminders = listOf(
+            LocalReminder(id = "future-pending", message = "Take afternoon tea", triggerAtMillis = now + 60_000L, isDone = false),
+            LocalReminder(id = "future-done", message = "Already done", triggerAtMillis = now + 120_000L, isDone = true),
+            LocalReminder(id = "past-pending", message = "Missed earlier", triggerAtMillis = now - 60_000L, isDone = false),
+            LocalReminder(id = "exact-now", message = "Boundary now", triggerAtMillis = now, isDone = false),
+            LocalReminder(id = "future-pending-2", message = "Evening stretch", triggerAtMillis = now + 3_600_000L, isDone = false),
+        )
+
+        val eligible = BootReminderRescheduler.filterRemindersToReschedule(reminders, nowMillis = now)
+        assertEquals(listOf("future-pending", "future-pending-2"), eligible.map { it.id })
+    }
+
+    @Test
+    fun formatByteSizeFormatsBytesKilobytesMegabytesAndGigabytes() {
+        assertEquals("0 B", formatByteSize(-10L))
+        assertEquals("0 B", formatByteSize(0L))
+        assertEquals("512 B", formatByteSize(512L))
+        assertEquals("512 KB", formatByteSize(512L * 1024L))
+        assertEquals("4.2 MB", formatByteSize((4.2 * 1024 * 1024).toLong()))
+        assertEquals("2.5 GB", formatByteSize((2.5 * 1024 * 1024 * 1024).toLong()))
     }
 }

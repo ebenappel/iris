@@ -18,8 +18,8 @@ android {
         applicationId = "au.iris.local"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10001
-        versionName = "1.0.0-alpha1"
+        versionCode = 10002
+        versionName = "1.0.0-beta1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
