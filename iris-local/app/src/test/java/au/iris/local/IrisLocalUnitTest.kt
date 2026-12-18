@@ -16,8 +16,16 @@ import au.iris.local.companion.AutonomyEngine
 import au.iris.local.companion.AutonomyTier
 import au.iris.local.companion.VoiceMacroEngine
 import au.iris.local.companion.isWithinQuietHours
+import au.iris.local.briefing.CrossAppRoutineEngine
+import au.iris.local.briefing.DailyBriefingEngine
 import au.iris.local.eval.EvalCategory
+import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.games.CalmMemoryGames
+import au.iris.local.games.CalmWordGames
+import au.iris.local.games.LetterMatch
+import au.iris.local.games.SequenceTile
+import au.iris.local.media.validateTrimRange
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.memory.MemoryRecord
@@ -1601,5 +1609,100 @@ class IrisLocalUnitTest {
         assertEquals(1, decoded.people.size)
         assertEquals("Alex", decoded.people.first().name)
         assertEquals("Sister", decoded.people.first().relationship)
+    }
+
+    @Test
+    fun personalEvalSuitePassesAllTwentyChecks() {
+        val report = PersonalEvalSuite.runAll()
+        assertEquals(20, report.totalCount)
+        assertEquals(20, report.passedCount)
+    }
+
+    @Test
+    fun validateTrimRangeHandlesValidInvertedAndClampedBounds() {
+        val valid = validateTrimRange(startMs = 2_000L, endMs = 8_000L, durationMs = 15_000L)
+        assertTrue(valid.isValid)
+        assertEquals(6_000L, valid.durationMs)
+
+        val inverted = validateTrimRange(startMs = 9_000L, endMs = 4_000L, durationMs = 15_000L)
+        assertFalse(inverted.isValid)
+
+        val clamped = validateTrimRange(startMs = -500L, endMs = 25_000L, durationMs = 12_000L)
+        assertTrue(clamped.isValid)
+        assertEquals(0L, clamped.startMs)
+        assertEquals(12_000L, clamped.endMs)
+        assertEquals(12_000L, clamped.durationMs)
+    }
+
+    @Test
+    fun evaluateWordGuessScoresExactPresentAndAbsentLetters() {
+        val result = CalmWordGames.evaluateWordGuess(target = "KOALA", guess = "ALOHA")
+        assertEquals(
+            listOf(
+                LetterMatch.PRESENT, // A
+                LetterMatch.PRESENT, // L
+                LetterMatch.PRESENT, // O
+                LetterMatch.ABSENT,  // H
+                LetterMatch.EXACT,   // A
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun memoryDeckPairsMatchAndSolveCleanly() {
+        var deck = CalmMemoryGames.createMemoryDeck(pairCount = 6, seed = 42)
+        assertEquals(12, deck.size)
+        assertFalse(CalmMemoryGames.isBoardSolved(deck))
+
+        val byPair = deck.groupBy { it.pairId }
+        for ((_, pairCards) in byPair) {
+            deck = CalmMemoryGames.flipCard(deck, pairCards[0].index)
+            deck = CalmMemoryGames.flipCard(deck, pairCards[1].index)
+        }
+        assertTrue(CalmMemoryGames.isBoardSolved(deck))
+    }
+
+    @Test
+    fun sequenceRecallAndNumberSpanValidateInputs() {
+        val target = listOf(SequenceTile.SAGE, SequenceTile.OCHRE, SequenceTile.SLATE)
+        val partial = CalmMemoryGames.checkSequenceInput(target, listOf(SequenceTile.SAGE))
+        assertTrue(partial.isCorrectSoFar)
+        assertFalse(partial.isComplete)
+
+        val complete = CalmMemoryGames.checkSequenceInput(target, target)
+        assertTrue(complete.isCorrectSoFar)
+        assertTrue(complete.isComplete)
+
+        val wrong = CalmMemoryGames.checkSequenceInput(target, listOf(SequenceTile.EUCALYPTUS))
+        assertFalse(wrong.isCorrectSoFar)
+
+        val span = CalmMemoryGames.generateNumberSpan(length = 4, seed = 7)
+        assertEquals(4, span.length)
+        assertTrue(CalmMemoryGames.checkNumberSpan(span, span))
+        assertFalse(CalmMemoryGames.checkNumberSpan(span, "99999"))
+    }
+
+    @Test
+    fun dailyBriefingAndCrossAppRoutineProduceStructuredOutputs() {
+        val briefing = DailyBriefingEngine.buildDailyBriefing(
+            weatherSummary = "Greenway / Canberra ACT: Clear sky · 21.5°C",
+            upcomingEvents = emptyList(),
+            activeReminders = listOf(
+                LocalReminder(id = "r1", message = "Drink water", triggerAtMillis = 1_700_000_000_000L)
+            ),
+            pendingBills = emptyList(),
+            focusNote = "Take it slow this morning.",
+        )
+        assertEquals(4, briefing.sections.size)
+        val spoken = briefing.toSpokenSummary()
+        assertTrue(spoken.contains("Weather"))
+        assertTrue(spoken.contains("Today's Focus"))
+
+        val plan = CrossAppRoutineEngine.planCrossAppRoutine(
+            "Find specialist email, check calendar clashes, add event, set reminder"
+        )
+        assertEquals(4, plan.steps.size)
+        assertTrue(plan.requiresTierCConfirmation)
     }
 }
