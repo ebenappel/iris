@@ -148,6 +148,7 @@ import au.iris.local.MainActivity
 import au.iris.local.audio.ScribeState
 import au.iris.local.tools.LocalReminder
 import au.iris.local.eval.EvalSuiteReport
+import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
@@ -387,6 +388,7 @@ fun IrisLocalApp(
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
                             onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
                             onOpenLifeAndWebHub = { viewModel.setLifeAndWebHubSheetVisible(true) },
+                            onOpenBriefingAndExtras = { viewModel.setBriefingAndExtrasSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                             onConfirmVoiceMacro = viewModel::confirmPendingVoiceMacro,
                             onCancelVoiceMacro = viewModel::cancelPendingVoiceMacro,
@@ -506,9 +508,11 @@ fun IrisLocalApp(
                             onResetQuickPrompts = viewModel::resetQuickPromptsToDefaults,
                             onClearTemporaryCache = viewModel::clearTemporaryCache,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
+                            onRunPersonalEval = viewModel::runPersonalEvalSuite,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
                             onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
                             onOpenLifeAndWebHub = { viewModel.setLifeAndWebHubSheetVisible(true) },
+                            onOpenBriefingAndExtras = { viewModel.setBriefingAndExtrasSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                         )
                     }
@@ -609,6 +613,30 @@ fun IrisLocalApp(
                 onFetchGitHubRepo = viewModel::fetchGitHubRepoStatus,
                 onAddProposal = viewModel::addImprovementProposal,
                 onUpdateProposalStatus = viewModel::updateImprovementProposalStatus,
+            )
+        }
+
+        if (state.showBriefingAndExtrasSheet) {
+            BriefingAndExtrasSheet(
+                briefing = state.dailyBriefing,
+                weatherLoading = state.briefingWeatherLoading,
+                focusNote = state.briefingFocusNote,
+                isSpeaking = state.isSpeaking,
+                routinePlan = state.routinePlan,
+                urlSkillBusy = state.urlSkillBusy,
+                urlSkillResult = state.urlSkillResult,
+                urlSkillError = state.urlSkillError,
+                videoTrimBusy = state.videoTrimBusy,
+                videoTrimStatus = state.videoTrimStatus,
+                onRefreshBriefing = viewModel::refreshDailyBriefing,
+                onUpdateFocusNote = viewModel::updateBriefingFocusNote,
+                onReadBriefingAloud = viewModel::readBriefingAloud,
+                onStopSpeaking = viewModel::stopSpeaking,
+                onPlanRoutine = viewModel::planCrossAppRoutine,
+                onCreateActRenewalReminder = viewModel::createActRenewalReminder,
+                onTrimVideo = viewModel::trimVideoClip,
+                onRunUrlSkill = viewModel::runSandboxedUrlSkill,
+                onDismiss = { viewModel.setBriefingAndExtrasSheetVisible(false) },
             )
         }
 
@@ -1091,6 +1119,7 @@ private fun ChatScreen(
     onOpenCompanionControls: () -> Unit,
     onOpenWorkspaceHub: () -> Unit,
     onOpenLifeAndWebHub: () -> Unit,
+    onOpenBriefingAndExtras: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
     onConfirmVoiceMacro: () -> Unit,
     onCancelVoiceMacro: () -> Unit,
@@ -1351,6 +1380,12 @@ private fun ChatScreen(
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Life")
+                    }
+                    TextButton(
+                        onClick = onOpenBriefingAndExtras,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Briefing")
                     }
                     TextButton(
                         onClick = onOpenNotOkaySupport,
@@ -4115,9 +4150,11 @@ private fun SettingsAndEvalScreen(
     onResetQuickPrompts: () -> Unit,
     onClearTemporaryCache: () -> Unit,
     onRunPhase1Eval: () -> Unit,
+    onRunPersonalEval: () -> Unit,
     onOpenCompanionControls: () -> Unit,
     onOpenWorkspaceHub: () -> Unit,
     onOpenLifeAndWebHub: () -> Unit,
+    onOpenBriefingAndExtras: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -4205,6 +4242,14 @@ private fun SettingsAndEvalScreen(
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Life & Web Hub (Shopping, Meals, SMS, Research)")
+                }
+                OutlinedButton(
+                    onClick = onOpenBriefingAndExtras,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Daily Briefing, Routines, Video Trim & Calm Games")
                 }
             }
         }
@@ -4948,6 +4993,12 @@ private fun SettingsAndEvalScreen(
             report = state.evalReport,
             onRun = onRunPhase1Eval,
         )
+
+        // Built-in 20-Item Personal Eval Suite
+        PersonalEvalCard(
+            report = state.personalEvalReport,
+            onRun = onRunPersonalEval,
+        )
     }
 
     if (showCreateVaultDialog) {
@@ -5510,6 +5561,114 @@ private fun Phase1EvalCard(
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalEvalCard(
+    report: EvalSuiteReport?,
+    onRun: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Personal Eval Suite (${PersonalEvalSuite.SUITE_ID})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Runs 20 deterministic checks across autonomy, safety guards, parsing, studio, bridge, briefing, and routines.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Button(
+                onClick = onRun,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Run 20-Item Eval Suite")
+            }
+
+            report?.let { summary ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "${summary.passedCount}/${summary.totalCount} Passed (${summary.totalElapsedMs} ms)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (summary.passedCount == summary.totalCount) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                        OutlinedButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(if (expanded) "Hide Per-Item Results" else "Show Per-Item Results")
+                        }
+                    }
+                }
+
+                if (expanded) {
+                    summary.results.forEach { item ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (item.passed) Icons.Default.Check else Icons.Default.Close,
+                                    contentDescription = if (item.passed) "Passed" else "Failed",
+                                    tint = if (item.passed) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${item.caseId}: ${item.title}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = item.note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

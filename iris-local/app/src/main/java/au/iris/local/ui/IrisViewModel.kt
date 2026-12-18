@@ -34,8 +34,18 @@ import au.iris.local.companion.MoodCheckIn
 import au.iris.local.companion.MoodCheckInStore
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
+import au.iris.local.briefing.ActRenewalTemplate
+import au.iris.local.briefing.CrossAppRoutineEngine
+import au.iris.local.briefing.CrossAppRoutinePlan
+import au.iris.local.briefing.DailyBriefing
+import au.iris.local.briefing.DailyBriefingEngine
 import au.iris.local.eval.EvalSuiteReport
+import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.media.VideoMomentTrimmer
+import au.iris.local.online.SandboxedUrlSkillResult
+import au.iris.local.online.SandboxedUrlSkillRunner
+import au.iris.local.online.UrlSkillTemplate
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
@@ -266,6 +276,17 @@ data class IrisUiState(
     val gitHubStatus: GitHubRepoStatus? = null,
     val usageSnapshot: DailyUsageSnapshot = DailyUsageSnapshot(dateYmd = "", counts = emptyMap()),
     val improvementProposals: List<ImprovementProposal> = emptyList(),
+    val showBriefingAndExtrasSheet: Boolean = false,
+    val dailyBriefing: DailyBriefing? = null,
+    val briefingWeatherLoading: Boolean = false,
+    val briefingFocusNote: String = "",
+    val routinePlan: CrossAppRoutinePlan? = null,
+    val urlSkillBusy: Boolean = false,
+    val urlSkillResult: SandboxedUrlSkillResult? = null,
+    val urlSkillError: String? = null,
+    val videoTrimBusy: Boolean = false,
+    val videoTrimStatus: String? = null,
+    val personalEvalReport: EvalSuiteReport? = null,
 )
 
 data class PendingStudioGenerativeRequest(
@@ -2663,6 +2684,136 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     evalReport = report,
                 )
             }
+        }
+    }
+
+    fun runPersonalEvalSuite() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val report = PersonalEvalSuite.runAll()
+            _uiState.update { it.copy(personalEvalReport = report) }
+        }
+    }
+
+    fun setBriefingAndExtrasSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showBriefingAndExtrasSheet = visible) }
+        if (visible && _uiState.value.dailyBriefing == null) {
+            refreshDailyBriefing()
+        }
+    }
+
+    fun refreshDailyBriefing() {
+        _uiState.update { it.copy(briefingWeatherLoading = true) }
+        viewModelScope.launch {
+            val weather = DailyBriefingEngine.fetchCanberraWeather()
+            val state = _uiState.value
+            val briefing = DailyBriefingEngine.buildDailyBriefing(
+                weatherSummary = weather.summaryText,
+                upcomingEvents = state.calendarEvents,
+                activeReminders = state.localReminders,
+                pendingBills = state.extractedBills,
+                focusNote = state.briefingFocusNote,
+            )
+            _uiState.update {
+                it.copy(
+                    briefingWeatherLoading = false,
+                    dailyBriefing = briefing,
+                )
+            }
+        }
+    }
+
+    fun updateBriefingFocusNote(note: String) {
+        val state = _uiState.value
+        val weatherText = state.dailyBriefing?.weatherSummary ?: "Weather unavailable offline"
+        val updated = DailyBriefingEngine.buildDailyBriefing(
+            weatherSummary = weatherText,
+            upcomingEvents = state.calendarEvents,
+            activeReminders = state.localReminders,
+            pendingBills = state.extractedBills,
+            focusNote = note,
+        )
+        _uiState.update {
+            it.copy(
+                briefingFocusNote = note,
+                dailyBriefing = updated,
+            )
+        }
+    }
+
+    fun readBriefingAloud() {
+        val briefing = _uiState.value.dailyBriefing ?: return
+        voiceSpeaker.speak(briefing.toSpokenSummary(), "daily_briefing")
+    }
+
+    fun planCrossAppRoutine(goal: String) {
+        val plan = CrossAppRoutineEngine.planCrossAppRoutine(goal)
+        _uiState.update { it.copy(routinePlan = plan) }
+    }
+
+    fun createActRenewalReminder(template: ActRenewalTemplate) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val reminder = CrossAppRoutineEngine.buildRenewalReminder(template)
+            localReminderStore.add(reminder.message, reminder.triggerAtMillis)
+            val refreshed = localReminderStore.loadAll()
+            _uiState.update { it.copy(localReminders = refreshed) }
+        }
+    }
+
+    fun trimVideoClip(sourceUri: Uri, startMs: Long, endMs: Long) {
+        if (_uiState.value.videoTrimBusy) return
+        _uiState.update { it.copy(videoTrimBusy = true, videoTrimStatus = "Exporting lossless clip...") }
+        viewModelScope.launch {
+            val result = VideoMomentTrimmer.trimVideoToIrisStudio(
+                context = getApplication(),
+                sourceUri = sourceUri,
+                startMs = startMs,
+                endMs = endMs,
+            )
+            result.fold(
+                onSuccess = { out ->
+                    _uiState.update {
+                        it.copy(
+                            videoTrimBusy = false,
+                            videoTrimStatus = "Saved to ${out.displayPath} (${out.durationMs / 1000.0} s)",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            videoTrimBusy = false,
+                            videoTrimStatus = "Could not trim video: ${err.message ?: "Unknown error"}",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun runSandboxedUrlSkill(url: String, template: UrlSkillTemplate, customQuery: String) {
+        if (_uiState.value.urlSkillBusy) return
+        _uiState.update { it.copy(urlSkillBusy = true, urlSkillError = null) }
+        viewModelScope.launch {
+            val result = SandboxedUrlSkillRunner.run(url, template, customQuery)
+            result.fold(
+                onSuccess = { res ->
+                    _uiState.update {
+                        it.copy(
+                            urlSkillBusy = false,
+                            urlSkillResult = res,
+                            urlSkillError = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            urlSkillBusy = false,
+                            urlSkillError = err.message ?: "Could not fetch HTTPS page.",
+                        )
+                    }
+                },
+            )
         }
     }
 
