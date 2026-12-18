@@ -17,6 +17,7 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.EditText
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -69,11 +71,13 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -155,9 +159,12 @@ import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
 import au.iris.local.tools.LocalDocumentReader
+import au.iris.local.tools.LocalSearchResult
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
+import au.iris.local.tools.QuickPrompt
+import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
 import java.io.File
@@ -313,8 +320,11 @@ fun IrisLocalApp(
                             onOpenChat = viewModel::openArchivedChat,
                             onDeleteChat = viewModel::deleteArchivedChat,
                             onBuildExport = viewModel::buildChatExportContentAsync,
+                            onBuildActiveChatMarkdown = viewModel::buildActiveChatMarkdownExport,
+                            onBuildNotesMarkdown = viewModel::buildNotesMarkdownExport,
                             onSaveExportToUri = viewModel::saveExportContentToUri,
                             onStageShareExport = viewModel::stageShareExportFile,
+                            onSearchQueryChange = viewModel::updateSearchQuery,
                             onSaveToMemory = viewModel::addMemoryFact,
                             onRequestGeminiOnline = viewModel::requestAskGeminiOnline,
                             onOpenModelSetup = { viewModel.selectSection(AppSection.MODEL_SETUP) },
@@ -383,6 +393,9 @@ fun IrisLocalApp(
                             onStageShareVault = viewModel::stageShareExportFile,
                             onDecryptVaultFromUri = viewModel::decryptVaultFromUri,
                             onApplyVaultRestore = viewModel::applyVaultRestore,
+                            onAddQuickPrompt = viewModel::addQuickPrompt,
+                            onDeleteQuickPrompt = viewModel::deleteQuickPrompt,
+                            onResetQuickPrompts = viewModel::resetQuickPromptsToDefaults,
                             onClearTemporaryCache = viewModel::clearTemporaryCache,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
                         )
@@ -840,8 +853,11 @@ private fun ChatScreen(
     onOpenChat: (String) -> Unit,
     onDeleteChat: (String) -> Unit,
     onBuildExport: (chatId: String?, encrypted: Boolean, password: String, onReady: (Pair<String, String>) -> Unit) -> Unit,
+    onBuildActiveChatMarkdown: () -> Pair<String, String>,
+    onBuildNotesMarkdown: () -> Pair<String, String>,
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onSaveToMemory: (String) -> Unit,
     onRequestGeminiOnline: (String, String?) -> Unit,
     onOpenModelSetup: () -> Unit,
@@ -865,6 +881,8 @@ private fun ChatScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showNotesSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by remember { mutableStateOf(false) }
+    var markdownExportPayload by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var showPhotoSourceSheet by remember { mutableStateOf(false) }
     var showTranslateMenu by remember { mutableStateOf(false) }
     var showVoiceHintBanner by rememberSaveable { mutableStateOf(true) }
@@ -1010,71 +1028,101 @@ private fun ChatScreen(
             color = MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val statusLabel = when {
-                    state.modelStatus !is ModelStatus.Ready -> "Model not installed"
-                    state.engineState is EngineState.Loading -> state.engineState.message
-                    state.engineState is EngineState.Ready -> "Gemma 4 E2B · ${state.engineState.backendLabel}"
-                    state.engineState is EngineState.Error -> "Runtime needs attention"
-                    else -> "Gemma 4 E2B stored offline"
-                }
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val statusLabel = when {
+                        state.modelStatus !is ModelStatus.Ready -> "Model not installed"
+                        state.engineState is EngineState.Loading -> state.engineState.message
+                        state.engineState is EngineState.Ready -> "Gemma 4 E2B · ${state.engineState.backendLabel}"
+                        state.engineState is EngineState.Error -> "Runtime needs attention"
+                        else -> "Gemma 4 E2B stored offline"
+                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
 
-                if (state.modelStatus !is ModelStatus.Ready) {
-                    TextButton(
-                        onClick = onOpenModelSetup,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Setup")
+                    if (state.modelStatus !is ModelStatus.Ready) {
+                        TextButton(
+                            onClick = onOpenModelSetup,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Setup")
+                        }
+                    }
+                    if (state.prefs.lowEnergyMode) {
+                        TextButton(
+                            onClick = onReturnToLowEnergyHome,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("3 Buttons")
+                        }
                     }
                 }
-                if (state.prefs.lowEnergyMode) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    IconButton(
+                        onClick = { showSearchSheet = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search chats, notes and reminders",
+                        )
+                    }
+                    IconButton(
+                        onClick = { showNotesSheet = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BookmarkBorder,
+                            contentDescription = "Saved notes",
+                        )
+                    }
                     TextButton(
-                        onClick = onReturnToLowEnergyHome,
+                        onClick = {
+                            val (fileName, md) = onBuildActiveChatMarkdown()
+                            markdownExportPayload = Triple("Export Chat (.md)", fileName, md)
+                        },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("3 Buttons")
+                        Text("Export .md")
                     }
-                }
-                IconButton(
-                    onClick = { showNotesSheet = true },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BookmarkBorder,
-                        contentDescription = "Saved notes",
-                    )
-                }
-                TextButton(
-                    onClick = { showHistorySheet = true },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("History")
-                }
-                TextButton(
-                    onClick = onNewChat,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("New chat")
+                    TextButton(
+                        onClick = { showHistorySheet = true },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("History")
+                    }
+                    TextButton(
+                        onClick = onNewChat,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("New chat")
+                    }
                 }
             }
         }
@@ -1310,6 +1358,23 @@ private fun ChatScreen(
             }
         }
 
+        val isEmptyConversation = state.messages.none { it.role == ChatRole.USER }
+        if (isEmptyConversation && state.quickPrompts.isNotEmpty() && !state.isGenerating) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.quickPrompts, key = { it.id }) { quickPrompt ->
+                    AssistChip(
+                        onClick = { inputText = quickPrompt.text },
+                        label = { Text(quickPrompt.text) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    )
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1441,6 +1506,39 @@ private fun ChatScreen(
             onDeleteNote = onDeleteQuickNote,
             onMarkReminderDone = onMarkReminderDone,
             onDeleteReminder = onDeleteReminder,
+            onExportNotesMarkdown = {
+                val (fileName, md) = onBuildNotesMarkdown()
+                markdownExportPayload = Triple("Export Saved Notes (.md)", fileName, md)
+            },
+        )
+    }
+
+    if (showSearchSheet) {
+        SearchBottomSheet(
+            query = state.searchQuery,
+            results = state.searchResults,
+            onQueryChange = onSearchQueryChange,
+            onDismiss = { showSearchSheet = false },
+            onSelectResult = { result ->
+                showSearchSheet = false
+                when (result.kind) {
+                    SearchResultKind.CHAT -> onOpenChat(result.id)
+                    SearchResultKind.NOTE,
+                    SearchResultKind.REMINDER -> showNotesSheet = true
+                }
+            },
+        )
+    }
+
+    val currentMarkdownExport = markdownExportPayload
+    if (currentMarkdownExport != null) {
+        MarkdownExportDialog(
+            dialogTitle = currentMarkdownExport.first,
+            suggestedFileName = currentMarkdownExport.second,
+            markdownContent = currentMarkdownExport.third,
+            context = context,
+            onDismiss = { markdownExportPayload = null },
+            onSaveToUri = onSaveExportToUri,
         )
     }
 
@@ -1449,6 +1547,10 @@ private fun ChatScreen(
             chats = state.chatArchive,
             activeChatId = state.activeChatId,
             onDismiss = { showHistorySheet = false },
+            onOpenSearch = {
+                showHistorySheet = false
+                showSearchSheet = true
+            },
             onOpenChat = { chatId ->
                 showHistorySheet = false
                 onOpenChat(chatId)
@@ -2078,6 +2180,7 @@ private fun SavedNotesBottomSheet(
     onDeleteNote: (String) -> Unit,
     onMarkReminderDone: (String) -> Unit,
     onDeleteReminder: (String) -> Unit,
+    onExportNotesMarkdown: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboardManager = LocalClipboardManager.current
@@ -2099,10 +2202,24 @@ private fun SavedNotesBottomSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Saved Notes & Reminders",
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Saved Notes & Reminders",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = onExportNotesMarkdown,
+                    enabled = notes.isNotEmpty(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Export .md")
+                }
+            }
 
             if (notes.isEmpty() && reminders.isEmpty()) {
                 Text(
@@ -2275,10 +2392,242 @@ private fun SavedNotesBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun SearchBottomSheet(
+    query: String,
+    results: List<LocalSearchResult>,
+    onQueryChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectResult: (LocalSearchResult) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Offline Search",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                label = { Text("Search chats, notes and reminders") },
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                    )
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            when {
+                query.isBlank() -> {
+                    Text(
+                        text = "Type a keyword to search across your archived conversations, saved notes, and reminders offline.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                }
+
+                results.isEmpty() -> {
+                    Text(
+                        text = "No matches found for \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(380.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 20.dp),
+                    ) {
+                        items(results, key = { "${it.kind.name}_${it.id}" }) { result ->
+                            val kindLabel = when (result.kind) {
+                                SearchResultKind.CHAT -> "Chat"
+                                SearchResultKind.NOTE -> "Note"
+                                SearchResultKind.REMINDER -> "Reminder"
+                            }
+                            val formattedTime = remember(result.timestampMillis) {
+                                Instant.ofEpochMilli(result.timestampMillis)
+                                    .atZone(ZoneId.systemDefault())
+                                    .format(dateFormatter)
+                            }
+                            Card(
+                                onClick = { onSelectResult(result) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text(
+                                                text = kindLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = result.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = formattedTime,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (result.snippet.isNotBlank()) {
+                                        Text(
+                                            text = result.snippet,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownExportDialog(
+    dialogTitle: String,
+    suggestedFileName: String,
+    markdownContent: String,
+    context: Context,
+    onDismiss: () -> Unit,
+    onSaveToUri: (Uri, String, String) -> Unit,
+) {
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri != null) {
+            onSaveToUri(uri, markdownContent, "Markdown export saved.")
+            Toast.makeText(context, "Markdown export saved.", Toast.LENGTH_SHORT).show()
+            onDismiss()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(dialogTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Save a clean Markdown (.md) file to your device, or share the plain text directly.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { createDocumentLauncher.launch(suggestedFileName) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save .md file")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, suggestedFileName)
+                            putExtra(Intent.EXTRA_TEXT, markdownContent)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share text"))
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share text")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Close")
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun ChatHistoryBottomSheet(
     chats: List<ChatSummary>,
     activeChatId: String,
     onDismiss: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenChat: (String) -> Unit,
     onExportActiveChat: () -> Unit,
     onExportChat: (ChatSummary) -> Unit,
@@ -2309,7 +2658,17 @@ private fun ChatHistoryBottomSheet(
                 Text(
                     text = "Chat History",
                     style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = onOpenSearch,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search chats, notes and reminders",
+                    )
+                }
                 FilledTonalButton(
                     onClick = onExportActiveChat,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
@@ -2480,8 +2839,11 @@ private fun ExportChatDialog(
     context: Context,
     onDismiss: () -> Unit,
     onBuildExport: (chatId: String?, encrypted: Boolean, password: String, onReady: (Pair<String, String>) -> Unit) -> Unit,
+    onBuildActiveChatMarkdown: () -> Pair<String, String>,
+    onBuildNotesMarkdown: () -> Pair<String, String>,
     onSaveExportToUri: (Uri, String, String) -> Unit,
     onStageShareExport: (String, String, (Uri) -> Unit) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
 ) {
     var encrypted by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -3439,11 +3801,15 @@ private fun SettingsAndEvalScreen(
     onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
     onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onAddQuickPrompt: (String) -> Unit,
+    onDeleteQuickPrompt: (String) -> Unit,
+    onResetQuickPrompts: () -> Unit,
     onClearTemporaryCache: () -> Unit,
     onRunPhase1Eval: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
     var newMemoryDraft by rememberSaveable { mutableStateOf("") }
+    var newQuickPromptDraft by rememberSaveable { mutableStateOf("") }
     var editingMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
     var pendingDeleteMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
     var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
@@ -3902,6 +4268,97 @@ private fun SettingsAndEvalScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Quick Prompts
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Quick Prompts",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Custom calm starter prompts shown on an empty Talk screen.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newQuickPromptDraft,
+                        onValueChange = { newQuickPromptDraft = it },
+                        label = { Text("New quick prompt") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = newQuickPromptDraft.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onAddQuickPrompt(trimmed)
+                                newQuickPromptDraft = ""
+                            }
+                        },
+                        enabled = newQuickPromptDraft.isNotBlank(),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Add")
+                    }
+                }
+                if (state.quickPrompts.isEmpty()) {
+                    Text(
+                        text = "No quick prompts saved.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    state.quickPrompts.forEach { prompt ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = prompt.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { onDeleteQuickPrompt(prompt.id) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete quick prompt",
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onResetQuickPrompts,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Reset to defaults")
                 }
             }
         }

@@ -34,12 +34,17 @@ import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderReceiver
 import au.iris.local.tools.LocalReminderStore
+import au.iris.local.tools.LocalSearchEngine
+import au.iris.local.tools.LocalSearchResult
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolExecutor
 import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.MarkdownExporter
 import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
+import au.iris.local.tools.QuickPrompt
+import au.iris.local.tools.QuickPromptStore
 import au.iris.local.ui.theme.IrisThemeOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +137,9 @@ data class IrisUiState(
     val pendingToolAction: LocalToolAction? = null,
     val quickNotes: List<QuickNote> = emptyList(),
     val localReminders: List<LocalReminder> = emptyList(),
+    val quickPrompts: List<QuickPrompt> = emptyList(),
+    val searchQuery: String = "",
+    val searchResults: List<LocalSearchResult> = emptyList(),
     val pendingQuickAction: String? = null,
     val freeInternalStorageBytes: Long = 0L,
 )
@@ -172,6 +180,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val memoryStore = MemoryStore(application)
     private val quickNoteStore = QuickNoteStore(application)
     private val localReminderStore = LocalReminderStore(application)
+    private val quickPromptStore = QuickPromptStore(application)
     private val backupManager = BackupManager(
         application,
         securePrefs,
@@ -191,6 +200,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val localToolExecutor = LocalToolExecutor(application, quickNoteStore, localReminderStore)
 
     private var generationJob: Job? = null
+    private var searchJob: Job? = null
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
@@ -217,6 +227,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             memoryItems = memoryStore.loadAll(),
             quickNotes = quickNoteStore.loadAll(),
             localReminders = localReminderStore.loadAll(),
+            quickPrompts = quickPromptStore.loadAll(),
             autoReadReplies = prefs.autoReadRepliesAloud,
             freeInternalStorageBytes = queryFreeInternalStorageBytes(),
         )
@@ -1807,8 +1818,63 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val chats = chatHistoryStore.exportAllChats()
+            val snapshot = _uiState.value
+            val results = LocalSearchEngine.search(
+                query = query,
+                chats = chats,
+                notes = snapshot.quickNotes,
+                reminders = snapshot.localReminders,
+            )
+            _uiState.update { it.copy(searchResults = results) }
+        }
+    }
+
+    fun buildActiveChatMarkdownExport(): Pair<String, String> {
+        val state = _uiState.value
+        val title = ChatHistoryStore.deriveTitle(state.messages)
+        val fileName = BackupManager.chatExportFileName(title, "md")
+        val content = MarkdownExporter.formatChatAsMarkdown(
+            title = title,
+            messages = state.messages,
+            createdAt = state.activeChatCreatedAt,
+        )
+        return fileName to content
+    }
+
+    fun buildNotesMarkdownExport(): Pair<String, String> {
+        val notes = _uiState.value.quickNotes
+        return MarkdownExporter.suggestedNotesFileName() to MarkdownExporter.formatNotesAsMarkdown(notes)
+    }
+
+    fun addQuickPrompt(text: String) {
+        val added = quickPromptStore.add(text) ?: return
+        _uiState.update { it.copy(quickPrompts = it.quickPrompts + added) }
+        showBanner("Quick prompt added.")
+    }
+
+    fun deleteQuickPrompt(id: String) {
+        val updated = quickPromptStore.delete(id)
+        _uiState.update { it.copy(quickPrompts = updated) }
+    }
+
+    fun resetQuickPromptsToDefaults() {
+        val defaults = quickPromptStore.resetToDefaults()
+        _uiState.update { it.copy(quickPrompts = defaults) }
+        showBanner("Quick prompts reset to defaults.")
+    }
+
     override fun onCleared() {
         generationJob?.cancel()
+        searchJob?.cancel()
         audioScribe.cancel()
         LocalDocumentReader.deleteTempRenderedFile(_uiState.value.pendingDocument?.renderedImagePath)
         voiceSpeaker.release()
