@@ -352,6 +352,7 @@ data class IrisUiState(
     val companionState: CompanionState
         get() {
             val quietNow = isWithinQuietHours(
+                currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
                 startHour = prefs.quietHoursStartHour,
                 endHour = prefs.quietHoursEndHour,
             )
