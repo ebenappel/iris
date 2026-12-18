@@ -153,6 +153,7 @@ import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.MoonshineVariant
+import au.iris.local.studio.IrisStudioScreen
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
@@ -346,6 +347,35 @@ fun IrisLocalApp(
                             onMarkReminderDone = viewModel::markReminderDone,
                             onDeleteReminder = viewModel::deleteReminder,
                             onConsumeQuickAction = viewModel::consumeQuickAction,
+                        )
+
+                        AppSection.STUDIO -> IrisStudioScreen(
+                            originalBitmap = state.studioOriginalBitmap,
+                            currentBitmap = state.studioCurrentBitmap,
+                            editSummary = state.studioEditSummary,
+                            selectedPreset = state.studioSelectedPreset,
+                            selectedStrength = state.studioSelectedStrength,
+                            isProcessing = state.studioIsProcessing,
+                            canUndo = state.studioCanUndo,
+                            canRedo = state.studioCanRedo,
+                            showKeepReview = state.studioShowKeepReview,
+                            stripLocationData = state.studioStripLocationData,
+                            onPickPhoto = viewModel::loadStudioPhoto,
+                            onAutoEnhance = viewModel::applyStudioAutoEnhance,
+                            onCutoutSubject = viewModel::applyStudioCutout,
+                            onBlurBackground = viewModel::applyStudioBlurBackground,
+                            onApplyPrivacyBlur = viewModel::applyStudioPrivacyBlur,
+                            onSelectPreset = viewModel::applyStudioFilter,
+                            onSelectStrength = viewModel::setStudioStrength,
+                            onUndo = viewModel::studioUndo,
+                            onRedo = viewModel::studioRedo,
+                            onResetToOriginal = viewModel::studioResetToOriginal,
+                            onKeepEdit = viewModel::studioKeepLastEdit,
+                            onTryAgain = viewModel::studioTryAgainLastEdit,
+                            onRunCommand = viewModel::executeStudioCommand,
+                            onToggleStripLocationData = viewModel::setStudioStripLocationData,
+                            onSaveToStudio = viewModel::saveStudioPhoto,
+                            onSharePhoto = viewModel::shareStudioPhoto,
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -636,6 +666,12 @@ private fun IrisBottomNav(
             onClick = { onSelectSection(AppSection.CHAT) },
             icon = { Icon(Icons.Default.Home, contentDescription = "Talk") },
             label = { Text("Talk") },
+        )
+        NavigationBarItem(
+            selected = activeSection == AppSection.STUDIO,
+            onClick = { onSelectSection(AppSection.STUDIO) },
+            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = "Studio") },
+            label = { Text("Studio") },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.MODEL_SETUP,

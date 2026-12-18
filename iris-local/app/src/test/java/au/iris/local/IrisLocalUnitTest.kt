@@ -20,6 +20,11 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.studio.StudioCommandParser
+import au.iris.local.studio.StudioFilterPreset
+import au.iris.local.studio.StudioHistoryStack
+import au.iris.local.studio.StudioVoiceCommand
+import au.iris.local.studio.StyleStrength
 import au.iris.local.tools.BootReminderRescheduler
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
@@ -1062,5 +1067,72 @@ class IrisLocalUnitTest {
         val decoded = QuickPromptStore.decodePrompts(json)
         assertEquals(4, decoded.size)
         assertEquals("Check in gently", decoded.last().text)
+    }
+
+    @Test
+    fun studioHistoryStackSupportsPushUndoRedoResetAndBounds() {
+        val stack = StudioHistoryStack("original")
+        assertEquals("original", stack.current)
+        assertFalse(stack.canUndo)
+        assertFalse(stack.canRedo)
+        assertNull(stack.undo())
+        assertNull(stack.redo())
+
+        stack.push("auto_enhance")
+        stack.push("warm_film")
+        assertTrue(stack.canUndo)
+        assertFalse(stack.canRedo)
+        assertEquals("warm_film", stack.current)
+        assertEquals(listOf("auto_enhance", "warm_film"), stack.appliedSteps())
+
+        assertEquals("auto_enhance", stack.undo())
+        assertTrue(stack.canUndo)
+        assertTrue(stack.canRedo)
+
+        // Pushing after undo truncates the forward redo branch
+        stack.push("sepia")
+        assertFalse(stack.canRedo)
+        assertEquals("sepia", stack.current)
+        assertEquals(listOf("auto_enhance", "sepia"), stack.appliedSteps())
+
+        assertEquals("original", stack.resetToOriginal())
+        assertFalse(stack.canUndo)
+        assertTrue(stack.canRedo)
+        assertEquals("original", stack.current)
+        assertEquals(emptyList<String>(), stack.appliedSteps())
+    }
+
+    @Test
+    fun studioCommandParserHandlesNaturalVoiceAndTextCommands() {
+        assertEquals(StudioVoiceCommand.AutoEnhance, StudioCommandParser.parse("auto enhance"))
+        assertEquals(StudioVoiceCommand.AutoEnhance, StudioCommandParser.parse("Please fix this photo"))
+        assertEquals(StudioVoiceCommand.AutoEnhance, StudioCommandParser.parse("brighten it"))
+
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.SEPIA, StyleStrength.MEDIUM),
+            StudioCommandParser.parse("make it sepia"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.WARM_FILM_35MM, StyleStrength.A_LITTLE),
+            StudioCommandParser.parse("warm film a little"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.NOIR_BW, StyleStrength.A_LOT),
+            StudioCommandParser.parse("black and white a lot"),
+        )
+
+        assertEquals(StudioVoiceCommand.BlurBackground, StudioCommandParser.parse("blur the background"))
+        assertEquals(StudioVoiceCommand.RemoveBackground, StudioCommandParser.parse("cut out the subject"))
+        assertEquals(StudioVoiceCommand.RemoveBackground, StudioCommandParser.parse("remove the background"))
+
+        assertEquals(StudioVoiceCommand.Undo, StudioCommandParser.parse("undo"))
+        assertEquals(StudioVoiceCommand.Redo, StudioCommandParser.parse("redo"))
+        assertEquals(StudioVoiceCommand.ResetToOriginal, StudioCommandParser.parse("back to original"))
+
+        assertEquals(StudioVoiceCommand.SavePhoto(stripLocationData = true), StudioCommandParser.parse("save photo"))
+        assertEquals(StudioVoiceCommand.SavePhoto(stripLocationData = true), StudioCommandParser.parse("save without location"))
+
+        assertNull(StudioCommandParser.parse("play some jazz music"))
+        assertNull(StudioCommandParser.parse("   "))
     }
 }
