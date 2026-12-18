@@ -1,10 +1,14 @@
 package au.iris.local.studio
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -28,12 +32,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +47,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,11 +66,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import au.iris.local.ui.PendingStudioGenerativeRequest
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 
 @Composable
 fun IrisStudioScreen(
@@ -77,11 +91,19 @@ fun IrisStudioScreen(
     canRedo: Boolean,
     showKeepReview: Boolean,
     stripLocationData: Boolean,
+    smartResultTitle: String?,
+    smartResult: String?,
+    hfZeroGpuSpaceUrl: String,
+    hasPollinationsKey: Boolean,
+    pendingGenerativeConsent: PendingStudioGenerativeRequest?,
+    generativeProgressLabel: String?,
     onPickPhoto: (Uri) -> Unit,
+    onScanDocument: (Uri) -> Unit,
     onAutoEnhance: () -> Unit,
     onCutoutSubject: () -> Unit,
     onBlurBackground: () -> Unit,
     onApplyPrivacyBlur: (RectF) -> Unit,
+    onApplyMagicEraser: (RectF) -> Unit,
     onSelectPreset: (StudioFilterPreset, StyleStrength) -> Unit,
     onSelectStrength: (StyleStrength) -> Unit,
     onUndo: () -> Unit,
@@ -90,18 +112,35 @@ fun IrisStudioScreen(
     onKeepEdit: () -> Unit,
     onTryAgain: () -> Unit,
     onRunCommand: (String) -> Unit,
+    onSmartSuggestion: () -> Unit,
+    onDescribeAloud: () -> Unit,
+    onDismissSmartResult: () -> Unit,
     onToggleStripLocationData: (Boolean) -> Unit,
     onSaveToStudio: () -> Unit,
     onSharePhoto: ((Uri, String) -> Unit) -> Unit,
+    onSaveGenerativeSettings: (String, String) -> Unit,
+    onClearPollinationsKey: () -> Unit,
+    onRequestGenerative: (String, Boolean) -> Unit,
+    onResolveGenerativeConsent: (Boolean, Boolean) -> Unit,
+    onCancelGenerativeJob: () -> Unit,
+    onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scrollState = rememberScrollState()
 
     var sliderPosition by remember { mutableFloatStateOf(0.5f) }
     var showFilmLooks by remember { mutableStateOf(true) }
+    var showArtStyles by remember { mutableStateOf(false) }
     var privacyBlurMode by remember { mutableStateOf(false) }
+    var magicEraserMode by remember { mutableStateOf(false) }
     var privacyRect by remember { mutableStateOf(RectF(0.30f, 0.25f, 0.70f, 0.55f)) }
+    var eraserRect by remember { mutableStateOf(RectF(0.32f, 0.32f, 0.68f, 0.68f)) }
     var commandText by remember { mutableStateOf("") }
+    var generativePrompt by remember { mutableStateOf("") }
+    var showGenerativeSettings by remember { mutableStateOf(false) }
+    var hfUrlDraft by remember(hfZeroGpuSpaceUrl) { mutableStateOf(hfZeroGpuSpaceUrl) }
+    var pollinationsKeyDraft by remember { mutableStateOf("") }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -110,7 +149,89 @@ fun IrisStudioScreen(
             onPickPhoto(uri)
             sliderPosition = 0.5f
             privacyBlurMode = false
+            magicEraserMode = false
         }
+    }
+
+    val scanDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            val pageUri = scanResult?.pages?.firstOrNull()?.imageUri
+            if (pageUri != null) {
+                onScanDocument(pageUri)
+                sliderPosition = 0.5f
+                privacyBlurMode = false
+                magicEraserMode = false
+            } else {
+                onShowMessage("No scanned page was returned.")
+            }
+        }
+    }
+
+    val launchDocumentScanner = {
+        val activity = context.findActivity()
+        if (activity == null) {
+            onShowMessage("Document scanner requires an active screen.")
+        } else {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(1)
+                .setResultFormats(
+                    GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                    GmsDocumentScannerOptions.RESULT_FORMAT_PDF,
+                )
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+            GmsDocumentScanning.getClient(options)
+                .getStartScanIntent(activity)
+                .addOnSuccessListener { intentSender ->
+                    scanDocumentLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }
+                .addOnFailureListener { err ->
+                    onShowMessage(err.message ?: "Could not open the document scanner.")
+                }
+        }
+    }
+
+    if (pendingGenerativeConsent != null) {
+        val serviceName = pendingGenerativeConsent.route.displayName
+        val actionLabel = if (pendingGenerativeConsent.isEdit) "photo and instruction" else "text description"
+        AlertDialog(
+            onDismissRequest = { onResolveGenerativeConsent(false, false) },
+            title = { Text("Online Service Consent") },
+            text = {
+                Text(
+                    "To complete this request, your $actionLabel will be sent off this phone to $serviceName. " +
+                        "All other Iris Studio edits stay 100% offline.",
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { onResolveGenerativeConsent(true, false) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Allow once")
+                    }
+                    Button(
+                        onClick = { onResolveGenerativeConsent(false, true) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Always allow")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { onResolveGenerativeConsent(false, false) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     Column(
@@ -157,6 +278,33 @@ fun IrisStudioScreen(
             }
         }
 
+        if (generativeProgressLabel != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = generativeProgressLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = onCancelGenerativeJob,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        }
+
         if (originalBitmap == null || currentBitmap == null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -170,26 +318,58 @@ fun IrisStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Choose a photo to begin",
+                        text = "Choose a photo or scan a document",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Auto-enhance, apply gentle 35mm film looks, blur backgrounds, or hide faces and number plates — all 100% offline on this phone.",
+                        text = "Auto-enhance, erase clutter with Magic Eraser, apply film or art styles, or clean up receipts and old photos — all 100% offline on this phone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(
-                        onClick = {
-                            pickPhotoLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Pick Photo")
+                        Button(
+                            onClick = {
+                                pickPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Pick Photo")
+                        }
+                        FilledTonalButton(
+                            onClick = launchDocumentScanner,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Scan Document / Receipt")
+                        }
                     }
                 }
             }
+            HybridGenerativeStudioCard(
+                hasCurrentBitmap = false,
+                isProcessing = isProcessing,
+                generativePrompt = generativePrompt,
+                onPromptChange = { generativePrompt = it },
+                showSettings = showGenerativeSettings,
+                onToggleSettings = { showGenerativeSettings = !showGenerativeSettings },
+                hfUrlDraft = hfUrlDraft,
+                onHfUrlChange = { hfUrlDraft = it },
+                pollinationsKeyDraft = pollinationsKeyDraft,
+                onPollinationsKeyChange = { pollinationsKeyDraft = it },
+                hasPollinationsKey = hasPollinationsKey,
+                onSaveSettings = {
+                    onSaveGenerativeSettings(hfUrlDraft, pollinationsKeyDraft)
+                    pollinationsKeyDraft = ""
+                },
+                onClearPollinationsKey = onClearPollinationsKey,
+                onRequestGenerative = onRequestGenerative,
+                onOpenInGeminiApp = { promptText ->
+                    openInGeminiApp(context, clipboard, promptText, onShowMessage)
+                },
+            )
             return@Column
         }
 
@@ -210,7 +390,7 @@ fun IrisStudioScreen(
                         .aspectRatio(aspectRatio)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.Black.copy(alpha = 0.08f))
-                        .pointerInput(privacyBlurMode) {
+                        .pointerInput(privacyBlurMode, magicEraserMode) {
                             if (privacyBlurMode) {
                                 detectDragGestures { change, _ ->
                                     change.consume()
@@ -219,6 +399,15 @@ fun IrisStudioScreen(
                                     val cx = (change.position.x / w).coerceIn(0.12f, 0.88f)
                                     val cy = (change.position.y / h).coerceIn(0.12f, 0.88f)
                                     privacyRect = RectF(cx - 0.14f, cy - 0.12f, cx + 0.14f, cy + 0.12f)
+                                }
+                            } else if (magicEraserMode) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val cx = (change.position.x / w).coerceIn(0.12f, 0.88f)
+                                    val cy = (change.position.y / h).coerceIn(0.12f, 0.88f)
+                                    eraserRect = RectF(cx - 0.14f, cy - 0.12f, cx + 0.14f, cy + 0.12f)
                                 }
                             } else {
                                 detectDragGestures { change, _ ->
@@ -267,6 +456,23 @@ fun IrisStudioScreen(
                             )
                             drawRect(
                                 color = Color.Yellow,
+                                topLeft = Offset(rLeft, rTop),
+                                size = Size(rWidth, rHeight),
+                                style = Stroke(width = 2.5.dp.toPx()),
+                            )
+                        }
+                        if (magicEraserMode) {
+                            val rLeft = eraserRect.left * size.width
+                            val rTop = eraserRect.top * size.height
+                            val rWidth = (eraserRect.right - eraserRect.left) * size.width
+                            val rHeight = (eraserRect.bottom - eraserRect.top) * size.height
+                            drawRect(
+                                color = Color.Cyan.copy(alpha = 0.22f),
+                                topLeft = Offset(rLeft, rTop),
+                                size = Size(rWidth, rHeight),
+                            )
+                            drawRect(
+                                color = Color.Cyan,
                                 topLeft = Offset(rLeft, rTop),
                                 size = Size(rWidth, rHeight),
                                 style = Stroke(width = 2.5.dp.toPx()),
@@ -423,8 +629,20 @@ fun IrisStudioScreen(
             }
             FilterChip(
                 selected = privacyBlurMode,
-                onClick = { privacyBlurMode = !privacyBlurMode },
+                onClick = {
+                    privacyBlurMode = !privacyBlurMode
+                    if (privacyBlurMode) magicEraserMode = false
+                },
                 label = { Text("Privacy blur") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilterChip(
+                selected = magicEraserMode,
+                onClick = {
+                    magicEraserMode = !magicEraserMode
+                    if (magicEraserMode) privacyBlurMode = false
+                },
+                label = { Text("Magic Eraser") },
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             )
             FilterChip(
@@ -433,6 +651,119 @@ fun IrisStudioScreen(
                 label = { Text("Film looks") },
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             )
+            FilterChip(
+                selected = showArtStyles,
+                onClick = { showArtStyles = !showArtStyles },
+                label = { Text("Art styles") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilledTonalButton(
+                onClick = launchDocumentScanner,
+                enabled = !isProcessing,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Scan Document / Receipt")
+            }
+        }
+
+        // Offline Gemma 4 smart helpers
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onSmartSuggestion,
+                enabled = !isProcessing,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Smart Suggestion", maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = onDescribeAloud,
+                enabled = !isProcessing,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Describe Aloud", maxLines = 1)
+            }
+        }
+
+        if (!smartResult.isNullOrBlank()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = smartResultTitle ?: "Smart Helper",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = smartResult,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(smartResult))
+                                onShowMessage("Copied to clipboard.")
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Copy")
+                        }
+                        TextButton(
+                            onClick = onDismissSmartResult,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (magicEraserMode) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Drag on the photo to place the eraser box over clutter, bins, or spots.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onApplyMagicEraser(eraserRect)
+                            magicEraserMode = false
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Erase Area")
+                    }
+                }
+            }
         }
 
         if (privacyBlurMode) {
@@ -523,6 +854,66 @@ fun IrisStudioScreen(
                                     if (selectedPreset != StudioFilterPreset.NONE &&
                                         selectedPreset != StudioFilterPreset.AUTO_ENHANCE
                                     ) {
+                                        onSelectPreset(selectedPreset, strength)
+                                    }
+                                },
+                                enabled = !isProcessing,
+                                label = { Text(strength.label) },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Art styles & Strength pills
+        if (showArtStyles) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Art styles (100% offline)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StudioFilterPreset.entries
+                            .filter { it.isArtStyle }
+                            .forEach { preset ->
+                                FilterChip(
+                                    selected = selectedPreset == preset,
+                                    onClick = { onSelectPreset(preset, selectedStrength) },
+                                    enabled = !isProcessing,
+                                    label = { Text(preset.label) },
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                )
+                            }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Strength:", style = MaterialTheme.typography.labelMedium)
+                        StyleStrength.entries.forEach { strength ->
+                            FilterChip(
+                                selected = selectedStrength == strength,
+                                onClick = {
+                                    onSelectStrength(strength)
+                                    if (selectedPreset.isArtStyle) {
                                         onSelectPreset(selectedPreset, strength)
                                     }
                                 },
@@ -630,5 +1021,198 @@ fun IrisStudioScreen(
                 }
             }
         }
+
+        HybridGenerativeStudioCard(
+            hasCurrentBitmap = true,
+            isProcessing = isProcessing,
+            generativePrompt = generativePrompt,
+            onPromptChange = { generativePrompt = it },
+            showSettings = showGenerativeSettings,
+            onToggleSettings = { showGenerativeSettings = !showGenerativeSettings },
+            hfUrlDraft = hfUrlDraft,
+            onHfUrlChange = { hfUrlDraft = it },
+            pollinationsKeyDraft = pollinationsKeyDraft,
+            onPollinationsKeyChange = { pollinationsKeyDraft = it },
+            hasPollinationsKey = hasPollinationsKey,
+            onSaveSettings = {
+                onSaveGenerativeSettings(hfUrlDraft, pollinationsKeyDraft)
+                pollinationsKeyDraft = ""
+            },
+            onClearPollinationsKey = onClearPollinationsKey,
+            onRequestGenerative = onRequestGenerative,
+            onOpenInGeminiApp = { promptText ->
+                openInGeminiApp(context, clipboard, promptText, onShowMessage)
+            },
+        )
     }
+}
+
+@Composable
+private fun HybridGenerativeStudioCard(
+    hasCurrentBitmap: Boolean,
+    isProcessing: Boolean,
+    generativePrompt: String,
+    onPromptChange: (String) -> Unit,
+    showSettings: Boolean,
+    onToggleSettings: () -> Unit,
+    hfUrlDraft: String,
+    onHfUrlChange: (String) -> Unit,
+    pollinationsKeyDraft: String,
+    onPollinationsKeyChange: (String) -> Unit,
+    hasPollinationsKey: Boolean,
+    onSaveSettings: () -> Unit,
+    onClearPollinationsKey: () -> Unit,
+    onRequestGenerative: (String, Boolean) -> Unit,
+    onOpenInGeminiApp: (String) -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hybrid Generative Studio (optional online)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Uses your own free Hugging Face ZeroGPU Space, Pollinations key, or hands off to the Gemini app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = onToggleSettings,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text(if (showSettings) "Hide setup" else "Setup")
+                }
+            }
+
+            if (showSettings) {
+                OutlinedTextField(
+                    value = hfUrlDraft,
+                    onValueChange = onHfUrlChange,
+                    label = { Text("Hugging Face ZeroGPU Space URL (optional)") },
+                    placeholder = { Text("https://your-space.hf.space") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pollinationsKeyDraft,
+                    onValueChange = onPollinationsKeyChange,
+                    label = {
+                        Text(
+                            if (hasPollinationsKey) "Pollinations API key (saved — enter to replace)"
+                            else "Pollinations API key (optional)",
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSaveSettings,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Save settings")
+                    }
+                    if (hasPollinationsKey) {
+                        OutlinedButton(
+                            onClick = onClearPollinationsKey,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Remove key")
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = generativePrompt,
+                onValueChange = onPromptChange,
+                label = { Text("Description or edit instruction") },
+                placeholder = { Text("e.g. \"A quiet eucalyptus forest at sunrise\" or \"add soft golden light\"") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { onRequestGenerative(generativePrompt, false) },
+                    enabled = generativePrompt.isNotBlank() && !isProcessing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Create from description", maxLines = 1)
+                }
+                if (hasCurrentBitmap) {
+                    FilledTonalButton(
+                        onClick = { onRequestGenerative(generativePrompt, true) },
+                        enabled = generativePrompt.isNotBlank() && !isProcessing,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Edit by instruction", maxLines = 1)
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = { onOpenInGeminiApp(generativePrompt) },
+                enabled = !isProcessing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Open in Gemini app")
+            }
+        }
+    }
+}
+
+private fun openInGeminiApp(
+    context: Context,
+    clipboard: androidx.compose.ui.platform.ClipboardManager,
+    promptText: String,
+    onShowMessage: (String) -> Unit,
+) {
+    val trimmed = promptText.trim()
+    if (trimmed.isNotEmpty()) {
+        clipboard.setText(AnnotatedString(trimmed))
+        onShowMessage("Prompt copied to clipboard. Opening Gemini...")
+    }
+    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")
+    if (launchIntent != null) {
+        runCatching { context.startActivity(launchIntent) }
+            .onSuccess { return }
+    }
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(webIntent) }
+        .onFailure { onShowMessage("Could not open Gemini app or browser.") }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

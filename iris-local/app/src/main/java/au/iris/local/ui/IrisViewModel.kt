@@ -32,13 +32,16 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.studio.GenerativeRoute
 import au.iris.local.studio.StudioCommandParser
 import au.iris.local.studio.StudioEditStep
 import au.iris.local.studio.StudioFilterPreset
+import au.iris.local.studio.StudioGenerativeClient
 import au.iris.local.studio.StudioHistoryStack
 import au.iris.local.studio.StudioImageProcessor
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
+import au.iris.local.studio.selectGenerativeRoute
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderReceiver
@@ -163,6 +166,16 @@ data class IrisUiState(
     val studioCanUndo: Boolean = false,
     val studioCanRedo: Boolean = false,
     val studioShowKeepReview: Boolean = false,
+    val studioSmartResultTitle: String? = null,
+    val studioSmartResult: String? = null,
+    val studioPendingGenerativeConsent: PendingStudioGenerativeRequest? = null,
+    val studioGenerativeProgressLabel: String? = null,
+)
+
+data class PendingStudioGenerativeRequest(
+    val route: GenerativeRoute,
+    val prompt: String,
+    val isEdit: Boolean,
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -222,6 +235,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     private var generationJob: Job? = null
     private var searchJob: Job? = null
+    private var studioOnlineJob: Job? = null
     private var studioHistory: StudioHistoryStack<StudioBitmapSnapshot>? = null
 
     private data class StudioBitmapSnapshot(
@@ -2141,6 +2155,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             is StudioVoiceCommand.ApplyPreset -> applyStudioFilter(parsed.preset, parsed.strength)
             StudioVoiceCommand.BlurBackground -> applyStudioBlurBackground()
             StudioVoiceCommand.RemoveBackground -> applyStudioCutout()
+            is StudioVoiceCommand.MagicEraser -> applyStudioMagicEraser(
+                normalizedRect = RectF(
+                    parsed.region.left,
+                    parsed.region.top,
+                    parsed.region.right,
+                    parsed.region.bottom,
+                ),
+                regionLabel = parsed.regionLabel,
+            )
+            StudioVoiceCommand.DescribePhoto -> describeStudioPhotoAloud()
+            StudioVoiceCommand.SuggestEdit -> requestStudioSmartSuggestion()
             StudioVoiceCommand.Undo -> studioUndo()
             StudioVoiceCommand.Redo -> studioRedo()
             StudioVoiceCommand.ResetToOriginal -> studioResetToOriginal()
@@ -2149,6 +2174,309 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 saveStudioPhoto()
             }
         }
+    }
+
+    fun applyStudioMagicEraser(normalizedRect: RectF, regionLabel: String = "selected area") {
+        val history = studioHistory ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val base = history.current.bitmap
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleaned = StudioImageProcessor.applyMagicEraser(base, listOf(normalizedRect))
+            pushStudioSnapshot(
+                bitmap = cleaned,
+                label = "Magic Eraser",
+                summary = "Removed clutter from the $regionLabel offline.",
+                isCutoutPng = history.current.isCutoutPng,
+                preset = history.current.preset,
+            )
+        }
+    }
+
+    fun loadScannedDocumentPhoto(uri: Uri) {
+        if (_uiState.value.studioIsProcessing) return
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching {
+                StudioImageProcessor.loadPhotoSafely(getApplication(), uri)
+            }.getOrNull()
+            if (loaded == null) {
+                _uiState.update { it.copy(studioIsProcessing = false) }
+                showBanner("Could not load the scanned document.")
+                return@launch
+            }
+            val initialStep = StudioEditStep(
+                id = UUID.randomUUID().toString(),
+                label = "Scanned document",
+                plainSummary = "Scanned document loaded into Studio.",
+            )
+            studioHistory = StudioHistoryStack(
+                StudioBitmapSnapshot(bitmap = loaded, step = initialStep),
+            )
+            _uiState.update {
+                it.copy(
+                    studioOriginalBitmap = loaded,
+                    studioCurrentBitmap = loaded,
+                    studioEditSummary = "Scanned document loaded into Studio.",
+                    studioSelectedPreset = StudioFilterPreset.NONE,
+                    studioIsProcessing = false,
+                    studioIsCutoutPng = false,
+                    studioCanUndo = false,
+                    studioCanRedo = false,
+                    studioShowKeepReview = false,
+                    studioSmartResult = null,
+                    studioSmartResultTitle = null,
+                )
+            }
+            showBanner("Scanned document loaded into Studio.")
+        }
+    }
+
+    fun requestStudioSmartSuggestion() {
+        runStudioGemmaHelper(
+            title = "Smart Suggestion",
+            prompt = "Look at this photo and suggest one calm, practical edit in 1 or 2 short sentences using Australian English.",
+            speakResult = false,
+        )
+    }
+
+    fun describeStudioPhotoAloud() {
+        runStudioGemmaHelper(
+            title = "Photo Description",
+            prompt = "Write a concise, clear description and alt text for this photo in 1 or 2 calm sentences using Australian English.",
+            speakResult = true,
+        )
+    }
+
+    private fun runStudioGemmaHelper(
+        title: String,
+        prompt: String,
+        speakResult: Boolean,
+    ) {
+        val currentBitmap = _uiState.value.studioCurrentBitmap ?: return
+        if (_uiState.value.studioIsProcessing) return
+        val ready = _uiState.value.modelStatus as? ModelStatus.Ready
+        if (ready == null) {
+            showBanner("Gemma 4 E2B is not installed yet. Open Model Setup to enable offline smart helpers.")
+            return
+        }
+
+        _uiState.update { it.copy(studioIsProcessing = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val tempFile = File(app.cacheDir, "studio_gemma_helper_${System.currentTimeMillis()}.jpg")
+            try {
+                tempFile.outputStream().use { out ->
+                    currentBitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                }
+                val buffer = StringBuilder()
+                val systemPrompt = buildCurrentSystemPrompt(_uiState.value.prefs.lowEnergyMode)
+                llmManager.streamReply(
+                    modelPath = ready.modelPath,
+                    prompt = prompt,
+                    systemPrompt = systemPrompt,
+                    thinkingEnabled = false,
+                    lowEnergyMode = true,
+                    imagePath = tempFile.absolutePath,
+                    preferGpu = _uiState.value.prefs.preferGpuBackend,
+                ).collect { chunk ->
+                    buffer.append(chunk.textDelta)
+                }
+                val resultText = PromptPolicy.normaliseCalmCopy(buffer.toString())
+                    .ifBlank { "I could not read enough detail from this photo." }
+                _uiState.update {
+                    it.copy(
+                        studioIsProcessing = false,
+                        studioSmartResultTitle = title,
+                        studioSmartResult = resultText,
+                    )
+                }
+                if (speakResult) {
+                    withContext(Dispatchers.Main) {
+                        voiceSpeaker.speak(resultText)
+                    }
+                }
+            } catch (err: Throwable) {
+                _uiState.update { it.copy(studioIsProcessing = false) }
+                showBanner(err.message ?: "Offline smart helper could not finish.")
+            } finally {
+                runCatching { tempFile.delete() }
+            }
+        }
+    }
+
+    fun clearStudioSmartResult() {
+        _uiState.update { it.copy(studioSmartResult = null, studioSmartResultTitle = null) }
+    }
+
+    fun saveStudioGenerativeSettings(hfSpaceUrl: String, pollinationsKey: String) {
+        securePrefs.saveHfZeroGpuSpaceUrl(hfSpaceUrl)
+        if (pollinationsKey.isNotBlank()) {
+            securePrefs.savePollinationsApiKey(pollinationsKey)
+        }
+        _uiState.update { it.copy(prefs = securePrefs.loadPreferences()) }
+        showBanner("Saved Studio generative service settings.")
+    }
+
+    fun clearPollinationsApiKey() {
+        securePrefs.savePollinationsApiKey(null)
+        securePrefs.saveAllowPollinationsUpload(false)
+        _uiState.update { it.copy(prefs = securePrefs.loadPreferences()) }
+        showBanner("Removed Pollinations API key.")
+    }
+
+    fun requestStudioGenerative(prompt: String, isEdit: Boolean) {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) {
+            showBanner("Please enter a description or edit instruction first.")
+            return
+        }
+        if (_uiState.value.studioIsProcessing) return
+
+        val prefs = _uiState.value.prefs
+        val pollinationsKey = securePrefs.getPollinationsApiKey().orEmpty()
+        val route = selectGenerativeRoute(prefs.hfZeroGpuSpaceUrl, pollinationsKey)
+
+        if (route == GenerativeRoute.GEMINI_APP_HANDOFF) {
+            showBanner("No online Space URL or Pollinations key is set. Use Open in Gemini app below.")
+            return
+        }
+
+        val alreadyAllowed = when (route) {
+            GenerativeRoute.HF_ZEROGPU -> prefs.allowHfZeroGpuUpload
+            GenerativeRoute.POLLINATIONS -> prefs.allowPollinationsUpload
+            GenerativeRoute.GEMINI_APP_HANDOFF -> false
+        }
+
+        if (!alreadyAllowed) {
+            _uiState.update {
+                it.copy(
+                    studioPendingGenerativeConsent = PendingStudioGenerativeRequest(
+                        route = route,
+                        prompt = trimmed,
+                        isEdit = isEdit,
+                    ),
+                )
+            }
+        } else {
+            executeStudioGenerative(route, trimmed, isEdit)
+        }
+    }
+
+    fun resolveStudioGenerativeConsent(allowOnce: Boolean, alwaysAllow: Boolean) {
+        val pending = _uiState.value.studioPendingGenerativeConsent ?: return
+        _uiState.update { it.copy(studioPendingGenerativeConsent = null) }
+        if (!allowOnce && !alwaysAllow) return
+
+        if (alwaysAllow) {
+            when (pending.route) {
+                GenerativeRoute.HF_ZEROGPU -> securePrefs.saveAllowHfZeroGpuUpload(true)
+                GenerativeRoute.POLLINATIONS -> securePrefs.saveAllowPollinationsUpload(true)
+                GenerativeRoute.GEMINI_APP_HANDOFF -> Unit
+            }
+            _uiState.update { it.copy(prefs = securePrefs.loadPreferences()) }
+        }
+        executeStudioGenerative(pending.route, pending.prompt, pending.isEdit)
+    }
+
+    private fun executeStudioGenerative(
+        route: GenerativeRoute,
+        prompt: String,
+        isEdit: Boolean,
+    ) {
+        val sourceBitmap = if (isEdit) studioHistory?.current?.bitmap else null
+        studioOnlineJob?.cancel()
+        studioOnlineJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(
+                    studioIsProcessing = true,
+                    studioGenerativeProgressLabel = "Generating via ${route.displayName}...",
+                )
+            }
+            try {
+                val result = when (route) {
+                    GenerativeRoute.HF_ZEROGPU -> StudioGenerativeClient.generateWithHfZeroGpu(
+                        spaceUrl = _uiState.value.prefs.hfZeroGpuSpaceUrl,
+                        prompt = prompt,
+                        sourceBitmap = sourceBitmap,
+                    )
+                    GenerativeRoute.POLLINATIONS -> StudioGenerativeClient.generateWithPollinations(
+                        apiKey = securePrefs.getPollinationsApiKey().orEmpty(),
+                        prompt = prompt,
+                        sourceBitmap = sourceBitmap,
+                    )
+                    GenerativeRoute.GEMINI_APP_HANDOFF -> Result.failure(
+                        IllegalStateException("No online generative service is configured."),
+                    )
+                }
+                result.fold(
+                    onSuccess = { generated ->
+                        val existingHistory = studioHistory
+                        if (existingHistory == null) {
+                            val step = StudioEditStep(
+                                id = UUID.randomUUID().toString(),
+                                label = "Generated image",
+                                plainSummary = "Created with ${route.displayName}.",
+                            )
+                            studioHistory = StudioHistoryStack(
+                                StudioBitmapSnapshot(bitmap = generated, step = step),
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    studioOriginalBitmap = generated,
+                                    studioCurrentBitmap = generated,
+                                    studioEditSummary = step.plainSummary,
+                                    studioSelectedPreset = StudioFilterPreset.NONE,
+                                    studioIsProcessing = false,
+                                    studioGenerativeProgressLabel = null,
+                                    studioIsCutoutPng = false,
+                                    studioCanUndo = false,
+                                    studioCanRedo = false,
+                                    studioShowKeepReview = false,
+                                )
+                            }
+                        } else {
+                            pushStudioSnapshot(
+                                bitmap = generated,
+                                label = if (isEdit) "Generative edit" else "Generated image",
+                                summary = "Created with ${route.displayName}.",
+                                isCutoutPng = false,
+                                preset = StudioFilterPreset.NONE,
+                            )
+                        }
+                        StudioGenerativeClient.postStudioReadyNotification(
+                            context = getApplication(),
+                            title = "Iris Studio image ready",
+                            message = "Your ${route.displayName} image is ready to view.",
+                        )
+                    },
+                    onFailure = { err ->
+                        showBanner(err.message ?: "Online generation could not finish.")
+                    },
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                showBanner("Online generation cancelled.")
+            } finally {
+                _uiState.update {
+                    it.copy(
+                        studioIsProcessing = false,
+                        studioGenerativeProgressLabel = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelStudioGenerativeJob() {
+        studioOnlineJob?.cancel()
+        studioOnlineJob = null
+        _uiState.update {
+            it.copy(
+                studioIsProcessing = false,
+                studioGenerativeProgressLabel = null,
+            )
+        }
+        showBanner("Online generation cancelled.")
     }
 
     private fun pushStudioSnapshot(
@@ -2195,6 +2523,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         generationJob?.cancel()
         searchJob?.cancel()
+        studioOnlineJob?.cancel()
         audioScribe.cancel()
         LocalDocumentReader.deleteTempRenderedFile(_uiState.value.pendingDocument?.renderedImagePath)
         voiceSpeaker.release()

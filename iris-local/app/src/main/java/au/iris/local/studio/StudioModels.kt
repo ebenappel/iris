@@ -3,6 +3,7 @@ package au.iris.local.studio
 enum class StudioFilterPreset(
     val label: String,
     val plainSummary: String,
+    val isArtStyle: Boolean = false,
 ) {
     NONE("Original", "Original photo with no filter applied."),
     AUTO_ENHANCE("Auto-Enhance", "Gently lifted shadows and balanced contrast for a clearer look."),
@@ -12,7 +13,19 @@ enum class StudioFilterPreset(
     SEPIA("Sepia", "Applied a warm sepia tone."),
     CRISP_HDR("Crisp HDR", "Boosted clarity, contrast, and colour vibrancy."),
     GENTLE_NATURAL("Gentle Natural", "Softened contrast slightly with warm natural tones."),
+    WATERCOLOUR("Watercolour", "Softened colours with gentle brushwork and paper-edge outlines.", isArtStyle = true),
+    PENCIL_SKETCH("Pencil Sketch", "Converted to a soft graphite pencil sketch.", isArtStyle = true),
+    INK_LINE_ART("Ink Line Art", "Highlighted crisp ink outlines on a clean light page.", isArtStyle = true),
+    OIL_PAINT("Oil Paint", "Blended rich colour blocks with textured painterly strokes.", isArtStyle = true),
+    CARTOONIFY("Cartoonify", "Simplified colours with bold, clean comic outlines.", isArtStyle = true),
 }
+
+data class NormalizedRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
 
 enum class StyleStrength(
     val fraction: Float,

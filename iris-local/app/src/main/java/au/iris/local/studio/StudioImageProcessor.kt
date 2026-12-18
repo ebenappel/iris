@@ -30,7 +30,9 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -162,6 +164,11 @@ object StudioImageProcessor {
             StudioFilterPreset.SEPIA -> drawWithColorMatrix(bitmap, sepiaMatrix())
             StudioFilterPreset.CRISP_HDR -> drawWithColorMatrix(bitmap, crispHdrMatrix())
             StudioFilterPreset.GENTLE_NATURAL -> drawWithColorMatrix(bitmap, gentleNaturalMatrix())
+            StudioFilterPreset.WATERCOLOUR -> applyWatercolour(bitmap)
+            StudioFilterPreset.PENCIL_SKETCH -> applyPencilSketch(bitmap)
+            StudioFilterPreset.INK_LINE_ART -> applyInkLineArt(bitmap)
+            StudioFilterPreset.OIL_PAINT -> applyOilPaint(bitmap)
+            StudioFilterPreset.CARTOONIFY -> applyCartoonify(bitmap)
         }
 
         if (clampedStrength >= 0.999f) {
@@ -197,6 +204,110 @@ object StudioImageProcessor {
         val dst = Rect(left, top, right, bottom)
         canvas.drawBitmap(blurredCrop, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
         blurredCrop.recycle()
+        return out
+    }
+
+    /**
+     * Removes unwanted clutter or objects offline using multi-pass boundary-diffusion inpainting.
+     */
+    fun applyMagicEraser(bitmap: Bitmap, maskRects: List<RectF>): Bitmap {
+        val out = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        if (maskRects.isEmpty()) return out
+
+        val width = out.width
+        val height = out.height
+        val pixels = IntArray(width * height)
+        out.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        for (rect in maskRects) {
+            val left = (rect.left.coerceIn(0f, 1f) * width).roundToInt().coerceIn(0, width - 1)
+            val top = (rect.top.coerceIn(0f, 1f) * height).roundToInt().coerceIn(0, height - 1)
+            val right = (rect.right.coerceIn(0f, 1f) * width).roundToInt().coerceIn(left + 1, width)
+            val bottom = (rect.bottom.coerceIn(0f, 1f) * height).roundToInt().coerceIn(top + 1, height)
+            if (right - left < 2 || bottom - top < 2) continue
+
+            // Seed masked region by inverse-distance interpolation from the 4 surrounding borders.
+            for (y in top until bottom) {
+                val topY = max(0, top - 1)
+                val botY = min(height - 1, bottom)
+                val dTop = (y - top + 1).toFloat()
+                val dBot = (bottom - y).toFloat()
+                for (x in left until right) {
+                    val leftX = max(0, left - 1)
+                    val rightX = min(width - 1, right)
+                    val dLeft = (x - left + 1).toFloat()
+                    val dRight = (right - x).toFloat()
+
+                    val wTop = if (top > 0) 1f / dTop else 0f
+                    val wBot = if (bottom < height) 1f / dBot else 0f
+                    val wLeft = if (left > 0) 1f / dLeft else 0f
+                    val wRight = if (right < width) 1f / dRight else 0f
+                    val wSum = (wTop + wBot + wLeft + wRight).coerceAtLeast(1e-4f)
+
+                    val pTop = pixels[topY * width + x]
+                    val pBot = pixels[botY * width + x]
+                    val pLeft = pixels[y * width + leftX]
+                    val pRight = pixels[y * width + rightX]
+
+                    val r = (((pTop shr 16) and 0xFF) * wTop +
+                        ((pBot shr 16) and 0xFF) * wBot +
+                        ((pLeft shr 16) and 0xFF) * wLeft +
+                        ((pRight shr 16) and 0xFF) * wRight) / wSum
+                    val g = (((pTop shr 8) and 0xFF) * wTop +
+                        ((pBot shr 8) and 0xFF) * wBot +
+                        ((pLeft shr 8) and 0xFF) * wLeft +
+                        ((pRight shr 8) and 0xFF) * wRight) / wSum
+                    val b = ((pTop and 0xFF) * wTop +
+                        (pBot and 0xFF) * wBot +
+                        (pLeft and 0xFF) * wLeft +
+                        (pRight and 0xFF) * wRight) / wSum
+
+                    pixels[y * width + x] = (0xFF shl 24) or
+                        (r.roundToInt().coerceIn(0, 255) shl 16) or
+                        (g.roundToInt().coerceIn(0, 255) shl 8) or
+                        b.roundToInt().coerceIn(0, 255)
+                }
+            }
+
+            // Multi-pass inward boundary diffusion to smooth out seams.
+            val padLeft = max(1, left - 2)
+            val padTop = max(1, top - 2)
+            val padRight = min(width - 1, right + 2)
+            val padBottom = min(height - 1, bottom + 2)
+            val passes = min(20, max(8, max(right - left, bottom - top) / 10))
+            val scratch = pixels.copyOf()
+
+            repeat(passes) {
+                for (y in padTop until padBottom) {
+                    val rowOffset = y * width
+                    for (x in padLeft until padRight) {
+                        if (x !in left until right || y !in top until bottom) continue
+                        var rAcc = 0
+                        var gAcc = 0
+                        var bAcc = 0
+                        for (dy in -1..1) {
+                            val nRow = (y + dy) * width
+                            for (dx in -1..1) {
+                                val np = pixels[nRow + x + dx]
+                                rAcc += (np shr 16) and 0xFF
+                                gAcc += (np shr 8) and 0xFF
+                                bAcc += np and 0xFF
+                            }
+                        }
+                        scratch[rowOffset + x] = (0xFF shl 24) or
+                            ((rAcc / 9) shl 16) or
+                            ((gAcc / 9) shl 8) or
+                            (bAcc / 9)
+                    }
+                }
+                for (y in top until bottom) {
+                    val rowOffset = y * width
+                    System.arraycopy(scratch, rowOffset + left, pixels, rowOffset + left, right - left)
+                }
+            }
+        }
+
+        out.setPixels(pixels, 0, width, 0, 0, width, height)
         return out
     }
 
@@ -391,6 +502,211 @@ object StudioImageProcessor {
         }
         return blurred
     }
+
+    private fun applyWatercolour(bitmap: Bitmap): Bitmap {
+        val sat = ColorMatrix().apply { setSaturation(1.25f) }
+        val saturated = drawWithColorMatrix(bitmap, sat)
+        val working = createWorkingCopy(saturated, maxEdge = 960)
+        if (working !== saturated) saturated.recycle()
+
+        val w = working.width
+        val h = working.height
+        val src = IntArray(w * h)
+        working.getPixels(src, 0, w, 0, 0, w, h)
+        val smoothed = boxSmoothPixels(src, w, h, radius = 2)
+        val edges = computeLumaEdgeMap(src, w, h)
+
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            val px = smoothed[i]
+            val r = quantiseChannel((px shr 16) and 0xFF, step = 20)
+            val g = quantiseChannel((px shr 8) and 0xFF, step = 20)
+            val b = quantiseChannel(px and 0xFF, step = 20)
+            val edgeShade = if (edges[i] > 42) 0.78f else 1f
+            out[i] = packRgb(
+                (r * edgeShade).roundToInt(),
+                (g * edgeShade).roundToInt(),
+                (b * edgeShade).roundToInt(),
+            )
+        }
+        working.setPixels(out, 0, w, 0, 0, w, h)
+        return rescaleToOriginalIfNeeded(working, bitmap.width, bitmap.height)
+    }
+
+    private fun applyPencilSketch(bitmap: Bitmap): Bitmap {
+        val working = createWorkingCopy(bitmap, maxEdge = 960)
+        val w = working.width
+        val h = working.height
+        val src = IntArray(w * h)
+        working.getPixels(src, 0, w, 0, 0, w, h)
+
+        val grey = IntArray(w * h)
+        val inverted = IntArray(w * h)
+        for (i in src.indices) {
+            val luma = pixelLuma(src[i])
+            grey[i] = luma
+            val inv = 255 - luma
+            inverted[i] = packRgb(inv, inv, inv)
+        }
+        val blurredInv = boxSmoothPixels(inverted, w, h, radius = 3)
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            val base = grey[i]
+            val invBlur = (blurredInv[i] and 0xFF).coerceAtMost(254)
+            val dodged = ((base shl 8) / (255 - invBlur)).coerceIn(0, 255)
+            // Warm paper tint for a calm graphite look.
+            out[i] = packRgb(dodged, (dodged * 0.99f).roundToInt(), (dodged * 0.96f).roundToInt())
+        }
+        working.setPixels(out, 0, w, 0, 0, w, h)
+        return rescaleToOriginalIfNeeded(working, bitmap.width, bitmap.height)
+    }
+
+    private fun applyInkLineArt(bitmap: Bitmap): Bitmap {
+        val working = createWorkingCopy(bitmap, maxEdge = 960)
+        val w = working.width
+        val h = working.height
+        val src = IntArray(w * h)
+        working.getPixels(src, 0, w, 0, 0, w, h)
+        val edges = computeLumaEdgeMap(src, w, h)
+
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            val ink = (255 - (edges[i] * 2.4f).roundToInt()).coerceIn(22, 252)
+            out[i] = packRgb(ink, ink, (ink * 0.97f).roundToInt())
+        }
+        working.setPixels(out, 0, w, 0, 0, w, h)
+        return rescaleToOriginalIfNeeded(working, bitmap.width, bitmap.height)
+    }
+
+    private fun applyOilPaint(bitmap: Bitmap): Bitmap {
+        val sat = ColorMatrix().apply { setSaturation(1.20f) }
+        val saturated = drawWithColorMatrix(bitmap, sat)
+        val working = createWorkingCopy(saturated, maxEdge = 768)
+        if (working !== saturated) saturated.recycle()
+
+        val w = working.width
+        val h = working.height
+        val src = IntArray(w * h)
+        working.getPixels(src, 0, w, 0, 0, w, h)
+        val smoothed = boxSmoothPixels(src, w, h, radius = 3)
+
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            val px = smoothed[i]
+            val r = quantiseChannel((px shr 16) and 0xFF, step = 28)
+            val g = quantiseChannel((px shr 8) and 0xFF, step = 28)
+            val b = quantiseChannel(px and 0xFF, step = 28)
+            out[i] = packRgb(r, g, b)
+        }
+        working.setPixels(out, 0, w, 0, 0, w, h)
+        return rescaleToOriginalIfNeeded(working, bitmap.width, bitmap.height)
+    }
+
+    private fun applyCartoonify(bitmap: Bitmap): Bitmap {
+        val sat = ColorMatrix().apply { setSaturation(1.30f) }
+        val saturated = drawWithColorMatrix(bitmap, sat)
+        val working = createWorkingCopy(saturated, maxEdge = 960)
+        if (working !== saturated) saturated.recycle()
+
+        val w = working.width
+        val h = working.height
+        val src = IntArray(w * h)
+        working.getPixels(src, 0, w, 0, 0, w, h)
+        val smoothed = boxSmoothPixels(src, w, h, radius = 2)
+        val edges = computeLumaEdgeMap(src, w, h)
+
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            if (edges[i] > 55) {
+                out[i] = packRgb(24, 24, 28)
+            } else {
+                val px = smoothed[i]
+                out[i] = packRgb(
+                    quantiseChannel((px shr 16) and 0xFF, step = 36),
+                    quantiseChannel((px shr 8) and 0xFF, step = 36),
+                    quantiseChannel(px and 0xFF, step = 36),
+                )
+            }
+        }
+        working.setPixels(out, 0, w, 0, 0, w, h)
+        return rescaleToOriginalIfNeeded(working, bitmap.width, bitmap.height)
+    }
+
+    private fun createWorkingCopy(bitmap: Bitmap, maxEdge: Int): Bitmap {
+        val longest = max(bitmap.width, bitmap.height)
+        if (longest <= maxEdge) {
+            return bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        }
+        val scale = maxEdge.toFloat() / longest.toFloat()
+        val targetW = (bitmap.width * scale).roundToInt().coerceAtLeast(16)
+        val targetH = (bitmap.height * scale).roundToInt().coerceAtLeast(16)
+        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    }
+
+    private fun rescaleToOriginalIfNeeded(working: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        if (working.width == targetW && working.height == targetH) {
+            return working
+        }
+        val scaled = Bitmap.createScaledBitmap(working, targetW, targetH, true)
+        if (scaled !== working) {
+            working.recycle()
+        }
+        return scaled
+    }
+
+    private fun boxSmoothPixels(src: IntArray, width: Int, height: Int, radius: Int): IntArray {
+        val out = IntArray(src.size)
+        val area = (radius * 2 + 1) * (radius * 2 + 1)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var rAcc = 0
+                var gAcc = 0
+                var bAcc = 0
+                for (dy in -radius..radius) {
+                    val ny = (y + dy).coerceIn(0, height - 1)
+                    val row = ny * width
+                    for (dx in -radius..radius) {
+                        val nx = (x + dx).coerceIn(0, width - 1)
+                        val px = src[row + nx]
+                        rAcc += (px shr 16) and 0xFF
+                        gAcc += (px shr 8) and 0xFF
+                        bAcc += px and 0xFF
+                    }
+                }
+                out[y * width + x] = packRgb(rAcc / area, gAcc / area, bAcc / area)
+            }
+        }
+        return out
+    }
+
+    private fun computeLumaEdgeMap(src: IntArray, width: Int, height: Int): IntArray {
+        val edges = IntArray(src.size)
+        for (y in 1 until height - 1) {
+            val row = y * width
+            for (x in 1 until width - 1) {
+                val gx = abs(pixelLuma(src[row + x + 1]) - pixelLuma(src[row + x - 1]))
+                val gy = abs(pixelLuma(src[(y + 1) * width + x]) - pixelLuma(src[(y - 1) * width + x]))
+                edges[row + x] = (gx + gy).coerceIn(0, 255)
+            }
+        }
+        return edges
+    }
+
+    private fun pixelLuma(px: Int): Int {
+        val r = (px shr 16) and 0xFF
+        val g = (px shr 8) and 0xFF
+        val b = px and 0xFF
+        return ((77 * r + 150 * g + 29 * b) shr 8).coerceIn(0, 255)
+    }
+
+    private fun quantiseChannel(value: Int, step: Int): Int =
+        ((value + step / 2) / step * step).coerceIn(0, 255)
+
+    private fun packRgb(r: Int, g: Int, b: Int): Int =
+        (0xFF shl 24) or
+            (r.coerceIn(0, 255) shl 16) or
+            (g.coerceIn(0, 255) shl 8) or
+            b.coerceIn(0, 255)
 
     private fun warmFilmMatrix(): ColorMatrix = ColorMatrix(
         floatArrayOf(

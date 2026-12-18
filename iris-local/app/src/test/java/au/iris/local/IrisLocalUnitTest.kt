@@ -20,11 +20,13 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.studio.GenerativeRoute
 import au.iris.local.studio.StudioCommandParser
 import au.iris.local.studio.StudioFilterPreset
 import au.iris.local.studio.StudioHistoryStack
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
+import au.iris.local.studio.selectGenerativeRoute
 import au.iris.local.tools.BootReminderRescheduler
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
@@ -1134,5 +1136,64 @@ class IrisLocalUnitTest {
 
         assertNull(StudioCommandParser.parse("play some jazz music"))
         assertNull(StudioCommandParser.parse("   "))
+    }
+
+    @Test
+    fun studioCommandParserHandlesArtFiltersMagicEraserAndSmartHelpers() {
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.WATERCOLOUR, StyleStrength.MEDIUM),
+            StudioCommandParser.parse("turn this into a watercolour"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.PENCIL_SKETCH, StyleStrength.A_LITTLE),
+            StudioCommandParser.parse("pencil sketch a little"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.CARTOONIFY, StyleStrength.MEDIUM),
+            StudioCommandParser.parse("make me a cartoon"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.OIL_PAINT, StyleStrength.MEDIUM),
+            StudioCommandParser.parse("oil painting"),
+        )
+        assertEquals(
+            StudioVoiceCommand.ApplyPreset(StudioFilterPreset.INK_LINE_ART, StyleStrength.MEDIUM),
+            StudioCommandParser.parse("ink line art"),
+        )
+
+        val leftErase = StudioCommandParser.parse("remove the object on the left") as StudioVoiceCommand.MagicEraser
+        assertEquals("left side", leftErase.regionLabel)
+        assertTrue(leftErase.region.right <= 0.5f)
+
+        val rightErase = StudioCommandParser.parse("take the bin out on the right") as StudioVoiceCommand.MagicEraser
+        assertEquals("right side", rightErase.regionLabel)
+        assertTrue(rightErase.region.left >= 0.5f)
+
+        val centreErase = StudioCommandParser.parse("clean up the centre") as StudioVoiceCommand.MagicEraser
+        assertEquals("centre", centreErase.regionLabel)
+        assertTrue(centreErase.region.left in 0.2f..0.4f)
+
+        val topCornerErase = StudioCommandParser.parse("erase the top corner") as StudioVoiceCommand.MagicEraser
+        assertEquals("top corner", topCornerErase.regionLabel)
+        assertTrue(topCornerErase.region.bottom <= 0.5f)
+
+        assertEquals(StudioVoiceCommand.DescribePhoto, StudioCommandParser.parse("describe this photo"))
+        assertEquals(StudioVoiceCommand.SuggestEdit, StudioCommandParser.parse("suggest an edit"))
+    }
+
+    @Test
+    fun selectGenerativeRoutePrefersHfThenPollinationsThenGeminiHandoff() {
+        assertEquals(
+            GenerativeRoute.HF_ZEROGPU,
+            selectGenerativeRoute("https://example.hf.space", "pk_test_123"),
+        )
+        assertEquals(
+            GenerativeRoute.POLLINATIONS,
+            selectGenerativeRoute("   ", "pk_test_123"),
+        )
+        assertEquals(
+            GenerativeRoute.GEMINI_APP_HANDOFF,
+            selectGenerativeRoute("", "  "),
+        )
     }
 }
