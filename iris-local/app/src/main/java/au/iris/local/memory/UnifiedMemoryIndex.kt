@@ -221,19 +221,20 @@ class UnifiedMemoryIndex(
             )
         }
         for (note in notes) {
+            val noteTitle = note.text.lineSequence().firstOrNull()?.trim()?.take(60).orEmpty().ifBlank { "Saved Note" }
             upsert(
                 id = "note_${note.id}",
                 source = MemorySource.NOTE,
-                title = note.title,
-                body = note.content,
-                updatedAtMs = note.updatedAtMs,
+                title = noteTitle,
+                body = note.text,
+                updatedAtMs = note.createdAt,
             )
         }
         for (rem in reminders) {
             upsert(
                 id = "rem_${rem.id}",
                 source = MemorySource.REMINDER,
-                title = rem.title,
+                title = rem.message,
                 body = "Reminder at ${rem.triggerAtMillis}",
                 updatedAtMs = rem.triggerAtMillis,
             )

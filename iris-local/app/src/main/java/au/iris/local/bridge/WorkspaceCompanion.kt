@@ -137,7 +137,7 @@ fun buildAppointmentPrepCard(
         emptyList()
     } else {
         notes.filter { note ->
-            val hay = (note.title + " " + note.content).lowercase()
+            val hay = note.text.lowercase()
             keywords.any { kw -> hay.contains(kw) }
         }.take(3)
     }
