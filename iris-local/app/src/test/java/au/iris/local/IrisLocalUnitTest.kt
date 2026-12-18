@@ -24,11 +24,16 @@ import au.iris.local.tools.BootReminderRescheduler
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderStore
+import au.iris.local.tools.LocalSearchEngine
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.MarkdownExporter
 import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
+import au.iris.local.tools.QuickPrompt
+import au.iris.local.tools.QuickPromptStore
+import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -963,5 +968,99 @@ class IrisLocalUnitTest {
         assertEquals("512 KB", formatByteSize(512L * 1024L))
         assertEquals("4.2 MB", formatByteSize((4.2 * 1024 * 1024).toLong()))
         assertEquals("2.5 GB", formatByteSize((2.5 * 1024 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun localSearchEngineMatchesChatsNotesAndRemindersCaseInsensitively() {
+        val chats = listOf(
+            ArchivedChat(
+                summary = ChatSummary(
+                    id = "chat-1",
+                    title = "Morning Walk Plan",
+                    createdAt = 1_000L,
+                    updatedAt = 3_000L,
+                    messageCount = 2,
+                    preview = "Take a calm walk by the creek.",
+                ),
+                messages = listOf(
+                    ChatMessage(role = ChatRole.USER, text = "Let's plan a MAGPIE spotting walk."),
+                    ChatMessage(role = ChatRole.ASSISTANT, text = "Sounds lovely and unhurried."),
+                ),
+            ),
+            ArchivedChat(
+                summary = ChatSummary(
+                    id = "chat-2",
+                    title = "Grocery List",
+                    createdAt = 500L,
+                    updatedAt = 1_500L,
+                    messageCount = 1,
+                    preview = "Oats and tea",
+                ),
+                messages = listOf(
+                    ChatMessage(role = ChatRole.USER, text = "Oats and peppermint tea"),
+                ),
+            ),
+        )
+        val notes = listOf(
+            QuickNote(id = "note-1", text = "Remember magpie nest near the gum tree", createdAt = 4_000L),
+            QuickNote(id = "note-2", text = "Buy stamps", createdAt = 2_000L),
+        )
+        val reminders = listOf(
+            LocalReminder(id = "rem-1", message = "Check magpie photo later", triggerAtMillis = 5_000L),
+        )
+
+        assertTrue(LocalSearchEngine.search("   ", chats, notes, reminders).isEmpty())
+
+        val results = LocalSearchEngine.search("magpie", chats, notes, reminders)
+        assertEquals(3, results.size)
+        assertEquals(listOf(SearchResultKind.REMINDER, SearchResultKind.NOTE, SearchResultKind.CHAT), results.map { it.kind })
+        assertEquals("rem-1", results[0].id)
+        assertEquals("note-1", results[1].id)
+        assertEquals("chat-1", results[2].id)
+        assertTrue(results[2].snippet.contains("MAGPIE"))
+    }
+
+    @Test
+    fun markdownExporterFormatsChatAndNotesCleanly() {
+        val chatMd = MarkdownExporter.formatChatAsMarkdown(
+            title = "Quiet Reset",
+            messages = listOf(
+                ChatMessage(role = ChatRole.USER, text = "Help me unwind."),
+                ChatMessage(role = ChatRole.ASSISTANT, text = "Take three slow breaths."),
+            ),
+            createdAt = 1_765_900_000_000L,
+            exportedAt = 1_765_903_600_000L,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+        assertTrue(chatMd.startsWith("# Quiet Reset"))
+        assertTrue(chatMd.contains("- **Started:**"))
+        assertTrue(chatMd.contains("- **Exported:**"))
+        assertTrue(chatMd.contains("**You:**"))
+        assertTrue(chatMd.contains("Help me unwind."))
+        assertTrue(chatMd.contains("**Iris:**"))
+        assertTrue(chatMd.contains("Take three slow breaths."))
+
+        val notesMd = MarkdownExporter.formatNotesAsMarkdown(
+            notes = listOf(
+                QuickNote(id = "n1", text = "Water the ferns", createdAt = 1_765_900_000_000L),
+                QuickNote(id = "n2", text = "Call Nan on Sunday", createdAt = 1_765_903_600_000L),
+            ),
+            exportedAt = 1_765_907_200_000L,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+        assertTrue(notesMd.startsWith("# Iris Local — Saved Notes"))
+        assertTrue(notesMd.contains("- **Water the ferns") || notesMd.contains("Water the ferns"))
+        assertTrue(notesMd.contains("- **"))
+        assertTrue(notesMd.contains("Call Nan on Sunday"))
+    }
+
+    @Test
+    fun quickPromptStoreDefaultsAndSerializationRoundTrip() {
+        val defaults = QuickPromptStore.defaultPrompts()
+        assertEquals(3, defaults.size)
+        val json = QuickPromptStore.encodePrompts(defaults + QuickPrompt(id = "custom-1", text = "Check in gently"))
+        val decoded = QuickPromptStore.decodePrompts(json)
+        assertEquals(4, decoded.size)
+        assertEquals("Check in gently", decoded.last().text)
     }
 }
