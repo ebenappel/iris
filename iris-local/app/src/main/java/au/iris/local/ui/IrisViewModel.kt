@@ -15,6 +15,7 @@ import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
+import au.iris.local.model.MoonshineVariant
 import au.iris.local.model.VoiceModelManager
 import au.iris.local.model.VoiceModelStatus
 import au.iris.local.online.DriveSyncClient
@@ -104,7 +105,9 @@ data class IrisUiState(
     val evalReport: EvalSuiteReport? = null,
     val statusBanner: String? = null,
     val voiceModelStatus: VoiceModelStatus = VoiceModelStatus.NotDownloaded(),
+    val selectedVoiceVariant: MoonshineVariant = MoonshineVariant.BASE_EN,
     val scribeState: ScribeState = ScribeState.Idle,
+    val micLevel: Float = 0f,
     val pendingDictationText: String? = null,
     val isSpeaking: Boolean = false,
     val speakingMessageId: String? = null,
@@ -117,6 +120,25 @@ private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
         backendBadge = "On-device companion",
     )
 )
+
+internal fun resetStateForNewChat(
+    current: IrisUiState,
+    newChatId: String = UUID.randomUUID().toString(),
+    nowMs: Long = System.currentTimeMillis(),
+): IrisUiState {
+    return current.copy(
+        activeChatId = newChatId,
+        activeChatCreatedAt = nowMs,
+        messages = defaultWelcomeMessages(),
+        isGenerating = false,
+        pendingImage = null,
+        pendingDictationText = null,
+        pendingOnlineRequest = null,
+        driveFallbackChat = null,
+        statusBanner = null,
+        engineState = if (current.engineState is EngineState.Error) EngineState.Idle else current.engineState,
+    )
+}
 
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val securePrefs = SecurePrefs(application)
@@ -150,6 +172,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             prefs = prefs,
             modelStatus = modelManager.status.value,
             voiceModelStatus = voiceModelManager.status.value,
+            selectedVoiceVariant = voiceModelManager.selectedVariant.value,
             showLowEnergyHome = prefs.lowEnergyMode,
             activeChatId = latest?.id ?: UUID.randomUUID().toString(),
             activeChatCreatedAt = latest?.createdAt ?: System.currentTimeMillis(),
@@ -160,14 +183,33 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        llmManager.onEngineUnloaded = {
+            _uiState.update { state ->
+                if (state.engineState is EngineState.Ready) {
+                    state.copy(engineState = EngineState.Idle)
+                } else {
+                    state
+                }
+            }
+        }
         viewModelScope.launch {
             voiceModelManager.status.collect { voiceStatus ->
                 _uiState.update { it.copy(voiceModelStatus = voiceStatus) }
             }
         }
         viewModelScope.launch {
+            voiceModelManager.selectedVariant.collect { variant ->
+                _uiState.update { it.copy(selectedVoiceVariant = variant) }
+            }
+        }
+        viewModelScope.launch {
             audioScribe.state.collect { scribeState ->
                 _uiState.update { it.copy(scribeState = scribeState) }
+            }
+        }
+        viewModelScope.launch {
+            audioScribe.micLevel.collect { level ->
+                _uiState.update { it.copy(micLevel = level) }
             }
         }
         viewModelScope.launch {
@@ -293,6 +335,39 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPreferGpuBackend(preferGpu: Boolean) {
+        securePrefs.savePreferGpuBackend(preferGpu)
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(preferGpuBackend = preferGpu))
+        }
+        if (!_uiState.value.isGenerating) {
+            viewModelScope.launch {
+                llmManager.release()
+                _uiState.update { state ->
+                    if (state.engineState is EngineState.Ready) {
+                        state.copy(engineState = EngineState.Idle)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+    }
+
+    fun onSystemMemoryTrim(@Suppress("UNUSED_PARAMETER") level: Int) {
+        if (_uiState.value.isGenerating) return
+        viewModelScope.launch {
+            llmManager.release()
+            _uiState.update { state ->
+                if (state.engineState is EngineState.Ready) {
+                    state.copy(engineState = EngineState.Idle)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
     fun toggleSpeakMessage(message: ChatMessage) {
         val currentlySpeakingThis = _uiState.value.isSpeaking &&
             _uiState.value.speakingMessageId == message.id
@@ -305,6 +380,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopSpeaking() {
         voiceSpeaker.stop()
+    }
+
+    fun selectVoiceVariant(variant: MoonshineVariant) {
+        audioScribe.cancel()
+        voiceModelManager.selectVariant(variant)
     }
 
     fun startVoiceModelDownload() {
@@ -482,6 +562,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 modelPath = modelPath,
                 systemPrompt = buildCurrentSystemPrompt(prefs.lowEnergyMode),
                 thinkingEnabled = prefs.thinkingEnabled && !prefs.lowEnergyMode,
+                preferGpu = prefs.preferGpuBackend,
             )
             _uiState.update { it.copy(engineState = result) }
         }
@@ -695,6 +776,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     thinkingEnabled = thinking,
                     lowEnergyMode = lowEnergy,
                     imagePath = attachment?.filePath,
+                    preferGpu = _uiState.value.prefs.preferGpuBackend,
                 ).collect { chunk ->
                     textBuffer.append(chunk.textDelta)
                     thoughtBuffer.append(chunk.thoughtDelta)
@@ -789,6 +871,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             thinkingEnabled = thinking,
         )
 
+        val newId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        _uiState.update { state ->
+            resetStateForNewChat(state, newChatId = newId, nowMs = now)
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             var archivedSummary: ChatSummary? = null
             if (hasUserMessage || alreadyArchived) {
@@ -798,17 +886,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     createdAt = currentState.activeChatCreatedAt,
                 )
             }
-            val newId = UUID.randomUUID().toString()
-            val now = System.currentTimeMillis()
             val refreshed = chatHistoryStore.loadIndex()
             _uiState.update {
-                it.copy(
-                    activeChatId = newId,
-                    activeChatCreatedAt = now,
-                    messages = defaultWelcomeMessages(),
-                    chatArchive = refreshed,
-                    isGenerating = false,
-                )
+                it.copy(chatArchive = refreshed)
             }
             if (archivedSummary != null) {
                 autoSyncChatIfEnabled(archivedSummary.id)

@@ -17,6 +17,7 @@ data class UserPreferences(
     val bridgeToken: String = "",
     val driveAutoSaveEnabled: Boolean = false,
     val autoReadRepliesAloud: Boolean = false,
+    val preferGpuBackend: Boolean = true,
 )
 
 class SecurePrefs(context: Context) {
@@ -70,6 +71,7 @@ class SecurePrefs(context: Context) {
         val bridgeToken = getBridgeToken().orEmpty()
         val driveAutoSave = regularPrefs.getBoolean(KEY_DRIVE_AUTO_SAVE, false)
         val autoReadReplies = regularPrefs.getBoolean(KEY_AUTO_READ_REPLIES, false)
+        val preferGpuBackend = regularPrefs.getBoolean(KEY_PREFER_GPU_BACKEND, true)
         return UserPreferences(
             themeOption = theme,
             bodyFontSizeSp = fontSize,
@@ -81,6 +83,7 @@ class SecurePrefs(context: Context) {
             bridgeToken = bridgeToken,
             driveAutoSaveEnabled = driveAutoSave,
             autoReadRepliesAloud = autoReadReplies,
+            preferGpuBackend = preferGpuBackend,
         )
     }
 
@@ -129,6 +132,10 @@ class SecurePrefs(context: Context) {
         regularPrefs.edit().putBoolean(KEY_AUTO_READ_REPLIES, enabled).apply()
     }
 
+    fun savePreferGpuBackend(preferGpu: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_PREFER_GPU_BACKEND, preferGpu).apply()
+    }
+
     fun getGeminiApiKey(): String? {
         return try {
             encryptedPrefs.getString(KEY_GEMINI_API_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
@@ -167,5 +174,6 @@ class SecurePrefs(context: Context) {
         private const val KEY_BRIDGE_TOKEN = "wattle_bridge_token"
         private const val KEY_DRIVE_AUTO_SAVE = "drive_auto_save_enabled"
         private const val KEY_AUTO_READ_REPLIES = "auto_read_replies_aloud"
+        private const val KEY_PREFER_GPU_BACKEND = "prefer_gpu_backend"
     }
 }

@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 
 sealed interface ScribeState {
     data object Idle : ScribeState
@@ -40,6 +41,37 @@ data class ScribeResult(
     val errorMessage: String? = null,
 )
 
+class SilenceAutoStopDetector(
+    private val speechThresholdRms: Float = OfflineAudioScribe.SPEECH_RMS_THRESHOLD,
+    private val silenceTimeoutMs: Long = OfflineAudioScribe.SILENCE_AUTO_STOP_MS,
+) {
+    var hasDetectedSpeech: Boolean = false
+        private set
+    private var silenceStartMs: Long? = null
+
+    fun onAudioFrame(rms: Float, nowMs: Long): Boolean {
+        if (rms >= speechThresholdRms) {
+            hasDetectedSpeech = true
+            silenceStartMs = null
+            return false
+        }
+        if (!hasDetectedSpeech) {
+            return false
+        }
+        val started = silenceStartMs
+        if (started == null) {
+            silenceStartMs = nowMs
+            return false
+        }
+        return (nowMs - started) >= silenceTimeoutMs
+    }
+
+    fun reset() {
+        hasDetectedSpeech = false
+        silenceStartMs = null
+    }
+}
+
 class OfflineAudioScribe(
     private val voiceModelManager: VoiceModelManager,
 ) {
@@ -52,8 +84,41 @@ class OfflineAudioScribe(
     private val _state = MutableStateFlow<ScribeState>(ScribeState.Idle)
     val state: StateFlow<ScribeState> = _state.asStateFlow()
 
+    private val _micLevel = MutableStateFlow(0f)
+    val micLevel: StateFlow<Float> = _micLevel.asStateFlow()
+
     val isVoiceModelReady: Boolean
         get() = voiceModelManager.isReady
+
+    @SuppressLint("MissingPermission")
+    private fun createAudioRecord(minBufferBytes: Int): AudioRecord? {
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+        )
+        for (source in sources) {
+            val candidate = try {
+                AudioRecord(
+                    source,
+                    SAMPLE_RATE_HZ,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBufferBytes * 2,
+                )
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            if (candidate != null) {
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    return candidate
+                }
+                runCatching { candidate.release() }
+            }
+        }
+        return null
+    }
 
     @SuppressLint("MissingPermission")
     fun startListening(onAutoStopped: (ScribeResult) -> Unit): Boolean {
@@ -70,31 +135,18 @@ class OfflineAudioScribe(
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(SAMPLE_RATE_HZ * 2 / 4)
 
-        val audioRecord = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBufferBytes * 2,
-            )
-        } catch (_: SecurityException) {
-            isCapturing.set(false)
-            return false
-        } catch (_: IllegalArgumentException) {
+        val audioRecord = createAudioRecord(minBufferBytes)
+        if (audioRecord == null) {
             isCapturing.set(false)
             return false
         }
 
-        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            audioRecord.release()
-            isCapturing.set(false)
-            return false
-        }
-
+        _micLevel.value = 0f
         _state.value = ScribeState.Listening(elapsedSeconds = 0)
+        val silenceDetector = SilenceAutoStopDetector()
         captureJob = scope.launch {
             var hitCap = false
+            var autoStoppedBySilence = false
             val readBuffer = ShortArray(READ_CHUNK_SAMPLES)
             val byteBuffer = ByteArray(READ_CHUNK_SAMPLES * 2)
             val startMs = System.currentTimeMillis()
@@ -117,10 +169,20 @@ class OfflineAudioScribe(
                             totalBytes = pcmBuffer.size()
                         }
 
-                        val elapsedSeconds = ((System.currentTimeMillis() - startMs) / 1000L).toInt()
+                        val nowMs = System.currentTimeMillis()
+                        val rms = computeRmsAmplitude(readBuffer, readSamples)
+                        _micLevel.value = rms
+
+                        val elapsedSeconds = ((nowMs - startMs) / 1000L).toInt()
                         if (elapsedSeconds != lastReportedSecond) {
                             lastReportedSecond = elapsedSeconds
                             _state.value = ScribeState.Listening(elapsedSeconds = elapsedSeconds)
+                        }
+
+                        if (silenceDetector.onAudioFrame(rms, nowMs)) {
+                            autoStoppedBySilence = true
+                            isCapturing.set(false)
+                            break
                         }
 
                         if (totalBytes >= MAX_PCM_BYTES) {
@@ -135,6 +197,7 @@ class OfflineAudioScribe(
             } catch (ce: CancellationException) {
                 throw ce
             } finally {
+                _micLevel.value = 0f
                 runCatching {
                     if (audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         audioRecord.stop()
@@ -143,8 +206,8 @@ class OfflineAudioScribe(
                 runCatching { audioRecord.release() }
             }
 
-            if (hitCap) {
-                val result = transcribeCapturedAudio(cappedAtMaxDuration = true)
+            if (hitCap || autoStoppedBySilence) {
+                val result = transcribeCapturedAudio(cappedAtMaxDuration = hitCap)
                 withContext(Dispatchers.Main) {
                     onAutoStopped(result)
                 }
@@ -157,6 +220,7 @@ class OfflineAudioScribe(
         isCapturing.set(false)
         captureJob?.join()
         captureJob = null
+        _micLevel.value = 0f
         return transcribeCapturedAudio(cappedAtMaxDuration = false)
     }
 
@@ -167,6 +231,7 @@ class OfflineAudioScribe(
         synchronized(bufferLock) {
             pcmBuffer.reset()
         }
+        _micLevel.value = 0f
         _state.value = ScribeState.Idle
     }
 
@@ -199,7 +264,7 @@ class OfflineAudioScribe(
         _state.value = ScribeState.Transcribing
         return withContext(Dispatchers.IO) {
             try {
-                val floatSamples = pcm16LittleEndianToFloatArray(rawBytes)
+                val floatSamples = appendTrailingSilence(pcm16LittleEndianToFloatArray(rawBytes))
                 val transcript = runMoonshineRecognizer(paths, floatSamples)
                 ScribeResult(
                     text = transcript,
@@ -263,9 +328,30 @@ class OfflineAudioScribe(
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
         const val MAX_CLIP_SECONDS = 90
+        const val TRAILING_SILENCE_SAMPLES = SAMPLE_RATE_HZ / 2 // 0.5 s = 8,000 zero floats
+        const val SPEECH_RMS_THRESHOLD = 0.015f
+        const val SILENCE_AUTO_STOP_MS = 2_000L
         private const val READ_CHUNK_SAMPLES = 1_600 // 100 ms at 16 kHz
         private const val MAX_PCM_BYTES = SAMPLE_RATE_HZ * 2 * MAX_CLIP_SECONDS
         private const val MIN_AUDIO_BYTES = SAMPLE_RATE_HZ * 2 / 4 // 250 ms
+
+        fun computeRmsAmplitude(samples: ShortArray, count: Int): Float {
+            if (count <= 0) return 0f
+            var sumSq = 0.0
+            for (i in 0 until count) {
+                val normalised = samples[i] / 32768.0
+                sumSq += normalised * normalised
+            }
+            return sqrt(sumSq / count).toFloat().coerceIn(0f, 1f)
+        }
+
+        fun appendTrailingSilence(
+            samples: FloatArray,
+            silenceSamples: Int = TRAILING_SILENCE_SAMPLES,
+        ): FloatArray {
+            if (silenceSamples <= 0) return samples
+            return samples.copyOf(samples.size + silenceSamples)
+        }
 
         fun pcm16LittleEndianToFloatArray(pcmBytes: ByteArray): FloatArray {
             val sampleCount = pcmBytes.size / 2

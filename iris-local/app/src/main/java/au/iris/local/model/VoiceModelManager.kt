@@ -25,6 +25,38 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
 
+enum class MoonshineVariant(
+    val shortName: String,
+    val displayName: String,
+    val dirName: String,
+    val archiveFileName: String,
+    val downloadUrl: String,
+    val estimatedArchiveBytes: Long,
+    val minRequiredFreeBytes: Long,
+    val approxSizeLabel: String,
+) {
+    BASE_EN(
+        shortName = "Moonshine Base EN",
+        displayName = "Moonshine Base EN (Recommended)",
+        dirName = "moonshine-base-en-int8",
+        archiveFileName = "sherpa-onnx-moonshine-base-en-int8.tar.bz2",
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2",
+        estimatedArchiveBytes = 120_000_000L,
+        minRequiredFreeBytes = 450L * 1024L * 1024L,
+        approxSizeLabel = "~288 MB",
+    ),
+    TINY_EN(
+        shortName = "Moonshine Tiny EN",
+        displayName = "Moonshine Tiny EN (Light)",
+        dirName = "moonshine-tiny-en-int8",
+        archiveFileName = "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2",
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2",
+        estimatedArchiveBytes = 75_000_000L,
+        minRequiredFreeBytes = 250L * 1024L * 1024L,
+        approxSizeLabel = "~75 MB",
+    ),
+}
+
 sealed interface VoiceModelStatus {
     data class NotDownloaded(
         val partialBytes: Long = 0L,
@@ -44,6 +76,7 @@ sealed interface VoiceModelStatus {
     data class Ready(
         val modelDir: String,
         val sizeBytes: Long,
+        val variant: MoonshineVariant = MoonshineVariant.BASE_EN,
     ) : VoiceModelStatus
 }
 
@@ -61,36 +94,81 @@ class VoiceModelManager(private val context: Context) {
     private val activeConnection = AtomicReference<HttpURLConnection?>(null)
     private var activeJob: Job? = null
 
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_VOICE, Context.MODE_PRIVATE)
     private val modelsRoot: File = File(context.filesDir, "models").apply { mkdirs() }
-    val modelDir: File = File(modelsRoot, MODEL_DIR_NAME)
-    private val stagingDir: File = File(modelsRoot, "$MODEL_DIR_NAME.staging")
-    private val archivePartFile: File = File(modelsRoot, "$ARCHIVE_FILE_NAME.part")
 
-    private val _status = MutableStateFlow(initialStatus())
+    private val _selectedVariant = MutableStateFlow(resolveInitialVariant())
+    val selectedVariant: StateFlow<MoonshineVariant> = _selectedVariant.asStateFlow()
+
+    val modelDir: File
+        get() = modelDirFor(_selectedVariant.value)
+
+    private fun modelDirFor(variant: MoonshineVariant): File = File(modelsRoot, variant.dirName)
+    private fun stagingDirFor(variant: MoonshineVariant): File = File(modelsRoot, "${variant.dirName}.staging")
+    private fun archivePartFileFor(variant: MoonshineVariant): File = File(modelsRoot, "${variant.archiveFileName}.part")
+
+    private val _status = MutableStateFlow(initialStatus(_selectedVariant.value))
     val status: StateFlow<VoiceModelStatus> = _status.asStateFlow()
 
     val isReady: Boolean
         get() = _status.value is VoiceModelStatus.Ready
 
-    fun resolveModelPaths(): MoonshineModelPaths? {
-        if (!hasRequiredFiles(modelDir)) return null
-        return MoonshineModelPaths(
-            preprocessor = File(modelDir, FILE_PREPROCESS),
-            encoder = File(modelDir, FILE_ENCODE),
-            uncachedDecoder = File(modelDir, FILE_UNCACHED_DECODE),
-            cachedDecoder = File(modelDir, FILE_CACHED_DECODE),
-            tokens = File(modelDir, FILE_TOKENS),
-        )
+    private fun resolveInitialVariant(): MoonshineVariant {
+        val savedName = prefs.getString(KEY_VOICE_VARIANT, null)
+        if (savedName != null) {
+            runCatching { MoonshineVariant.valueOf(savedName) }.getOrNull()?.let { return it }
+        }
+        if (hasRequiredFiles(modelDirFor(MoonshineVariant.BASE_EN))) {
+            return MoonshineVariant.BASE_EN
+        }
+        if (hasRequiredFiles(modelDirFor(MoonshineVariant.TINY_EN))) {
+            return MoonshineVariant.TINY_EN
+        }
+        return MoonshineVariant.BASE_EN
     }
 
-    private fun initialStatus(): VoiceModelStatus {
-        return if (hasRequiredFiles(modelDir)) {
+    fun selectVariant(variant: MoonshineVariant) {
+        if (variant == _selectedVariant.value) return
+        activeJob?.cancel()
+        activeConnection.getAndSet(null)?.disconnect()
+        val prevStaging = stagingDirFor(_selectedVariant.value)
+        if (prevStaging.exists()) {
+            prevStaging.deleteRecursively()
+        }
+        prefs.edit().putString(KEY_VOICE_VARIANT, variant.name).apply()
+        _selectedVariant.value = variant
+        _status.value = initialStatus(variant)
+    }
+
+    fun resolveModelPaths(): MoonshineModelPaths? {
+        val active = _selectedVariant.value
+        val candidates = listOf(active) + MoonshineVariant.entries.filter { it != active }
+        for (variant in candidates) {
+            val dir = modelDirFor(variant)
+            if (hasRequiredFiles(dir)) {
+                return MoonshineModelPaths(
+                    preprocessor = File(dir, FILE_PREPROCESS),
+                    encoder = File(dir, FILE_ENCODE),
+                    uncachedDecoder = File(dir, FILE_UNCACHED_DECODE),
+                    cachedDecoder = File(dir, FILE_CACHED_DECODE),
+                    tokens = File(dir, FILE_TOKENS),
+                )
+            }
+        }
+        return null
+    }
+
+    private fun initialStatus(variant: MoonshineVariant): VoiceModelStatus {
+        val dir = modelDirFor(variant)
+        val part = archivePartFileFor(variant)
+        return if (hasRequiredFiles(dir)) {
             VoiceModelStatus.Ready(
-                modelDir = modelDir.absolutePath,
-                sizeBytes = directorySizeBytes(modelDir),
+                modelDir = dir.absolutePath,
+                sizeBytes = directorySizeBytes(dir),
+                variant = variant,
             )
         } else {
-            val partial = if (archivePartFile.exists()) archivePartFile.length() else 0L
+            val partial = if (part.exists()) part.length() else 0L
             VoiceModelStatus.NotDownloaded(partialBytes = partial)
         }
     }
@@ -102,10 +180,11 @@ class VoiceModelManager(private val context: Context) {
         ) {
             return
         }
+        val variant = _selectedVariant.value
         activeJob?.cancel()
         activeJob = scope.launch {
             downloadMutex.withLock {
-                runDownloadAndExtract()
+                runDownloadAndExtract(variant)
             }
         }
     }
@@ -113,6 +192,9 @@ class VoiceModelManager(private val context: Context) {
     fun cancelDownload() {
         activeJob?.cancel()
         activeConnection.getAndSet(null)?.disconnect()
+        val variant = _selectedVariant.value
+        val stagingDir = stagingDirFor(variant)
+        val archivePartFile = archivePartFileFor(variant)
         if (stagingDir.exists()) {
             stagingDir.deleteRecursively()
         }
@@ -123,8 +205,12 @@ class VoiceModelManager(private val context: Context) {
     fun deleteVoiceModel() {
         activeJob?.cancel()
         activeConnection.getAndSet(null)?.disconnect()
-        if (modelDir.exists()) {
-            modelDir.deleteRecursively()
+        val variant = _selectedVariant.value
+        val dir = modelDirFor(variant)
+        val stagingDir = stagingDirFor(variant)
+        val archivePartFile = archivePartFileFor(variant)
+        if (dir.exists()) {
+            dir.deleteRecursively()
         }
         if (stagingDir.exists()) {
             stagingDir.deleteRecursively()
@@ -135,13 +221,17 @@ class VoiceModelManager(private val context: Context) {
         _status.value = VoiceModelStatus.NotDownloaded()
     }
 
-    private suspend fun runDownloadAndExtract() {
+    private suspend fun runDownloadAndExtract(variant: MoonshineVariant) {
+        val dir = modelDirFor(variant)
+        val stagingDir = stagingDirFor(variant)
+        val archivePartFile = archivePartFileFor(variant)
         try {
             val stat = StatFs(modelsRoot.absolutePath)
-            if (stat.availableBytes < MIN_REQUIRED_FREE_BYTES) {
+            if (stat.availableBytes < variant.minRequiredFreeBytes) {
+                val neededMb = (variant.minRequiredFreeBytes / (1024L * 1024L)).toInt()
                 _status.value = VoiceModelStatus.NotDownloaded(
                     partialBytes = if (archivePartFile.exists()) archivePartFile.length() else 0L,
-                    errorMessage = "Not enough free storage (need at least 250 MB free).",
+                    errorMessage = "Not enough free storage (need at least $neededMb MB free).",
                 )
                 return
             }
@@ -149,16 +239,17 @@ class VoiceModelManager(private val context: Context) {
             val existingBytes = if (archivePartFile.exists()) archivePartFile.length() else 0L
             _status.value = VoiceModelStatus.Downloading(
                 downloadedBytes = existingBytes,
-                totalBytes = ESTIMATED_ARCHIVE_BYTES,
+                totalBytes = variant.estimatedArchiveBytes,
             )
 
-            downloadArchiveWithResume(existingBytes)
-            extractArchiveAtomically()
+            downloadArchiveWithResume(variant, archivePartFile, existingBytes)
+            extractArchiveAtomically(variant, archivePartFile, stagingDir, dir)
 
             archivePartFile.delete()
             _status.value = VoiceModelStatus.Ready(
-                modelDir = modelDir.absolutePath,
-                sizeBytes = directorySizeBytes(modelDir),
+                modelDir = dir.absolutePath,
+                sizeBytes = directorySizeBytes(dir),
+                variant = variant,
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -173,10 +264,14 @@ class VoiceModelManager(private val context: Context) {
         }
     }
 
-    private suspend fun downloadArchiveWithResume(initialExistingBytes: Long) {
+    private suspend fun downloadArchiveWithResume(
+        variant: MoonshineVariant,
+        archivePartFile: File,
+        initialExistingBytes: Long,
+    ) {
         var existingBytes = initialExistingBytes
         val conn = openHttpsFollowingRedirects(
-            urlString = MOONSHINE_DOWNLOAD_URL,
+            urlString = variant.downloadUrl,
             rangeStartBytes = existingBytes,
         )
         activeConnection.set(conn)
@@ -193,22 +288,24 @@ class VoiceModelManager(private val context: Context) {
                 conn.disconnect()
                 archivePartFile.delete()
                 existingBytes = 0L
-                val freshConn = openHttpsFollowingRedirects(MOONSHINE_DOWNLOAD_URL, 0L)
+                val freshConn = openHttpsFollowingRedirects(variant.downloadUrl, 0L)
                 activeConnection.set(freshConn)
                 if (freshConn.responseCode != HttpURLConnection.HTTP_OK) {
                     throw IOException("Server returned HTTP ${freshConn.responseCode}")
                 }
-                streamToPartFile(freshConn, 0L, append = false)
+                streamToPartFile(freshConn, variant, archivePartFile, 0L, append = false)
                 return
             }
             else -> throw IOException("Download failed with HTTP $responseCode")
         }
 
-        streamToPartFile(conn, existingBytes, append = append)
+        streamToPartFile(conn, variant, archivePartFile, existingBytes, append = append)
     }
 
     private suspend fun streamToPartFile(
         conn: HttpURLConnection,
+        variant: MoonshineVariant,
+        archivePartFile: File,
         initialBytes: Long,
         append: Boolean,
     ) {
@@ -216,7 +313,7 @@ class VoiceModelManager(private val context: Context) {
         val totalBytes = when {
             contentLength > 0L && append -> initialBytes + contentLength
             contentLength > 0L -> contentLength
-            else -> ESTIMATED_ARCHIVE_BYTES
+            else -> variant.estimatedArchiveBytes
         }
 
         var downloaded = initialBytes
@@ -250,7 +347,12 @@ class VoiceModelManager(private val context: Context) {
         )
     }
 
-    private fun extractArchiveAtomically() {
+    private fun extractArchiveAtomically(
+        variant: MoonshineVariant,
+        archivePartFile: File,
+        stagingDir: File,
+        targetModelDir: File,
+    ) {
         if (stagingDir.exists()) {
             stagingDir.deleteRecursively()
         }
@@ -299,11 +401,11 @@ class VoiceModelManager(private val context: Context) {
             throw IOException("Moonshine archive was missing one or more required model files.")
         }
 
-        if (modelDir.exists()) {
-            modelDir.deleteRecursively()
+        if (targetModelDir.exists()) {
+            targetModelDir.deleteRecursively()
         }
-        if (!stagingDir.renameTo(modelDir)) {
-            throw IOException("Could not move extracted Moonshine model into place.")
+        if (!stagingDir.renameTo(targetModelDir)) {
+            throw IOException("Could not move extracted ${variant.displayName} model into place.")
         }
     }
 
@@ -347,9 +449,12 @@ class VoiceModelManager(private val context: Context) {
 
     companion object {
         const val MOONSHINE_DOWNLOAD_URL =
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2"
-        const val MODEL_DIR_NAME = "moonshine-tiny-en-int8"
-        const val ARCHIVE_FILE_NAME = "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2"
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2"
+        const val MODEL_DIR_NAME = "moonshine-base-en-int8"
+        const val ARCHIVE_FILE_NAME = "sherpa-onnx-moonshine-base-en-int8.tar.bz2"
+
+        private const val PREFS_VOICE = "iris_voice_prefs"
+        private const val KEY_VOICE_VARIANT = "selected_moonshine_variant"
 
         const val FILE_PREPROCESS = "preprocess.onnx"
         const val FILE_ENCODE = "encode.int8.onnx"
@@ -365,8 +470,6 @@ class VoiceModelManager(private val context: Context) {
             FILE_TOKENS,
         )
 
-        private const val ESTIMATED_ARCHIVE_BYTES = 75_000_000L
-        private const val MIN_REQUIRED_FREE_BYTES = 250L * 1024L * 1024L
         private const val PROGRESS_EMIT_STEP_BYTES = 256 * 1024
         private const val DEFAULT_BUFFER_SIZE = 16 * 1024
         private const val MAX_REDIRECTS = 6
