@@ -3,10 +3,19 @@
  * Unified $0 backend for FileWorks, Iris, WattleWrite, and CineVault.
  */
 
-const BRIDGE_VERSION = '1.1.0';
+const BRIDGE_VERSION = '1.2.0';
 const DEFAULT_FOLDER_NAME = 'Wattle Suite';
 const MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024; // 15 MB mobile-safe limit
 const DEFAULT_MAX_BODY_CHARS = 20000;
+const MAX_AUTH_FAILURES = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const DAILY_SEND_CAP = 15;
+const METADATA_LOG_MAX_ENTRIES = 100;
+const PROP_AUTH_FAILURES = 'BRIDGE_AUTH_FAILURES';
+const PROP_LOCKOUT_UNTIL = 'BRIDGE_LOCKOUT_UNTIL_MS';
+const PROP_SEND_CAP_PREFIX = 'BRIDGE_SEND_CAP_';
+const PROP_METADATA_LOG = 'BRIDGE_METADATA_LOG';
+const PROP_DRAFT_IDS = 'BRIDGE_KNOWN_DRAFTS';
 
 function doGet() {
   return jsonResponse({
@@ -19,13 +28,28 @@ function doGet() {
 }
 
 function doPost(e) {
+  let actionName = 'unknown';
   try {
     if (!e || !e.postData || !e.postData.contents) {
       return jsonResponse({ ok: false, error: 'Empty request body.' });
     }
 
+    const props = PropertiesService.getScriptProperties();
+    const nowMs = Date.now();
+    const lockoutUntilMs = Number(props.getProperty(PROP_LOCKOUT_UNTIL) || '0');
+    if (lockoutUntilMs > nowMs) {
+      const remainingMin = Math.ceil((lockoutUntilMs - nowMs) / 60000);
+      appendMetadataLog_(props, 'auth_lockout', '429_locked');
+      return jsonResponse({
+        ok: false,
+        statusCode: 429,
+        error: 'Too many failed token attempts. Locked out for ' + remainingMin + ' minute(s).'
+      });
+    }
+
     const req = JSON.parse(e.postData.contents);
-    const expectedToken = PropertiesService.getScriptProperties().getProperty('BRIDGE_TOKEN');
+    actionName = String(req.action || 'unknown');
+    const expectedToken = props.getProperty('BRIDGE_TOKEN');
 
     if (!expectedToken) {
       return jsonResponse({
@@ -35,20 +59,41 @@ function doPost(e) {
     }
 
     if (!req.token || req.token !== expectedToken) {
-      return jsonResponse({ ok: false, error: 'Unauthorised: invalid token.' });
+      const failures = Number(props.getProperty(PROP_AUTH_FAILURES) || '0') + 1;
+      if (failures >= MAX_AUTH_FAILURES) {
+        props.setProperty(PROP_AUTH_FAILURES, String(failures));
+        props.setProperty(PROP_LOCKOUT_UNTIL, String(nowMs + LOCKOUT_DURATION_MS));
+        appendMetadataLog_(props, actionName, '429_lockout_triggered');
+        return jsonResponse({
+          ok: false,
+          statusCode: 429,
+          error: 'Too many failed token attempts. Locked out for 15 minutes.'
+        });
+      }
+      props.setProperty(PROP_AUTH_FAILURES, String(failures));
+      appendMetadataLog_(props, actionName, '401_invalid_token');
+      return jsonResponse({ ok: false, statusCode: 401, error: 'Unauthorised: invalid token.' });
+    }
+
+    // Valid token: reset any prior failure counter/lockout
+    if (props.getProperty(PROP_AUTH_FAILURES) || props.getProperty(PROP_LOCKOUT_UNTIL)) {
+      props.deleteProperty(PROP_AUTH_FAILURES);
+      props.deleteProperty(PROP_LOCKOUT_UNTIL);
     }
 
     const action = req.action;
     const p = req.payload || {};
 
+    let response;
     switch (action) {
       case 'ping':
-        return okResponse_({
+        response = okResponse_({
           service: 'Wattle Google Bridge',
           version: BRIDGE_VERSION,
           status: 'ok',
           message: 'Wattle Google Bridge v' + BRIDGE_VERSION + ' ready.',
           timeZone: Session.getScriptTimeZone() || 'Australia/Sydney',
+          dailySendsRemaining: getDailySendsRemaining_(props),
           actions: [
             'ping',
             'gmail.listPdfs',
@@ -57,8 +102,14 @@ function doPost(e) {
             'gmail.getMessage',
             'gmail.createDraft',
             'gmail.sendDraft',
+            'create_email_draft',
+            'confirm_send_draft',
+            'search_gmail_summaries',
             'calendar.listEvents',
             'calendar.createEvent',
+            'list_upcoming_events',
+            'create_calendar_event',
+            'list_tasks',
             'drive.listFiles',
             'drive.getFile',
             'drive.saveFile',
@@ -66,38 +117,70 @@ function doPost(e) {
             'contacts.search'
           ]
         });
+        break;
 
       case 'gmail.listPdfs':
-        return okResponse_(gmailListPdfs_(p));
+        response = okResponse_(gmailListPdfs_(p));
+        break;
       case 'gmail.getAttachment':
-        return okResponse_(gmailGetAttachment_(p));
+        response = okResponse_(gmailGetAttachment_(p));
+        break;
       case 'gmail.listRecent':
-        return okResponse_(gmailListRecent_(p));
+        response = okResponse_(gmailListRecent_(p));
+        break;
+      case 'search_gmail_summaries':
+        response = okResponse_(searchGmailSummaries_(Object.assign({}, req, p)));
+        break;
       case 'gmail.getMessage':
-        return okResponse_(gmailGetMessage_(p));
+        response = okResponse_(gmailGetMessage_(p));
+        break;
       case 'gmail.createDraft':
-        return okResponse_(gmailCreateDraft_(p));
+      case 'create_email_draft':
+        response = okResponse_(gmailCreateDraft_(Object.assign({}, req, p), props));
+        break;
       case 'gmail.sendDraft':
-        return okResponse_(gmailSendDraft_(p));
+        response = okResponse_(gmailSendDraft_(Object.assign({}, req, p), props, false));
+        break;
+      case 'confirm_send_draft':
+        response = okResponse_(gmailSendDraft_(Object.assign({}, req, p), props, true));
+        break;
       case 'calendar.listEvents':
-        return okResponse_(calendarListEvents_(p));
+      case 'list_upcoming_events':
+        response = okResponse_(calendarListEvents_(Object.assign({}, req, p)));
+        break;
       case 'calendar.createEvent':
-        return okResponse_(calendarCreateEvent_(p));
+      case 'create_calendar_event':
+        response = okResponse_(calendarCreateEvent_(Object.assign({}, req, p)));
+        break;
+      case 'list_tasks':
+        response = okResponse_(listTasks_(Object.assign({}, req, p)));
+        break;
       case 'drive.listFiles':
-        return okResponse_(driveListFiles_(p));
+        response = okResponse_(driveListFiles_(p));
+        break;
       case 'drive.getFile':
-        return okResponse_(driveGetFile_(p));
+        response = okResponse_(driveGetFile_(p));
+        break;
       case 'drive.saveFile':
-        return okResponse_(driveSaveFile_(p));
+        response = okResponse_(driveSaveFile_(p));
+        break;
       case 'save_local_chat':
-        return okResponse_(saveLocalChat_(Object.assign({}, req, p)));
+        response = okResponse_(saveLocalChat_(Object.assign({}, req, p)));
+        break;
       case 'contacts.search':
-        return okResponse_(contactsSearch_(p));
+        response = okResponse_(contactsSearch_(p));
+        break;
 
       default:
+        appendMetadataLog_(props, actionName, 'unknown_action');
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
+    appendMetadataLog_(props, actionName, 'ok');
+    return response;
   } catch (err) {
+    try {
+      appendMetadataLog_(PropertiesService.getScriptProperties(), actionName, 'error');
+    } catch (_) {}
     return jsonResponse({
       ok: false,
       error: err && err.message ? err.message : String(err)
@@ -280,7 +363,15 @@ function gmailGetMessage_(p) {
   };
 }
 
-function gmailCreateDraft_(p) {
+function searchGmailSummaries_(p) {
+  const params = Object.assign({}, p, {
+    includeBody: p.includeBody === true,
+    limit: p.limit || p.maxResults || 15
+  });
+  return gmailListRecent_(params);
+}
+
+function gmailCreateDraft_(p, props) {
   const to = (p.to || '').trim();
   const subject = (p.subject || '').trim();
   const body = p.body || '';
@@ -293,21 +384,82 @@ function gmailCreateDraft_(p) {
 
   const draft = GmailApp.createDraft(to, subject, body, options);
   const draftId = draft.getId();
+  if (props) {
+    recordKnownDraftId_(props, draftId);
+  }
+  const preview = body.replace(/\s+/g, ' ').trim().substring(0, 240);
   return {
     id: draftId,
     draftId: draftId,
     to: to,
     subject: subject,
+    preview: preview,
     gmailUrl: 'https://mail.google.com/mail/u/0/#drafts'
   };
 }
 
-function gmailSendDraft_(p) {
-  if (!p.draftId) throw new Error('draftId is required.');
-  const draft = GmailApp.getDraft(p.draftId);
+function gmailSendDraft_(p, props, requireConfirmFlag) {
+  const draftId = String(p.draftId || '').trim();
+  if (!draftId) throw new Error('draftId is required.');
+  if (requireConfirmFlag && p.confirmed !== true) {
+    throw new Error('Explicit confirmation (confirmed: true) is required before sending.');
+  }
+
+  const scriptProps = props || PropertiesService.getScriptProperties();
+  if (requireConfirmFlag && !isKnownDraftId_(scriptProps, draftId)) {
+    throw new Error('Draft must be created via create_email_draft before sending.');
+  }
+
+  const remaining = getDailySendsRemaining_(scriptProps);
+  if (remaining <= 0) {
+    throw new Error('Daily outbound email cap (' + DAILY_SEND_CAP + '/day) reached. Try again tomorrow.');
+  }
+
+  const draft = GmailApp.getDraft(draftId);
   if (!draft) throw new Error('Draft not found.');
   draft.send();
-  return { sent: true, draftId: p.draftId };
+  incrementDailySendCount_(scriptProps);
+  removeKnownDraftId_(scriptProps, draftId);
+
+  return {
+    sent: true,
+    draftId: draftId,
+    dailySendsRemaining: getDailySendsRemaining_(scriptProps)
+  };
+}
+
+function listTasks_(p) {
+  const maxResults = Math.min(Math.max(Number(p.limit || p.maxResults) || 25, 1), 100);
+  if (typeof Tasks === 'undefined' || !Tasks.Tasks) {
+    return {
+      items: [],
+      tasks: [],
+      tasksApiEnabled: false,
+      message: 'Google Tasks Advanced Service is not enabled in Apps Script.'
+    };
+  }
+  const listId = p.taskListId || '@default';
+  const res = Tasks.Tasks.list(listId, {
+    maxResults: maxResults,
+    showCompleted: Boolean(p.showCompleted),
+    showHidden: false
+  });
+  const rawItems = (res && res.items) ? res.items : [];
+  const items = rawItems.map(function (t) {
+    return {
+      id: t.id || '',
+      title: t.title || '(Untitled task)',
+      notes: t.notes || '',
+      due: t.due || '',
+      status: t.status || 'needsAction',
+      completed: t.status === 'completed'
+    };
+  });
+  return {
+    items: items,
+    tasks: items,
+    tasksApiEnabled: true
+  };
 }
 
 /* --- CALENDAR --- */
@@ -951,6 +1103,76 @@ function getOrCreateFolder_(folderId, folderPath) {
     current = found.hasNext() ? found.next() : current.createFolder(part);
   });
   return current;
+}
+
+function getDailySendKey_() {
+  return PROP_SEND_CAP_PREFIX + formatDateYmd_(new Date());
+}
+
+function getDailySendsRemaining_(props) {
+  const count = Number(props.getProperty(getDailySendKey_()) || '0');
+  return Math.max(0, DAILY_SEND_CAP - count);
+}
+
+function incrementDailySendCount_(props) {
+  const key = getDailySendKey_();
+  const count = Number(props.getProperty(key) || '0') + 1;
+  props.setProperty(key, String(count));
+}
+
+function recordKnownDraftId_(props, draftId) {
+  let list = [];
+  try {
+    list = JSON.parse(props.getProperty(PROP_DRAFT_IDS) || '[]');
+    if (!Array.isArray(list)) list = [];
+  } catch (_) {
+    list = [];
+  }
+  if (list.indexOf(draftId) === -1) {
+    list.push(draftId);
+  }
+  if (list.length > 50) {
+    list = list.slice(list.length - 50);
+  }
+  props.setProperty(PROP_DRAFT_IDS, JSON.stringify(list));
+}
+
+function isKnownDraftId_(props, draftId) {
+  try {
+    const list = JSON.parse(props.getProperty(PROP_DRAFT_IDS) || '[]');
+    return Array.isArray(list) && list.indexOf(draftId) !== -1;
+  } catch (_) {
+    return false;
+  }
+}
+
+function removeKnownDraftId_(props, draftId) {
+  try {
+    const list = JSON.parse(props.getProperty(PROP_DRAFT_IDS) || '[]');
+    if (Array.isArray(list)) {
+      const next = list.filter(function (id) { return id !== draftId; });
+      props.setProperty(PROP_DRAFT_IDS, JSON.stringify(next));
+    }
+  } catch (_) {}
+}
+
+function appendMetadataLog_(props, action, status) {
+  let entries = [];
+  try {
+    entries = JSON.parse(props.getProperty(PROP_METADATA_LOG) || '[]');
+    if (!Array.isArray(entries)) entries = [];
+  } catch (_) {
+    entries = [];
+  }
+  entries.push({
+    timestamp: new Date().toISOString(),
+    action: String(action || 'unknown'),
+    status: String(status || 'ok')
+  });
+  if (entries.length > METADATA_LOG_MAX_ENTRIES) {
+    entries = entries.slice(entries.length - METADATA_LOG_MAX_ENTRIES);
+  }
+  props.setProperty(PROP_METADATA_LOG, JSON.stringify(entries));
 }
 
 function okResponse_(data) {

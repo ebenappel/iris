@@ -5,6 +5,11 @@ import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.SilenceAutoStopDetector
 import au.iris.local.audio.VoiceConfirmationDecision
 import au.iris.local.audio.VoiceConfirmationParser
+import au.iris.local.bridge.BillAndReceiptExtractor
+import au.iris.local.bridge.CalendarEventItem
+import au.iris.local.bridge.ScamCheckEngine
+import au.iris.local.bridge.ScamRiskLevel
+import au.iris.local.bridge.detectCalendarClashes
 import au.iris.local.companion.AutonomyActionKeys
 import au.iris.local.companion.AutonomyDecision
 import au.iris.local.companion.AutonomyEngine
@@ -15,6 +20,9 @@ import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
+import au.iris.local.memory.MemoryRecord
+import au.iris.local.memory.MemorySource
+import au.iris.local.memory.rankMemoryResults
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.MoonshineVariant
@@ -53,6 +61,7 @@ import au.iris.local.tools.QuickNoteStore
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.QuickPromptStore
 import au.iris.local.tools.SearchResultKind
+import au.iris.local.tools.UniversalFileParser
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -75,8 +84,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class IrisLocalUnitTest {
 
@@ -1378,5 +1390,121 @@ class IrisLocalUnitTest {
             LocalToolAction.ShowActivityLog,
             LocalToolParser.parse("What did you just do?"),
         )
+    }
+
+    @Test
+    fun detectCalendarClashesCatchesDirectOverlapAndBuffer() {
+        val baseMs = 1_700_000_000_000L
+        val existing = listOf(
+            CalendarEventItem(
+                id = "ev1",
+                title = "GP Appointment",
+                startMs = baseMs + 60 * 60_000L,
+                endMs = baseMs + 120 * 60_000L,
+                startIso = "2026-06-01T10:00:00Z",
+                endIso = "2026-06-01T11:00:00Z",
+            )
+        )
+
+        val overlap = detectCalendarClashes(
+            proposedStartMs = baseMs + 90 * 60_000L,
+            proposedEndMs = baseMs + 150 * 60_000L,
+            existingEvents = existing,
+            bufferMinutes = 30,
+        )
+        assertTrue(overlap.hasOverlap)
+        assertEquals(1, overlap.conflictingEvents.size)
+
+        val bufferHit = detectCalendarClashes(
+            proposedStartMs = baseMs + 135 * 60_000L,
+            proposedEndMs = baseMs + 195 * 60_000L,
+            existingEvents = existing,
+            bufferMinutes = 30,
+        )
+        assertFalse(bufferHit.hasOverlap)
+        assertTrue(bufferHit.hasBufferWarning)
+
+        val clear = detectCalendarClashes(
+            proposedStartMs = baseMs + 200 * 60_000L,
+            proposedEndMs = baseMs + 260 * 60_000L,
+            existingEvents = existing,
+            bufferMinutes = 30,
+        )
+        assertFalse(clear.hasOverlap)
+        assertFalse(clear.hasBufferWarning)
+    }
+
+    @Test
+    fun scamCheckEngineFlagsFakeMyGovAndAllowsNormalFamilyMessage() {
+        val scam = ScamCheckEngine.analyse(
+            "URGENT: myGov unclaimed refund. Click https://bit.ly/mygov-claim immediately and verify your bank PIN."
+        )
+        assertEquals(ScamRiskLevel.HIGH, scam.riskLevel)
+        assertTrue(scam.reasons.isNotEmpty())
+
+        val safe = ScamCheckEngine.analyse(
+            "Hi Mum, picking up milk from Woolworths on the way home, see you at 5pm!"
+        )
+        assertEquals(ScamRiskLevel.LOW, safe.riskLevel)
+    }
+
+    @Test
+    fun billAndReceiptExtractorExtractsWoolworthsAndDueDate() {
+        val extracted = BillAndReceiptExtractor.extract(
+            "Woolworths Canberra Centre Tax Invoice Total: $84.50 Due date: 25/06/2026"
+        )
+        assertEquals("Woolworths", extracted?.merchant)
+        assertEquals("$84.50", extracted?.totalAud)
+        assertEquals("25/06/2026", extracted?.dueDate)
+    }
+
+    @Test
+    fun rankMemoryResultsRanksMedicareLetterFirst() {
+        val records = listOf(
+            MemoryRecord(
+                id = "1",
+                source = MemorySource.NOTE,
+                title = "Shopping list",
+                body = "Milk, bread, apples from Woolworths",
+                updatedAtMs = 1000L,
+            ),
+            MemoryRecord(
+                id = "2",
+                source = MemorySource.DOCUMENT,
+                title = "Medicare Rebate Letter",
+                body = "Services Australia Medicare rebate statement for GP visit",
+                updatedAtMs = 2000L,
+            ),
+        )
+        val ranked = rankMemoryResults("Where's my Medicare letter?", records)
+        assertTrue(ranked.isNotEmpty())
+        assertEquals("2", ranked.first().record.id)
+    }
+
+    @Test
+    fun universalFileParserExtractsDocxAndZipTextInMemory() {
+        val docxBytes = ByteArrayOutputStream().use { baos ->
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("word/document.xml"))
+                val xml = """<w:document><w:body><w:p><w:r><w:t>Hello Canberra</w:t></w:r></w:p></w:body></w:document>"""
+                zos.write(xml.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            baos.toByteArray()
+        }
+        val docxText = UniversalFileParser.parseDocx(ByteArrayInputStream(docxBytes))
+        assertTrue(docxText.contains("Hello Canberra"))
+
+        val zipBytes = ByteArrayOutputStream().use { baos ->
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("notes.txt"))
+                zos.write("Medicare card renewal".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            baos.toByteArray()
+        }
+        val zipText = UniversalFileParser.parseZip(ByteArrayInputStream(zipBytes))
+        assertTrue(zipText.contains("notes.txt"))
+        assertTrue(zipText.contains("Medicare card renewal"))
     }
 }

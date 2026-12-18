@@ -385,6 +385,7 @@ fun IrisLocalApp(
                             onDeleteReminder = viewModel::deleteReminder,
                             onConsumeQuickAction = viewModel::consumeQuickAction,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
+                            onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                             onConfirmVoiceMacro = viewModel::confirmPendingVoiceMacro,
                             onCancelVoiceMacro = viewModel::cancelPendingVoiceMacro,
@@ -505,6 +506,7 @@ fun IrisLocalApp(
                             onClearTemporaryCache = viewModel::clearTemporaryCache,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
+                            onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                         )
                     }
@@ -539,6 +541,36 @@ fun IrisLocalApp(
             NotOkaySupportSheet(
                 onDismiss = { viewModel.setNotOkaySupportSheetVisible(false) },
                 onOpenGroundingGuide = { viewModel.setGroundingSheetVisible(true) },
+            )
+        }
+
+        if (state.showWorkspaceHubSheet) {
+            WorkspaceHubSheet(
+                bridgeConfigured = state.prefs.wattleBridgeUrl.isNotBlank(),
+                isSyncing = state.isSyncingWorkspace,
+                syncStatusMessage = state.workspaceSyncStatus,
+                queuedActionCount = state.queuedBridgeActionsCount,
+                events = state.calendarEvents,
+                tasks = state.googleTasks,
+                appointmentPrep = state.appointmentPrep,
+                clashReport = state.calendarClashReport,
+                gmailSummaries = state.gmailSummaries,
+                pendingEmailDraft = state.pendingEmailDraft,
+                extractedBills = state.extractedBills,
+                memoryQuery = state.memorySearchQuery,
+                memoryResults = state.memorySearchResults,
+                nightlyBackupEnabled = state.nightlyBackupEnabled,
+                lastNightlyBackupMs = state.lastNightlyBackupMs,
+                onDismiss = { viewModel.setWorkspaceHubSheetVisible(false) },
+                onSyncWorkspaceNow = viewModel::syncWorkspaceNow,
+                onCheckCalendarClash = viewModel::checkCalendarClash,
+                onSearchGmail = viewModel::searchGmailSummaries,
+                onCreateEmailDraft = viewModel::createEmailDraft,
+                onConfirmSendDraft = viewModel::confirmSendEmailDraft,
+                onDiscardEmailDraft = viewModel::discardPendingEmailDraft,
+                onSearchMemory = viewModel::searchUnifiedMemory,
+                onToggleNightlyBackup = viewModel::setNightlyBackupEnabled,
+                onRunNightlyBackupNow = viewModel::runNightlyBackupNow,
             )
         }
 
@@ -1019,6 +1051,7 @@ private fun ChatScreen(
     onDeleteReminder: (String) -> Unit,
     onConsumeQuickAction: () -> Unit,
     onOpenCompanionControls: () -> Unit,
+    onOpenWorkspaceHub: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
     onConfirmVoiceMacro: () -> Unit,
     onCancelVoiceMacro: () -> Unit,
@@ -1267,6 +1300,12 @@ private fun ChatScreen(
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Controls")
+                    }
+                    TextButton(
+                        onClick = onOpenWorkspaceHub,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Hub")
                     }
                     TextButton(
                         onClick = onOpenNotOkaySupport,
@@ -4032,6 +4071,7 @@ private fun SettingsAndEvalScreen(
     onClearTemporaryCache: () -> Unit,
     onRunPhase1Eval: () -> Unit,
     onOpenCompanionControls: () -> Unit,
+    onOpenWorkspaceHub: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
