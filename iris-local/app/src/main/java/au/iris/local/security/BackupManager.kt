@@ -6,11 +6,7 @@ import androidx.core.content.FileProvider
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeStore
 import au.iris.local.tools.LocalReminder
-import au.iris.local.life.AboutMeData
-import au.iris.local.life.AboutMeStore
 import au.iris.local.tools.LocalReminderReceiver
-import au.iris.local.life.AboutMeData
-import au.iris.local.life.AboutMeStore
 import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
