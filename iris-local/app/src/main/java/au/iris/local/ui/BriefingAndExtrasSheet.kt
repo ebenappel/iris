@@ -63,8 +63,10 @@ import au.iris.local.briefing.CrossAppRoutinePlan
 import au.iris.local.briefing.DailyBriefing
 import au.iris.local.games.CalmMemoryGames
 import au.iris.local.games.CalmWordGames
+import au.iris.local.games.FlashcardDeck
 import au.iris.local.games.LetterMatch
 import au.iris.local.games.SequenceTile
+import au.iris.local.games.selectNextDueCards
 import au.iris.local.media.VideoMomentBookmark
 import au.iris.local.media.VideoMomentTrimmer
 import au.iris.local.media.validateTrimRange
@@ -87,6 +89,7 @@ private enum class CalmGameTab(val label: String) {
     CARD_MATCH("Card Match"),
     SEQUENCE("Sequence Recall"),
     NUMBER_SPAN("Number Span"),
+    FLASHCARDS("Flashcards"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -102,6 +105,7 @@ fun BriefingAndExtrasSheet(
     urlSkillError: String?,
     videoTrimBusy: Boolean,
     videoTrimStatus: String?,
+    flashcardDecks: List<FlashcardDeck>,
     onRefreshBriefing: () -> Unit,
     onUpdateFocusNote: (String) -> Unit,
     onReadBriefingAloud: () -> Unit,
@@ -110,6 +114,9 @@ fun BriefingAndExtrasSheet(
     onCreateActRenewalReminder: (ActRenewalTemplate) -> Unit,
     onTrimVideo: (Uri, Long, Long) -> Unit,
     onRunUrlSkill: (String, UrlSkillTemplate, String) -> Unit,
+    onAddFlashcardDeck: (String) -> Unit,
+    onAddFlashcard: (String, String, String) -> Unit,
+    onReviewFlashcard: (String, String, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -192,7 +199,12 @@ fun BriefingAndExtrasSheet(
                     onRunUrlSkill = onRunUrlSkill,
                 )
 
-                ExtrasTab.CALM_GAMES -> CalmGamesSection()
+                ExtrasTab.CALM_GAMES -> CalmGamesSection(
+                    flashcardDecks = flashcardDecks,
+                    onAddFlashcardDeck = onAddFlashcardDeck,
+                    onAddFlashcard = onAddFlashcard,
+                    onReviewFlashcard = onReviewFlashcard,
+                )
             }
         }
     }
@@ -430,8 +442,7 @@ private fun RoutinesAndActSection(
                     OutlinedButton(
                         onClick = {
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(helper.url))
-                            runCatching { context.startActivity(intent) }
-                            Unit
+                            runCatching { context.startActivity(intent) }.let { }
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
@@ -747,7 +758,12 @@ private fun SandboxedUrlSkillsSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CalmGamesSection() {
+private fun CalmGamesSection(
+    flashcardDecks: List<FlashcardDeck>,
+    onAddFlashcardDeck: (String) -> Unit,
+    onAddFlashcard: (String, String, String) -> Unit,
+    onReviewFlashcard: (String, String, Boolean) -> Unit,
+) {
     var selectedGame by remember { mutableStateOf(CalmGameTab.WORD_5) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -777,6 +793,12 @@ private fun CalmGamesSection() {
             CalmGameTab.CARD_MATCH -> CalmCardMatchGame()
             CalmGameTab.SEQUENCE -> CalmSequenceRecallGame()
             CalmGameTab.NUMBER_SPAN -> CalmNumberSpanGame()
+            CalmGameTab.FLASHCARDS -> CalmFlashcardsGame(
+                decks = flashcardDecks,
+                onAddDeck = onAddFlashcardDeck,
+                onAddCard = onAddFlashcard,
+                onReviewCard = onReviewFlashcard,
+            )
         }
     }
 }
@@ -1175,6 +1197,192 @@ private fun CalmNumberSpanGame() {
                 }
             }
             resultMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalmFlashcardsGame(
+    decks: List<FlashcardDeck>,
+    onAddDeck: (String) -> Unit,
+    onAddCard: (String, String, String) -> Unit,
+    onReviewCard: (String, String, Boolean) -> Unit,
+) {
+    var selectedDeckId by remember(decks) {
+        mutableStateOf(decks.firstOrNull()?.id.orEmpty())
+    }
+    val activeDeck = decks.firstOrNull { it.id == selectedDeckId } ?: decks.firstOrNull()
+    val orderedCards = remember(activeDeck) {
+        activeDeck?.let { selectNextDueCards(it.cards) }.orEmpty()
+    }
+    val currentCard = orderedCards.firstOrNull()
+    var isFlipped by remember(currentCard?.id) { mutableStateOf(false) }
+    var newDeckTitle by remember { mutableStateOf("") }
+    var newFront by remember { mutableStateOf("") }
+    var newBack by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            decks.forEach { deck ->
+                FilterChip(
+                    selected = deck.id == activeDeck?.id,
+                    onClick = {
+                        selectedDeckId = deck.id
+                        isFlipped = false
+                    },
+                    label = { Text("${deck.title} (${deck.cards.size})") },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                )
+            }
+        }
+
+        if (activeDeck != null && currentCard != null) {
+            Card(
+                onClick = { isFlipped = !isFlipped },
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 140.dp)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = if (isFlipped) {
+                            "Answer · Box ${currentCard.boxLevel} of 5"
+                        } else {
+                            "Prompt · Box ${currentCard.boxLevel} of 5 (Tap to Flip)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = if (isFlipped) currentCard.back else currentCard.front,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onReviewCard(activeDeck.id, currentCard.id, false)
+                        isFlipped = false
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Still Learning")
+                }
+                Button(
+                    onClick = {
+                        onReviewCard(activeDeck.id, currentCard.id, true)
+                        isFlipped = false
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Got It")
+                }
+            }
+        } else {
+            Text(
+                text = "This deck has no cards yet. Add one below at your own pace.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (activeDeck != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Add Card to ${activeDeck.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OutlinedTextField(
+                        value = newFront,
+                        onValueChange = { newFront = it },
+                        label = { Text("Front (question or cue)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newBack,
+                        onValueChange = { newBack = it },
+                        label = { Text("Back (calm answer)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = {
+                            if (newFront.isNotBlank() && newBack.isNotBlank()) {
+                                onAddCard(activeDeck.id, newFront, newBack)
+                                newFront = ""
+                                newBack = ""
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Add Card")
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Add Deck",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = newDeckTitle,
+                    onValueChange = { newDeckTitle = it },
+                    label = { Text("Deck title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (newDeckTitle.isNotBlank()) {
+                            onAddDeck(newDeckTitle)
+                            newDeckTitle = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Add Deck")
+                }
+            }
         }
     }
 }

@@ -489,6 +489,7 @@ fun IrisLocalApp(
                             onThinkingChanged = viewModel::setThinkingEnabled,
                             onAutoReadRepliesChanged = viewModel::setAutoReadRepliesAloud,
                             onPreferGpuBackendChanged = viewModel::setPreferGpuBackend,
+                            onSaveEmbeddingModelPath = viewModel::setEmbeddingModelPath,
                             onSaveGeminiKey = viewModel::saveGeminiApiKey,
                             onAddMemoryFact = viewModel::addMemoryFact,
                             onUpdateMemoryFact = viewModel::updateMemoryFact,
@@ -533,6 +534,7 @@ fun IrisLocalApp(
                 moodCheckIns = state.moodCheckIns,
                 onDismiss = { viewModel.setCompanionControlsSheetVisible(false) },
                 onSetIrisPaused = viewModel::setIrisPaused,
+                onSetWatchQuickActionsEnabled = viewModel::setWatchQuickActionsEnabled,
                 onToggleAlwaysAllow = viewModel::toggleAlwaysAllowActionKey,
                 onUpdateQuietHours = viewModel::updateQuietHours,
                 onUpdateDailySuggestionCap = viewModel::updateDailySuggestionCap,
@@ -596,6 +598,7 @@ fun IrisLocalApp(
                 gitHubStatus = state.gitHubStatus,
                 usageSnapshot = state.usageSnapshot,
                 proposals = state.improvementProposals,
+                savedPlaces = state.savedPlaces,
                 onDismiss = { viewModel.setLifeAndWebHubSheetVisible(false) },
                 onAddShoppingItem = viewModel::addShoppingItem,
                 onToggleShoppingItem = viewModel::toggleShoppingItem,
@@ -613,6 +616,8 @@ fun IrisLocalApp(
                 onFetchGitHubRepo = viewModel::fetchGitHubRepoStatus,
                 onAddProposal = viewModel::addImprovementProposal,
                 onUpdateProposalStatus = viewModel::updateImprovementProposalStatus,
+                onAddSavedPlace = viewModel::addSavedPlace,
+                onDeleteSavedPlace = viewModel::deleteSavedPlace,
             )
         }
 
@@ -628,6 +633,7 @@ fun IrisLocalApp(
                 urlSkillError = state.urlSkillError,
                 videoTrimBusy = state.videoTrimBusy,
                 videoTrimStatus = state.videoTrimStatus,
+                flashcardDecks = state.flashcardDecks,
                 onRefreshBriefing = viewModel::refreshDailyBriefing,
                 onUpdateFocusNote = viewModel::updateBriefingFocusNote,
                 onReadBriefingAloud = viewModel::readBriefingAloud,
@@ -636,6 +642,9 @@ fun IrisLocalApp(
                 onCreateActRenewalReminder = viewModel::createActRenewalReminder,
                 onTrimVideo = viewModel::trimVideoClip,
                 onRunUrlSkill = viewModel::runSandboxedUrlSkill,
+                onAddFlashcardDeck = viewModel::addFlashcardDeck,
+                onAddFlashcard = viewModel::addFlashcard,
+                onReviewFlashcard = viewModel::reviewFlashcard,
                 onDismiss = { viewModel.setBriefingAndExtrasSheetVisible(false) },
             )
         }
@@ -752,6 +761,11 @@ fun IrisLocalApp(
         when (action) {
             MainActivity.ACTION_GROUNDING -> {
                 viewModel.setGroundingSheetVisible(true)
+                viewModel.consumeQuickAction()
+            }
+            MainActivity.ACTION_BRIEFING -> {
+                viewModel.setBriefingAndExtrasSheetVisible(true)
+                viewModel.readBriefingAloud()
                 viewModel.consumeQuickAction()
             }
             MainActivity.ACTION_NOTES, MainActivity.ACTION_DICTATE -> {
@@ -4131,6 +4145,7 @@ private fun SettingsAndEvalScreen(
     onThinkingChanged: (Boolean) -> Unit,
     onAutoReadRepliesChanged: (Boolean) -> Unit,
     onPreferGpuBackendChanged: (Boolean) -> Unit,
+    onSaveEmbeddingModelPath: (String) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
     onAddMemoryFact: (String) -> Unit,
     onUpdateMemoryFact: (String, String, Boolean) -> Unit,
@@ -4162,6 +4177,9 @@ private fun SettingsAndEvalScreen(
     var newQuickPromptDraft by rememberSaveable { mutableStateOf("") }
     var editingMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
     var pendingDeleteMemoryItem by remember { mutableStateOf<MemoryItem?>(null) }
+    var embeddingModelPathDraft by rememberSaveable(state.prefs.embeddingModelPath) {
+        mutableStateOf(state.prefs.embeddingModelPath)
+    }
     var bridgeUrlDraft by rememberSaveable(state.prefs.wattleBridgeUrl) {
         mutableStateOf(state.prefs.wattleBridgeUrl)
     }
@@ -4426,6 +4444,59 @@ private fun SettingsAndEvalScreen(
                         onClick = { onPreferGpuBackendChanged(false) },
                         label = { Text("CPU only (no GPU freezes)") },
                     )
+                }
+            }
+        }
+
+        // Local Vector Embeddings & Optional EmbeddingGemma 2 Model Path
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Local Memory Embeddings (256-dim)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Offline 256-dim subword vector embeddings are active by default for semantic recall. Optionally point to a local EmbeddingGemma 2 model file.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = embeddingModelPathDraft,
+                    onValueChange = { embeddingModelPathDraft = it },
+                    label = { Text("Optional EmbeddingGemma 2 path") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { onSaveEmbeddingModelPath(embeddingModelPathDraft) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Save Path")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            embeddingModelPathDraft = ""
+                            onSaveEmbeddingModelPath("")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Use Built-In")
+                    }
                 }
             }
         }

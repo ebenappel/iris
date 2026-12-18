@@ -1,5 +1,7 @@
 package au.iris.local.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,16 +38,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeProfile
 import au.iris.local.life.MealPlanEntry
 import au.iris.local.life.PersonNote
+import au.iris.local.life.SavedPlace
+import au.iris.local.life.SavedPlacesStore
 import au.iris.local.life.ShoppingItem
 import au.iris.local.life.SmsCompanion
 import au.iris.local.life.SmsDraftPreview
 import au.iris.local.life.SmsReadResult
+import au.iris.local.life.TravelMode
+import au.iris.local.life.buildMapsNavigationUri
+import au.iris.local.life.buildMapsNearbySearchUri
 import au.iris.local.life.groupShoppingByAisle
 import au.iris.local.online.DailyUsageSnapshot
 import au.iris.local.online.FreeTierProvider
@@ -73,6 +81,7 @@ fun LifeAndWebHubSheet(
     gitHubStatus: GitHubRepoStatus?,
     usageSnapshot: DailyUsageSnapshot,
     proposals: List<ImprovementProposal>,
+    savedPlaces: List<SavedPlace>,
     onDismiss: () -> Unit,
     onAddShoppingItem: (String, String) -> Unit,
     onToggleShoppingItem: (String) -> Unit,
@@ -90,6 +99,8 @@ fun LifeAndWebHubSheet(
     onFetchGitHubRepo: (String, String, String?) -> Unit,
     onAddProposal: (String, String) -> Unit,
     onUpdateProposalStatus: (String, ProposalStatus) -> Unit,
+    onAddSavedPlace: (String, String, String, TravelMode) -> Unit,
+    onDeleteSavedPlace: (String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
@@ -100,6 +111,7 @@ fun LifeAndWebHubSheet(
         "SMS & About Me",
         "Web & GitHub",
         "Usage & Ideas",
+        "Places & Maps",
     )
 
     ModalBottomSheet(
@@ -191,11 +203,17 @@ fun LifeAndWebHubSheet(
                     onFetchGitHubRepo = onFetchGitHubRepo,
                 )
 
-                else -> UsageAndIdeasSection(
+                3 -> UsageAndIdeasSection(
                     usageSnapshot = usageSnapshot,
                     proposals = proposals,
                     onAddProposal = onAddProposal,
                     onUpdateProposalStatus = onUpdateProposalStatus,
+                )
+
+                else -> SavedPlacesAndMapsSection(
+                    savedPlaces = savedPlaces,
+                    onAddSavedPlace = onAddSavedPlace,
+                    onDeleteSavedPlace = onDeleteSavedPlace,
                 )
             }
 
@@ -927,6 +945,8 @@ private fun UsageAndIdeasSection(
     proposals: List<ImprovementProposal>,
     onAddProposal: (String, String) -> Unit,
     onUpdateProposalStatus: (String, ProposalStatus) -> Unit,
+    onAddSavedPlace: (String, String, String, TravelMode) -> Unit,
+    onDeleteSavedPlace: (String) -> Unit,
 ) {
     var proposalTitle by remember { mutableStateOf("") }
     var proposalRationale by remember { mutableStateOf("") }
@@ -1075,6 +1095,202 @@ private fun UsageAndIdeasSection(
                     .defaultMinSize(minHeight = 48.dp),
             ) {
                 Text("Log idea")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavedPlacesAndMapsSection(
+    savedPlaces: List<SavedPlace>,
+    onAddSavedPlace: (String, String, String, TravelMode) -> Unit,
+    onDeleteSavedPlace: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var newLabel by remember { mutableStateOf("") }
+    var newQuery by remember { mutableStateOf("") }
+    var newCategory by remember { mutableStateOf("Personal") }
+    var newMode by remember { mutableStateOf(TravelMode.DRIVING) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Saved Places & Maps",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "One-tap offline-first shortcuts into Google Maps for Canberra & everyday trips.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Text(
+            text = "Search Nearby",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SavedPlacesStore.nearbyCategories.forEach { category ->
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse(buildMapsNearbySearchUri(category))
+                        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }.let { }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(category)
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        savedPlaces.forEach { place ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${place.label} · ${place.category}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = place.addressOrQuery,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = { onDeleteSavedPlace(place.id) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Remove")
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val uri = Uri.parse(buildMapsNavigationUri(place.addressOrQuery, place.preferredMode.code))
+                                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }.let { }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Navigate")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val uri = Uri.parse(buildMapsNavigationUri(place.addressOrQuery, TravelMode.WALKING.code))
+                                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }.let { }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Walk")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val uri = Uri.parse(buildMapsNavigationUri(place.addressOrQuery, TravelMode.TRANSIT.code))
+                                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }.let { }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Transit")
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Add Saved Place",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = newLabel,
+                    onValueChange = { newLabel = it },
+                    label = { Text("Label (e.g. Chemist)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = newQuery,
+                    onValueChange = { newQuery = it },
+                    label = { Text("Address or place query") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = newCategory,
+                    onValueChange = { newCategory = it },
+                    label = { Text("Category (e.g. Medical, Family)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TravelMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = newMode == mode,
+                            onClick = { newMode = mode },
+                            label = { Text(mode.label) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (newLabel.isNotBlank() && newQuery.isNotBlank()) {
+                            onAddSavedPlace(newLabel, newQuery, newCategory, newMode)
+                            newLabel = ""
+                            newQuery = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Save Place")
+                }
             }
         }
     }

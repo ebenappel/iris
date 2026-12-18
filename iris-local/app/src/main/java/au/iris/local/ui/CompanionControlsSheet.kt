@@ -65,6 +65,7 @@ fun CompanionControlsSheet(
     moodCheckIns: List<MoodCheckIn>,
     onDismiss: () -> Unit,
     onSetIrisPaused: (Boolean) -> Unit,
+    onSetWatchQuickActionsEnabled: (Boolean) -> Unit,
     onToggleAlwaysAllow: (String, Boolean) -> Unit,
     onUpdateQuietHours: (Int, Int) -> Unit,
     onUpdateDailySuggestionCap: (Int) -> Unit,
@@ -163,6 +164,38 @@ fun CompanionControlsSheet(
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         )
                     }
+                }
+            }
+
+            // Galaxy Watch Ultra Quick Actions
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Galaxy Watch Quick Actions",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Show a calm wrist card on your Galaxy Watch Ultra with 1-tap Bedtime Mode, Pause / Resume Iris, and Read Daily Briefing.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = prefs.watchQuickActionsEnabled,
+                        onCheckedChange = { enabled -> onSetWatchQuickActionsEnabled(enabled) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    )
                 }
             }
 
@@ -523,16 +556,14 @@ fun NotOkaySupportSheet(
                         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${service.dialNumber}")).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        runCatching { context.startActivity(intent) }
-                        Unit
+                        runCatching { context.startActivity(intent) }.let { }
                     },
                     onSms = service.smsNumber?.let { sms ->
                         {
                             val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$sms")).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
-                            runCatching { context.startActivity(smsIntent) }
-                            Unit
+                            runCatching { context.startActivity(smsIntent) }.let { }
                         }
                     },
                 )

@@ -154,7 +154,7 @@ private fun buildMemorySnippet(body: String, queryTokens: Set<String>): String {
  */
 class UnifiedMemoryIndex(
     context: Context,
-    private val embeddingProvider: EmbeddingProvider? = null,
+    private val embeddingProvider: EmbeddingProvider? = LocalSubwordVectorEmbedder(),
 ) : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -274,14 +274,18 @@ class UnifiedMemoryIndex(
                 val source = runCatching { MemorySource.valueOf(sourceName) }.getOrDefault(MemorySource.NOTE)
                 val decrypted = decryptPayload(encrypted) ?: continue
                 val json = runCatching { JSONObject(decrypted) }.getOrNull() ?: continue
+                val title = json.optString("title", "")
+                val body = json.optString("body", "")
+                val embedding = blob?.let { decodeFloatArray(it) }
+                    ?: embeddingProvider?.embed("$title\n$body")
                 out.add(
                     MemoryRecord(
                         id = id,
                         source = source,
-                        title = json.optString("title", ""),
-                        body = json.optString("body", ""),
+                        title = title,
+                        body = body,
                         updatedAtMs = updatedAt,
-                        embedding = blob?.let { decodeFloatArray(it) },
+                        embedding = embedding,
                     )
                 )
             }

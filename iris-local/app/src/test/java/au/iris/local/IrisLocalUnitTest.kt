@@ -23,11 +23,15 @@ import au.iris.local.eval.PersonalEvalSuite
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.games.CalmMemoryGames
 import au.iris.local.games.CalmWordGames
+import au.iris.local.games.Flashcard
 import au.iris.local.games.LetterMatch
 import au.iris.local.games.SequenceTile
+import au.iris.local.games.recordCardReview
+import au.iris.local.games.selectNextDueCards
 import au.iris.local.media.validateTrimRange
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
+import au.iris.local.memory.LocalSubwordVectorEmbedder
 import au.iris.local.memory.MemoryRecord
 import au.iris.local.memory.MemorySource
 import au.iris.local.memory.rankMemoryResults
@@ -43,6 +47,8 @@ import au.iris.local.online.selectNextAvailableProvider
 import au.iris.local.life.AboutMeData
 import au.iris.local.life.AboutMeProfile
 import au.iris.local.life.AboutMeStore
+import au.iris.local.life.buildMapsNavigationUri
+import au.iris.local.life.buildMapsNearbySearchUri
 import au.iris.local.life.PersonNote
 import au.iris.local.life.ShoppingAisle
 import au.iris.local.life.ShoppingItem
@@ -1705,5 +1711,63 @@ class IrisLocalUnitTest {
         )
         assertEquals(4, plan.steps.size)
         assertTrue(plan.requiresTierCConfirmation)
+    }
+
+    @Test
+    fun localSubwordVectorEmbedderReturnsNormalised256DimAndRanksSimilarHigher() {
+        val embedder = LocalSubwordVectorEmbedder(dimensions = 256)
+        val anchor = embedder.embed("Canberra pharmacy chemist medicine")
+        val similar = embedder.embed("Canberra chemist medication")
+        val unrelated = embedder.embed("quantum astrophysics telescope")
+
+        assertNotNull(anchor)
+        assertNotNull(similar)
+        assertNotNull(unrelated)
+        assertEquals(256, anchor!!.size)
+
+        var sumSq = 0.0
+        for (v in anchor) sumSq += (v * v).toDouble()
+        val norm = kotlin.math.sqrt(sumSq)
+        assertTrue(kotlin.math.abs(norm - 1.0) < 0.01)
+
+        val simScore = embedder.cosineSimilarity(anchor, similar!!)
+        val diffScore = embedder.cosineSimilarity(anchor, unrelated!!)
+        assertTrue(simScore > diffScore)
+    }
+
+    @Test
+    fun savedPlacesUriBuildersFormatNavigationAndNearbyUris() {
+        assertEquals(
+            "google.navigation:q=Canberra%20Hospital%2C%20Garran%20ACT&mode=w",
+            buildMapsNavigationUri("Canberra Hospital, Garran ACT", "w"),
+        )
+        assertEquals(
+            "google.navigation:q=Woolworths&mode=r",
+            buildMapsNavigationUri("Woolworths", "r"),
+        )
+        assertEquals(
+            "geo:0,0?q=Pharmacy",
+            buildMapsNearbySearchUri("Pharmacy"),
+        )
+    }
+
+    @Test
+    fun calmFlashcardsLeitnerProgressionAndDueOrdering() {
+        val card1 = Flashcard(id = "c1", front = "Q1", back = "A1", boxLevel = 1, lastReviewedMs = 0L)
+        val promoted = recordCardReview(card1, gotIt = true, nowMs = 100L)
+        assertEquals(2, promoted.boxLevel)
+        assertEquals(100L, promoted.lastReviewedMs)
+
+        val maxed = recordCardReview(card1.copy(boxLevel = 5), gotIt = true, nowMs = 200L)
+        assertEquals(5, maxed.boxLevel)
+
+        val reset = recordCardReview(card1.copy(boxLevel = 4), gotIt = false, nowMs = 300L)
+        assertEquals(1, reset.boxLevel)
+
+        val box3 = Flashcard(id = "b3", front = "Q3", back = "A3", boxLevel = 3, lastReviewedMs = 10L)
+        val box1 = Flashcard(id = "b1", front = "Q1", back = "A1", boxLevel = 1, lastReviewedMs = 50L)
+        val box2 = Flashcard(id = "b2", front = "Q2", back = "A2", boxLevel = 2, lastReviewedMs = 20L)
+        val ordered = selectNextDueCards(listOf(box3, box1, box2))
+        assertEquals(listOf("b1", "b2", "b3"), ordered.map { it.id })
     }
 }
