@@ -1,4 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 
 plugins {
     id("com.android.application")
@@ -109,14 +113,14 @@ val downloadSherpaOnnxAar by tasks.registering {
         require(sherpaOnnxAarUrl.startsWith("https://")) { "Sherpa-ONNX URL must use HTTPS" }
         sherpaOnnxAarFile.parentFile.mkdirs()
         val tempFile = File(sherpaOnnxAarFile.parentFile, "${sherpaOnnxAarFile.name}.part")
-        val client = java.net.http.HttpClient.newBuilder()
-            .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+        val client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
             .build()
-        val request = java.net.http.HttpRequest.newBuilder()
-            .uri(java.net.URI.create(sherpaOnnxAarUrl))
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(sherpaOnnxAarUrl))
             .GET()
             .build()
-        val response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofInputStream())
+        val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
         if (response.statusCode() !in 200..299) {
             throw GradleException("Failed to download Sherpa-ONNX AAR: HTTP ${response.statusCode()}")
         }
