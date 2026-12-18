@@ -3,6 +3,11 @@ package au.iris.local.security
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import au.iris.local.tools.LocalReminder
+import au.iris.local.tools.LocalReminderReceiver
+import au.iris.local.tools.LocalReminderStore
+import au.iris.local.tools.QuickNote
+import au.iris.local.tools.QuickNoteStore
 import au.iris.local.ui.ArchivedChat
 import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
@@ -34,6 +39,8 @@ data class VaultBackupPayload(
     val settings: RestoredSettings?,
     val chats: List<ArchivedChat>,
     val memory: List<MemoryItem> = emptyList(),
+    val quickNotes: List<QuickNote> = emptyList(),
+    val localReminders: List<LocalReminder> = emptyList(),
 )
 
 /**
@@ -45,6 +52,8 @@ class BackupManager(
     private val securePrefs: SecurePrefs,
     private val chatHistoryStore: ChatHistoryStore,
     private val memoryStore: MemoryStore,
+    private val quickNoteStore: QuickNoteStore = QuickNoteStore(context),
+    private val localReminderStore: LocalReminderStore = LocalReminderStore(context),
 ) {
     private val appContext = context.applicationContext
 
@@ -79,12 +88,16 @@ class BackupManager(
         }
 
         val memoryItems = memoryStore.loadAll()
+        val quickNotes = quickNoteStore.loadAll()
+        val localReminders = localReminderStore.loadAll()
         val root = JSONObject().apply {
             put("version", VAULT_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("settings", settingsJson)
             put("chats", chatsArray)
             put("memory", JSONArray(memoryStore.encodeItems(memoryItems)))
+            put("quickNotes", JSONArray(QuickNoteStore.encodeNotes(quickNotes)))
+            put("localReminders", JSONArray(LocalReminderStore.encodeReminders(localReminders)))
         }
 
         return VaultCrypto.encrypt(root.toString(), password)
@@ -160,6 +173,10 @@ class BackupManager(
 
             val memoryJson = root.optJSONArray("memory")?.toString() ?: "[]"
             val memoryItems = memoryStore.decodeItems(memoryJson)
+            val quickNotesJson = root.optJSONArray("quickNotes")?.toString() ?: "[]"
+            val quickNotes = QuickNoteStore.decodeNotes(quickNotesJson)
+            val localRemindersJson = root.optJSONArray("localReminders")?.toString() ?: "[]"
+            val localReminders = LocalReminderStore.decodeReminders(localRemindersJson)
             Result.success(
                 VaultBackupPayload(
                     version = version,
@@ -167,6 +184,8 @@ class BackupManager(
                     settings = settings,
                     chats = chats,
                     memory = memoryItems,
+                    quickNotes = quickNotes,
+                    localReminders = localReminders,
                 )
             )
         } catch (e: Exception) {
@@ -179,6 +198,7 @@ class BackupManager(
         restoreSettings: Boolean,
         restoreChats: Boolean,
         restoreMemory: Boolean = true,
+        restoreNotesAndReminders: Boolean = true,
     ): Pair<Int, Int> {
         if (restoreSettings && payload.settings != null) {
             val s = payload.settings
@@ -206,6 +226,20 @@ class BackupManager(
             memoryStore.importItems(payload.memory)
         } else {
             0
+        }
+        if (restoreNotesAndReminders) {
+            if (payload.quickNotes.isNotEmpty()) {
+                quickNoteStore.importNotes(payload.quickNotes)
+            }
+            if (payload.localReminders.isNotEmpty()) {
+                val importedCount = localReminderStore.importReminders(payload.localReminders)
+                if (importedCount > 0) {
+                    val now = System.currentTimeMillis()
+                    payload.localReminders
+                        .filter { !it.isDone && it.triggerAtMillis > now }
+                        .forEach { reminder -> LocalReminderReceiver.schedule(appContext, reminder) }
+                }
+            }
         }
         return restoredChats to restoredMemory
     }
@@ -269,6 +303,15 @@ class BackupManager(
                 .toLocalDate()
                 .format(dateFormatter)
             return "iris-vault-$date.irisvault"
+        }
+
+        fun extractNotesAndRemindersFromVaultJson(
+            rootJson: String,
+        ): Pair<List<QuickNote>, List<LocalReminder>> {
+            val root = JSONObject(rootJson)
+            val notesJson = root.optJSONArray("quickNotes")?.toString() ?: "[]"
+            val remindersJson = root.optJSONArray("localReminders")?.toString() ?: "[]"
+            return QuickNoteStore.decodeNotes(notesJson) to LocalReminderStore.decodeReminders(remindersJson)
         }
 
         fun chatExportFileName(title: String, extension: String): String {

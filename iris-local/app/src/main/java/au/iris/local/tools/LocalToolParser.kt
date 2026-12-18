@@ -30,6 +30,11 @@ sealed class LocalToolAction {
         val text: String,
     ) : LocalToolAction()
 
+    data class SetReminder(
+        val message: String,
+        val triggerAtMillis: Long,
+    ) : LocalToolAction()
+
     data class OpenApp(
         val appName: String,
         val packageHint: String?,
@@ -56,6 +61,13 @@ sealed class LocalToolAction {
             }
         }
         is SaveQuickNote -> "Save quick note: \"$text\""
+        is SetReminder -> {
+            val formatter = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.getDefault())
+            val whenText = Instant.ofEpochMilli(triggerAtMillis)
+                .atZone(ZoneId.systemDefault())
+                .format(formatter)
+            "Set reminder: \"$message\" ($whenText)"
+        }
         is OpenApp -> "Open $appName"
     }
 
@@ -115,6 +127,26 @@ object LocalToolParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val remindInRegex = Regex(
+        "^remind\\s+me\\s+in\\s+(.+?)\\s+to\\s+(.+)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val remindAtRegex = Regex(
+        "^remind\\s+me\\s+(?:(today|tomorrow)\\s+)?at\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?)\\s*(?:(today|tomorrow)\\s+)?to\\s+(.+)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val remindToInRegex = Regex(
+        "^remind\\s+me\\s+to\\s+(.+?)\\s+in\\s+(.+)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val remindToAtRegex = Regex(
+        "^remind\\s+me\\s+to\\s+(.+?)\\s+(?:(today|tomorrow)\\s+)?at\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?)(?:\\s+(today|tomorrow))?[.!?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val openAppPrefix = Regex(
         "^(?:open|launch|start)\\s+(?:the\\s+)?([a-z0-9\\s\\-]+?)(?:\\s+app)?[.!?]*$",
         RegexOption.IGNORE_CASE,
@@ -161,6 +193,7 @@ object LocalToolParser {
             return null
         }
 
+        parseReminder(normalised, nowMillis)?.let { return it }
         parseAlarm(normalised)?.let { return it }
         parseTimer(normalised)?.let { return it }
         parseCalendarEvent(normalised, nowMillis)?.let { return it }
@@ -311,6 +344,88 @@ object LocalToolParser {
             description = "",
         )
     }
+
+    private fun parseReminder(
+        text: String,
+        nowMillis: Long,
+    ): LocalToolAction.SetReminder? {
+        remindInRegex.find(text)?.let { match ->
+            val durationSeconds = sumDurationSeconds(match.groupValues[1])
+            val message = cleanReminderMessage(match.groupValues[2])
+            if (durationSeconds > 0 && message.isNotEmpty()) {
+                return LocalToolAction.SetReminder(
+                    message = message,
+                    triggerAtMillis = nowMillis + durationSeconds * 1000L,
+                )
+            }
+        }
+
+        remindToInRegex.find(text)?.let { match ->
+            val message = cleanReminderMessage(match.groupValues[1])
+            val durationSeconds = sumDurationSeconds(match.groupValues[2])
+            if (durationSeconds > 0 && message.isNotEmpty()) {
+                return LocalToolAction.SetReminder(
+                    message = message,
+                    triggerAtMillis = nowMillis + durationSeconds * 1000L,
+                )
+            }
+        }
+
+        remindAtRegex.find(text)?.let { match ->
+            val dayHint = match.groupValues[1].ifBlank { match.groupValues[3] }
+            val timeStr = match.groupValues[2]
+            val message = cleanReminderMessage(match.groupValues[4])
+            val triggerMillis = resolveReminderTimeMillis(timeStr, dayHint, nowMillis)
+            if (triggerMillis != null && message.isNotEmpty()) {
+                return LocalToolAction.SetReminder(
+                    message = message,
+                    triggerAtMillis = triggerMillis,
+                )
+            }
+        }
+
+        remindToAtRegex.find(text)?.let { match ->
+            val message = cleanReminderMessage(match.groupValues[1])
+            val dayHint = match.groupValues[2].ifBlank { match.groupValues[4] }
+            val timeStr = match.groupValues[3]
+            val triggerMillis = resolveReminderTimeMillis(timeStr, dayHint, nowMillis)
+            if (triggerMillis != null && message.isNotEmpty()) {
+                return LocalToolAction.SetReminder(
+                    message = message,
+                    triggerAtMillis = triggerMillis,
+                )
+            }
+        }
+
+        return null
+    }
+
+    private fun resolveReminderTimeMillis(
+        timeStr: String,
+        dayHint: String,
+        nowMillis: Long,
+    ): Long? {
+        val timeMatch = timeRegex.find(timeStr.trim()) ?: return null
+        val parsedTime = extractTime(timeMatch) ?: return null
+        val zone = ZoneId.systemDefault()
+        val nowZdt = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone)
+        val baseDate = when (dayHint.lowercase(Locale.ROOT)) {
+            "tomorrow" -> nowZdt.toLocalDate().plusDays(1)
+            "today" -> nowZdt.toLocalDate()
+            else -> {
+                val candidate = ZonedDateTime.of(nowZdt.toLocalDate(), parsedTime, zone)
+                if (candidate.toInstant().toEpochMilli() <= nowMillis) {
+                    nowZdt.toLocalDate().plusDays(1)
+                } else {
+                    nowZdt.toLocalDate()
+                }
+            }
+        }
+        return ZonedDateTime.of(baseDate, parsedTime, zone).toInstant().toEpochMilli()
+    }
+
+    private fun cleanReminderMessage(raw: String): String =
+        raw.trim().trimEnd('.', '!', '?').trim()
 
     private fun parseQuickNote(text: String): LocalToolAction.SaveQuickNote? {
         val noteMatch = notePrefix.find(text)

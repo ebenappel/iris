@@ -1,6 +1,7 @@
 package au.iris.local
 
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,9 +16,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleQuickActionIntent(intent)
         setContent {
             IrisLocalApp(viewModel = irisViewModel)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleQuickActionIntent(intent)
+    }
+
+    private fun handleQuickActionIntent(intent: Intent?) {
+        val action = intent?.getStringExtra(EXTRA_QUICK_ACTION)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return
+        irisViewModel.triggerQuickAction(action)
+        intent.removeExtra(EXTRA_QUICK_ACTION)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -28,5 +43,12 @@ class MainActivity : ComponentActivity() {
         ) {
             irisViewModel.onSystemMemoryTrim(level)
         }
+    }
+
+    companion object {
+        const val EXTRA_QUICK_ACTION = "iris_quick_action"
+        const val ACTION_DICTATE = "dictate"
+        const val ACTION_NOTES = "notes"
+        const val ACTION_GROUNDING = "grounding"
     }
 }
