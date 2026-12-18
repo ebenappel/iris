@@ -308,7 +308,7 @@ fun WorkspaceHubSheet(
                                 )
                                 appointmentPrep.relatedNotes.forEach { note ->
                                     Text(
-                                        text = "Note: ${note.title}",
+                                        text = "Note: ${note.text}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
