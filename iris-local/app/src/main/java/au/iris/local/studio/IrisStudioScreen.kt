@@ -97,6 +97,10 @@ fun IrisStudioScreen(
     hasPollinationsKey: Boolean,
     pendingGenerativeConsent: PendingStudioGenerativeRequest?,
     generativeProgressLabel: String?,
+    accessibilityPreviewMode: AccessibilityPreviewMode,
+    savedPresets: List<StudioSavedPreset>,
+    albumCleanCandidates: List<AlbumCleanCandidate>,
+    slideshowSlides: List<StudioSlideshowSlide>,
     onPickPhoto: (Uri) -> Unit,
     onScanDocument: (Uri) -> Unit,
     onAutoEnhance: () -> Unit,
@@ -104,6 +108,20 @@ fun IrisStudioScreen(
     onBlurBackground: () -> Unit,
     onApplyPrivacyBlur: (RectF) -> Unit,
     onApplyMagicEraser: (RectF) -> Unit,
+    onUpscaleAndRestore: () -> Unit,
+    onApplyPassportCrop: () -> Unit,
+    onCreateCollage: (List<Uri>, Boolean) -> Unit,
+    onApplyCardFrame: (StudioCardTemplate, String, String) -> Unit,
+    onSelectAccessibilityPreview: (AccessibilityPreviewMode) -> Unit,
+    onSavePreset: (String) -> Unit,
+    onApplySavedPreset: (StudioSavedPreset) -> Unit,
+    onScanAlbumCleanup: (List<Uri>) -> Unit,
+    onArchiveCandidate: (AlbumCleanCandidate) -> Unit,
+    onDismissAlbumCleanup: () -> Unit,
+    onStartSlideshow: (List<Uri>, String) -> Unit,
+    onSpeakSlideshowCaption: (String) -> Unit,
+    onStopSlideshowSpeech: () -> Unit,
+    onCloseSlideshow: () -> Unit,
     onSelectPreset: (StudioFilterPreset, StyleStrength) -> Unit,
     onSelectStrength: (StyleStrength) -> Unit,
     onUndo: () -> Unit,
@@ -141,6 +159,15 @@ fun IrisStudioScreen(
     var showGenerativeSettings by remember { mutableStateOf(false) }
     var hfUrlDraft by remember(hfZeroGpuSpaceUrl) { mutableStateOf(hfZeroGpuSpaceUrl) }
     var pollinationsKeyDraft by remember { mutableStateOf("") }
+    var passportGuideMode by remember { mutableStateOf(false) }
+    var showAccessibilityPanel by remember { mutableStateOf(false) }
+    var showPresetsPanel by remember { mutableStateOf(false) }
+    var showCollageCardPanel by remember { mutableStateOf(false) }
+    var presetNameDraft by remember { mutableStateOf("") }
+    var selectedCardTemplate by remember { mutableStateOf(StudioCardTemplate.CAPTION_FRAME) }
+    var cardTitleDraft by remember { mutableStateOf("") }
+    var cardMessageDraft by remember { mutableStateOf("") }
+    var slideshowCaptionDraft by remember { mutableStateOf("") }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -150,6 +177,39 @@ fun IrisStudioScreen(
             sliderPosition = 0.5f
             privacyBlurMode = false
             magicEraserMode = false
+            passportGuideMode = false
+        }
+    }
+
+    val collageTwoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 2),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onCreateCollage(uris, false)
+        }
+    }
+
+    val collageFourLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onCreateCollage(uris, true)
+        }
+    }
+
+    val albumCleanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onScanAlbumCleanup(uris)
+        }
+    }
+
+    val slideshowLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onStartSlideshow(uris, slideshowCaptionDraft)
         }
     }
 
@@ -306,6 +366,23 @@ fun IrisStudioScreen(
             }
         }
 
+        if (slideshowSlides.isNotEmpty()) {
+            IrisStudioSlideshowCard(
+                slides = slideshowSlides,
+                onSpeakCaption = onSpeakSlideshowCaption,
+                onStopSpeaking = onStopSlideshowSpeech,
+                onClose = onCloseSlideshow,
+            )
+        }
+
+        if (albumCleanCandidates.isNotEmpty()) {
+            AlbumCleanUpReviewCard(
+                candidates = albumCleanCandidates,
+                onArchiveCandidate = onArchiveCandidate,
+                onDismiss = onDismissAlbumCleanup,
+            )
+        }
+
         if (originalBitmap == null || currentBitmap == null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -323,7 +400,7 @@ fun IrisStudioScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Auto-enhance, erase clutter with Magic Eraser, apply film or art styles, or clean up receipts and old photos — all 100% offline on this phone.",
+                        text = "Auto-enhance, erase clutter with Magic Eraser, make collages, check passport framing, or clean up duplicates — all 100% offline on this phone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -345,6 +422,54 @@ fun IrisStudioScreen(
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
                             Text("Scan Document / Receipt")
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                collageTwoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("2-Photo Collage")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                collageFourLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("2×2 Collage")
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                albumCleanLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Album Clean-Up")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                slideshowLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Memory Slideshow")
                         }
                     }
                 }
@@ -429,6 +554,7 @@ fun IrisStudioScreen(
                         bitmap = currentImageBitmap,
                         contentDescription = "Edited photo",
                         contentScale = ContentScale.Fit,
+                        colorFilter = StudioAccessibilityPreview.colorFilterFor(accessibilityPreviewMode),
                         modifier = Modifier
                             .fillMaxSize()
                             .drawWithContent {
@@ -445,6 +571,49 @@ fun IrisStudioScreen(
                             end = Offset(splitX, size.height),
                             strokeWidth = 3.dp.toPx(),
                         )
+                        if (passportGuideMode) {
+                            val targetRatio = 35f / 45f
+                            val viewRatio = size.width / size.height.coerceAtLeast(1f)
+                            val frameW: Float
+                            val frameH: Float
+                            if (viewRatio > targetRatio) {
+                                frameH = size.height * 0.92f
+                                frameW = frameH * targetRatio
+                            } else {
+                                frameW = size.width * 0.88f
+                                frameH = frameW / targetRatio
+                            }
+                            val fLeft = (size.width - frameW) / 2f
+                            val fTop = (size.height - frameH) / 2f
+                            drawRect(
+                                color = Color(0xFF4FC3F7),
+                                topLeft = Offset(fLeft, fTop),
+                                size = Size(frameW, frameH),
+                                style = Stroke(width = 2.5.dp.toPx()),
+                            )
+                            // Crown (top ~12% of 45mm) and chin (bottom ~12% -> 32-36mm head height)
+                            val crownY = fTop + frameH * 0.11f
+                            val chinY = fTop + frameH * 0.85f
+                            val eyeY = fTop + frameH * 0.44f
+                            drawLine(
+                                color = Color(0xFF81C784),
+                                start = Offset(fLeft, crownY),
+                                end = Offset(fLeft + frameW, crownY),
+                                strokeWidth = 1.8.dp.toPx(),
+                            )
+                            drawLine(
+                                color = Color(0xFFFFD54F),
+                                start = Offset(fLeft, eyeY),
+                                end = Offset(fLeft + frameW, eyeY),
+                                strokeWidth = 1.4.dp.toPx(),
+                            )
+                            drawLine(
+                                color = Color(0xFF81C784),
+                                start = Offset(fLeft, chinY),
+                                end = Offset(fLeft + frameW, chinY),
+                                strokeWidth = 1.8.dp.toPx(),
+                            )
+                        }
                         if (privacyBlurMode) {
                             val rLeft = privacyRect.left * size.width
                             val rTop = privacyRect.top * size.height
@@ -664,6 +833,276 @@ fun IrisStudioScreen(
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             ) {
                 Text("Scan Document / Receipt")
+            }
+            FilledTonalButton(
+                onClick = onUpscaleAndRestore,
+                enabled = !isProcessing,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Upscale & Restore")
+            }
+            FilterChip(
+                selected = passportGuideMode,
+                onClick = { passportGuideMode = !passportGuideMode },
+                label = { Text("Passport Guide") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilterChip(
+                selected = showAccessibilityPanel,
+                onClick = { showAccessibilityPanel = !showAccessibilityPanel },
+                label = { Text("Accessibility Preview") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilterChip(
+                selected = showPresetsPanel,
+                onClick = { showPresetsPanel = !showPresetsPanel },
+                label = { Text("My Presets") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilterChip(
+                selected = showCollageCardPanel,
+                onClick = { showCollageCardPanel = !showCollageCardPanel },
+                label = { Text("Collage / Card") },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            )
+            FilledTonalButton(
+                onClick = {
+                    albumCleanLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                enabled = !isProcessing,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Album Clean-Up")
+            }
+            FilledTonalButton(
+                onClick = {
+                    slideshowLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                enabled = !isProcessing,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Text("Memory Slideshow")
+            }
+        }
+
+        if (passportGuideMode) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Australian Passport / ID Framing Guide",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = StudioPassportHelper.DFAT_COMPLIANCE_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            onApplyPassportCrop()
+                            passportGuideMode = false
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Crop 35:45 (Unedited)")
+                    }
+                }
+            }
+        }
+
+        if (showAccessibilityPanel) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Accessibility Preview (non-destructive)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AccessibilityPreviewMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = accessibilityPreviewMode == mode,
+                                onClick = { onSelectAccessibilityPreview(mode) },
+                                label = { Text(mode.label) },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showPresetsPanel) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "My Presets (\"My Favourite Look\")",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = presetNameDraft,
+                            onValueChange = { presetNameDraft = it },
+                            placeholder = { Text("Preset name (e.g. Warm Sunset)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                onSavePreset(presetNameDraft)
+                                presetNameDraft = ""
+                            },
+                            enabled = presetNameDraft.isNotBlank() && !isProcessing,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Save as Preset")
+                        }
+                    }
+                    if (savedPresets.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            savedPresets.forEach { saved ->
+                                FilledTonalButton(
+                                    onClick = { onApplySavedPreset(saved) },
+                                    enabled = !isProcessing,
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Text(saved.name)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showCollageCardPanel) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Collages, Cards & Captioned Frames",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                collageTwoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("2-Photo Collage")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                collageFourLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("2×2 Collage")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StudioCardTemplate.entries.forEach { template ->
+                            FilterChip(
+                                selected = selectedCardTemplate == template,
+                                onClick = { selectedCardTemplate = template },
+                                label = { Text(template.label) },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cardTitleDraft,
+                        onValueChange = { cardTitleDraft = it },
+                        label = { Text("Card title (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = cardMessageDraft,
+                        onValueChange = { cardMessageDraft = it },
+                        label = { Text("Caption or message (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = {
+                            onApplyCardFrame(selectedCardTemplate, cardTitleDraft, cardMessageDraft)
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Apply Card / Frame")
+                    }
+                }
             }
         }
 
@@ -1216,4 +1655,77 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Composable
+private fun AlbumCleanUpReviewCard(
+    candidates: List<AlbumCleanCandidate>,
+    onArchiveCandidate: (AlbumCleanCandidate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Album Clean-Up (${candidates.size} flagged)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Dismiss")
+                }
+            }
+            Text(
+                text = "Original photos are never deleted. Moving an item logs it safely in Iris Archive.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            candidates.forEach { item ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.displayLabel, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = item.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = { onArchiveCandidate(item) },
+                            enabled = !item.archived,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(if (item.archived) "Archived" else "Move to Iris - Archive log")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

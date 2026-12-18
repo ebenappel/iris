@@ -24,8 +24,14 @@ import au.iris.local.studio.GenerativeRoute
 import au.iris.local.studio.StudioCommandParser
 import au.iris.local.studio.StudioFilterPreset
 import au.iris.local.studio.StudioHistoryStack
+import au.iris.local.studio.StudioPresetStore
+import au.iris.local.studio.StudioSavedPreset
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
+import au.iris.local.studio.computeHammingDistance
+import au.iris.local.studio.computePassportCropRect
+import au.iris.local.studio.isBlurryScore
+import au.iris.local.studio.isNearDuplicate
 import au.iris.local.studio.selectGenerativeRoute
 import au.iris.local.tools.BootReminderRescheduler
 import au.iris.local.tools.LocalDocumentReader
@@ -1195,5 +1201,50 @@ class IrisLocalUnitTest {
             GenerativeRoute.GEMINI_APP_HANDOFF,
             selectGenerativeRoute("", "  "),
         )
+    }
+
+    @Test
+    fun albumCleanerHammingDistanceDuplicateAndBlurScoringWork() {
+        assertEquals(0, computeHammingDistance(0x0FL, 0x0FL))
+        assertEquals(4, computeHammingDistance(0x00L, 0x0FL))
+        assertTrue(isNearDuplicate(0x00L, 0x0FL, maxDistance = 8))
+        assertFalse(isNearDuplicate(0x00L, 0xFFFFL, maxDistance = 8))
+
+        assertTrue(isBlurryScore(85.0, threshold = 120.0))
+        assertFalse(isBlurryScore(180.0, threshold = 120.0))
+    }
+
+    @Test
+    fun passportCropRectEnforces35To45AspectRatio() {
+        val landscape = computePassportCropRect(imageWidth = 1600, imageHeight = 900)
+        assertEquals(900, landscape.height)
+        assertEquals(700, landscape.width) // 900 * 35 / 45 = 700
+        assertEquals(450, landscape.left)
+
+        val portrait = computePassportCropRect(imageWidth = 700, imageHeight = 1400)
+        assertEquals(700, portrait.width)
+        assertEquals(900, portrait.height) // 700 * 45 / 35 = 900
+        assertEquals(250, portrait.top)
+    }
+
+    @Test
+    fun studioSavedPresetRoundTripSerialisation() {
+        val presets = listOf(
+            StudioSavedPreset(
+                id = "preset-1",
+                name = "Warm Sunset",
+                filterPreset = StudioFilterPreset.WARM_FILM_35MM,
+                strength = StyleStrength.A_LITTLE,
+            ),
+            StudioSavedPreset(
+                id = "preset-2",
+                name = "Soft Watercolour",
+                filterPreset = StudioFilterPreset.WATERCOLOUR,
+                strength = StyleStrength.MEDIUM,
+            ),
+        )
+        val encoded = StudioPresetStore.encodePresets(presets)
+        val decoded = StudioPresetStore.decodePresets(encoded)
+        assertEquals(presets, decoded)
     }
 }
