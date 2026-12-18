@@ -48,8 +48,29 @@ import au.iris.local.model.ModelStatus
 import au.iris.local.model.MoonshineVariant
 import au.iris.local.model.VoiceModelManager
 import au.iris.local.model.VoiceModelStatus
+import au.iris.local.online.DailyUsageSnapshot
 import au.iris.local.online.DriveSyncClient
+import au.iris.local.online.FreeTierProvider
+import au.iris.local.online.FreeTierUsageTracker
 import au.iris.local.online.GeminiOnlineClient
+import au.iris.local.online.GitHubMonitorClient
+import au.iris.local.online.GitHubRepoStatus
+import au.iris.local.online.ImprovementProposal
+import au.iris.local.online.ImprovementProposalStore
+import au.iris.local.online.ProposalStatus
+import au.iris.local.online.WebResearchClient
+import au.iris.local.online.WebpageFetchResult
+import au.iris.local.online.WikipediaSummaryResult
+import au.iris.local.life.AboutMeData
+import au.iris.local.life.AboutMeProfile
+import au.iris.local.life.AboutMeStore
+import au.iris.local.life.MealPlanEntry
+import au.iris.local.life.PersonNote
+import au.iris.local.life.ShoppingAndMealStore
+import au.iris.local.life.ShoppingItem
+import au.iris.local.life.SmsCompanion
+import au.iris.local.life.SmsDraftPreview
+import au.iris.local.life.SmsReadResult
 import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
@@ -230,6 +251,21 @@ data class IrisUiState(
     val moodCheckIns: List<MoodCheckIn> = emptyList(),
     val pendingVoiceMacro: VoiceMacro? = null,
     val screenBrightnessOverride: Float? = null,
+    val showLifeAndWebHubSheet: Boolean = false,
+    val shoppingItems: List<ShoppingItem> = emptyList(),
+    val mealPlan: List<MealPlanEntry> = emptyList(),
+    val smsReadResult: SmsReadResult? = null,
+    val smsStatusMessage: String? = null,
+    val aboutMeData: AboutMeData = AboutMeData(),
+    val isResearchingWeb: Boolean = false,
+    val webResearchError: String? = null,
+    val wikipediaResult: WikipediaSummaryResult? = null,
+    val webpageResult: WebpageFetchResult? = null,
+    val isFetchingGitHub: Boolean = false,
+    val gitHubError: String? = null,
+    val gitHubStatus: GitHubRepoStatus? = null,
+    val usageSnapshot: DailyUsageSnapshot = DailyUsageSnapshot(dateYmd = "", counts = emptyMap()),
+    val improvementProposals: List<ImprovementProposal> = emptyList(),
 )
 
 data class PendingStudioGenerativeRequest(
@@ -297,6 +333,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val evalRunner = Phase1EvalRunner()
     private val activityLogStore = ActivityLogStore(application)
     private val moodCheckInStore = MoodCheckInStore(application)
+    private val shoppingAndMealStore = ShoppingAndMealStore(application)
+    private val aboutMeStore = AboutMeStore(application)
+    private val usageTracker = FreeTierUsageTracker(application)
+    private val proposalStore = ImprovementProposalStore(application)
     private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
         _uiState.update { it.copy(screenBrightnessOverride = brightness) }
     }
@@ -1715,6 +1755,173 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showWorkspaceHubSheet = visible) }
         if (visible) {
             refreshWorkspaceHubData()
+        }
+    }
+
+    fun setLifeAndWebHubSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showLifeAndWebHubSheet = visible) }
+        if (visible) {
+            refreshLifeAndWebHubData()
+        }
+    }
+
+    private fun refreshLifeAndWebHubData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val shopping = shoppingAndMealStore.loadShoppingList()
+            val meals = shoppingAndMealStore.loadMealPlan()
+            val aboutMe = aboutMeStore.load()
+            val usage = usageTracker.loadSnapshot()
+            val proposals = proposalStore.loadAll()
+            _uiState.update {
+                it.copy(
+                    shoppingItems = shopping,
+                    mealPlan = meals,
+                    aboutMeData = aboutMe,
+                    usageSnapshot = usage,
+                    improvementProposals = proposals,
+                )
+            }
+        }
+    }
+
+    fun addShoppingItem(name: String, quantity: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = shoppingAndMealStore.addItem(name, quantity)
+            _uiState.update { it.copy(shoppingItems = updated) }
+        }
+    }
+
+    fun toggleShoppingItem(itemId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = shoppingAndMealStore.toggleItemChecked(itemId)
+            _uiState.update { it.copy(shoppingItems = updated) }
+        }
+    }
+
+    fun clearCheckedShopping() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = shoppingAndMealStore.clearChecked()
+            _uiState.update { it.copy(shoppingItems = updated) }
+        }
+    }
+
+    fun importShoppingLines(rawText: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = shoppingAndMealStore.importFromLines(rawText)
+            _uiState.update { it.copy(shoppingItems = updated) }
+        }
+    }
+
+    fun addMealIngredientsToShopping(ingredients: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = shoppingAndMealStore.addIngredientsToShoppingList(ingredients)
+            _uiState.update { it.copy(shoppingItems = updated) }
+        }
+    }
+
+    fun refreshSmsSummaries() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = SmsCompanion.readRecentSmsSummaries(getApplication())
+            _uiState.update { it.copy(smsReadResult = result, smsStatusMessage = null) }
+        }
+    }
+
+    fun openAppInfoSettingsForSms() {
+        val opened = SmsCompanion.openAppInfoSettings(getApplication())
+        if (!opened) {
+            _uiState.update {
+                it.copy(smsStatusMessage = "Could not open App info automatically. Open Android Settings → Apps → Iris Local.")
+            }
+        }
+    }
+
+    fun sendConfirmedSms(draft: SmsDraftPreview) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = SmsCompanion.sendConfirmedSms(getApplication(), draft)
+            _uiState.update { it.copy(smsStatusMessage = outcome.message) }
+        }
+    }
+
+    fun saveAboutMeProfile(profile: AboutMeProfile) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = aboutMeStore.updateProfile(profile)
+            _uiState.update { it.copy(aboutMeData = updated) }
+        }
+    }
+
+    fun addPersonNote(person: PersonNote) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = aboutMeStore.addOrUpdatePerson(person)
+            _uiState.update { it.copy(aboutMeData = updated) }
+        }
+    }
+
+    fun removePersonNote(personId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = aboutMeStore.removePerson(personId)
+            _uiState.update { it.copy(aboutMeData = updated) }
+        }
+    }
+
+    fun lookupWikipedia(topic: String) {
+        _uiState.update { it.copy(isResearchingWeb = true, webResearchError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val usage = usageTracker.recordCall(FreeTierProvider.WEB_RESEARCH)
+            val result = WebResearchClient.fetchWikipediaSummary(topic)
+            _uiState.update {
+                it.copy(
+                    isResearchingWeb = false,
+                    usageSnapshot = usage,
+                    wikipediaResult = result.getOrNull() ?: it.wikipediaResult,
+                    webResearchError = result.exceptionOrNull()?.message,
+                )
+            }
+        }
+    }
+
+    fun fetchWebpageText(url: String) {
+        _uiState.update { it.copy(isResearchingWeb = true, webResearchError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val usage = usageTracker.recordCall(FreeTierProvider.WEB_RESEARCH)
+            val result = WebResearchClient.fetchCleanWebpageText(url)
+            _uiState.update {
+                it.copy(
+                    isResearchingWeb = false,
+                    usageSnapshot = usage,
+                    webpageResult = result.getOrNull() ?: it.webpageResult,
+                    webResearchError = result.exceptionOrNull()?.message,
+                )
+            }
+        }
+    }
+
+    fun fetchGitHubRepoStatus(owner: String, repo: String, optionalToken: String?) {
+        _uiState.update { it.copy(isFetchingGitHub = true, gitHubError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val usage = usageTracker.recordCall(FreeTierProvider.GITHUB_API)
+            val result = GitHubMonitorClient.fetchRepoStatus(owner, repo, optionalToken)
+            _uiState.update {
+                it.copy(
+                    isFetchingGitHub = false,
+                    usageSnapshot = usage,
+                    gitHubStatus = result.getOrNull() ?: it.gitHubStatus,
+                    gitHubError = result.exceptionOrNull()?.message,
+                )
+            }
+        }
+    }
+
+    fun addImprovementProposal(title: String, rationale: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = proposalStore.addProposal(title, rationale)
+            _uiState.update { it.copy(improvementProposals = updated) }
+        }
+    }
+
+    fun updateImprovementProposalStatus(id: String, status: ProposalStatus) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = proposalStore.updateStatus(id, status)
+            _uiState.update { it.copy(improvementProposals = updated) }
         }
     }
 

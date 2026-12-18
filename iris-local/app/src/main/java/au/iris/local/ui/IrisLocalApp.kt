@@ -386,6 +386,7 @@ fun IrisLocalApp(
                             onConsumeQuickAction = viewModel::consumeQuickAction,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
                             onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
+                            onOpenLifeAndWebHub = { viewModel.setLifeAndWebHubSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                             onConfirmVoiceMacro = viewModel::confirmPendingVoiceMacro,
                             onCancelVoiceMacro = viewModel::cancelPendingVoiceMacro,
@@ -507,6 +508,7 @@ fun IrisLocalApp(
                             onRunPhase1Eval = viewModel::runPhase1Eval,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
                             onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
+                            onOpenLifeAndWebHub = { viewModel.setLifeAndWebHubSheetVisible(true) },
                             onOpenNotOkaySupport = { viewModel.setNotOkaySupportSheetVisible(true) },
                         )
                     }
@@ -571,6 +573,42 @@ fun IrisLocalApp(
                 onSearchMemory = viewModel::searchUnifiedMemory,
                 onToggleNightlyBackup = viewModel::setNightlyBackupEnabled,
                 onRunNightlyBackupNow = viewModel::runNightlyBackupNow,
+            )
+        }
+
+        if (state.showLifeAndWebHubSheet) {
+            LifeAndWebHubSheet(
+                shoppingItems = state.shoppingItems,
+                mealPlan = state.mealPlan,
+                smsReadResult = state.smsReadResult,
+                smsStatusMessage = state.smsStatusMessage,
+                aboutMeData = state.aboutMeData,
+                isResearchingWeb = state.isResearchingWeb,
+                webResearchError = state.webResearchError,
+                wikipediaResult = state.wikipediaResult,
+                webpageResult = state.webpageResult,
+                isFetchingGitHub = state.isFetchingGitHub,
+                gitHubError = state.gitHubError,
+                gitHubStatus = state.gitHubStatus,
+                usageSnapshot = state.usageSnapshot,
+                proposals = state.improvementProposals,
+                onDismiss = { viewModel.setLifeAndWebHubSheetVisible(false) },
+                onAddShoppingItem = viewModel::addShoppingItem,
+                onToggleShoppingItem = viewModel::toggleShoppingItem,
+                onClearCheckedShopping = viewModel::clearCheckedShopping,
+                onImportShoppingLines = viewModel::importShoppingLines,
+                onAddMealIngredientsToShopping = viewModel::addMealIngredientsToShopping,
+                onRefreshSms = viewModel::refreshSmsSummaries,
+                onOpenAppInfoSettings = viewModel::openAppInfoSettingsForSms,
+                onSendConfirmedSms = viewModel::sendConfirmedSms,
+                onSaveAboutMeProfile = viewModel::saveAboutMeProfile,
+                onAddPersonNote = viewModel::addPersonNote,
+                onRemovePersonNote = viewModel::removePersonNote,
+                onLookupWikipedia = viewModel::lookupWikipedia,
+                onFetchWebpage = viewModel::fetchWebpageText,
+                onFetchGitHubRepo = viewModel::fetchGitHubRepoStatus,
+                onAddProposal = viewModel::addImprovementProposal,
+                onUpdateProposalStatus = viewModel::updateImprovementProposalStatus,
             )
         }
 
@@ -1052,6 +1090,7 @@ private fun ChatScreen(
     onConsumeQuickAction: () -> Unit,
     onOpenCompanionControls: () -> Unit,
     onOpenWorkspaceHub: () -> Unit,
+    onOpenLifeAndWebHub: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
     onConfirmVoiceMacro: () -> Unit,
     onCancelVoiceMacro: () -> Unit,
@@ -1306,6 +1345,12 @@ private fun ChatScreen(
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Hub")
+                    }
+                    TextButton(
+                        onClick = onOpenLifeAndWebHub,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Life")
                     }
                     TextButton(
                         onClick = onOpenNotOkaySupport,
@@ -4072,6 +4117,7 @@ private fun SettingsAndEvalScreen(
     onRunPhase1Eval: () -> Unit,
     onOpenCompanionControls: () -> Unit,
     onOpenWorkspaceHub: () -> Unit,
+    onOpenLifeAndWebHub: () -> Unit,
     onOpenNotOkaySupport: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -4151,6 +4197,14 @@ private fun SettingsAndEvalScreen(
                     ) {
                         Text("I'm not okay")
                     }
+                }
+                OutlinedButton(
+                    onClick = onOpenLifeAndWebHub,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Life & Web Hub (Shopping, Meals, SMS, Research)")
                 }
             }
         }
