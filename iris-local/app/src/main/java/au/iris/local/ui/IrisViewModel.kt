@@ -1,6 +1,7 @@
 package au.iris.local.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
@@ -3900,14 +3901,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmAppointmentDraft(draft: AppointmentDraft) {
         val triggerMs = System.currentTimeMillis() + 60 * 60 * 1000L
         val saved = localReminderStore.add(
-            message = "${draft.title} (${draft.dateText} ${draft.timeText})",
+            rawMessage = "${draft.title} (${draft.dateText} ${draft.timeText})",
             triggerAtMillis = triggerMs,
         )
         _uiState.update {
             it.copy(
                 pendingAppointmentDraft = null,
                 localReminders = localReminderStore.loadAll(),
-                statusBanner = "Saved reminder: ${saved.message}",
+                statusBanner = "Saved reminder: ${saved?.message ?: draft.title}",
             )
         }
     }
