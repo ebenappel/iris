@@ -13,6 +13,19 @@ import au.iris.local.audio.ScribeResult
 import au.iris.local.audio.ScribeState
 import au.iris.local.audio.VoiceConfirmationDecision
 import au.iris.local.audio.VoiceConfirmationParser
+import au.iris.local.bridge.AppointmentPrepCard
+import au.iris.local.bridge.BillAndReceiptExtractor
+import au.iris.local.bridge.BridgeClient
+import au.iris.local.bridge.CalendarClashReport
+import au.iris.local.bridge.CalendarEventItem
+import au.iris.local.bridge.EmailDraftPreview
+import au.iris.local.bridge.ExtractedBillOrReceipt
+import au.iris.local.bridge.GmailSummaryItem
+import au.iris.local.bridge.GoogleTaskItem
+import au.iris.local.bridge.OfflineBridgeQueue
+import au.iris.local.bridge.WorkspaceCacheStore
+import au.iris.local.bridge.buildAppointmentPrepCard
+import au.iris.local.bridge.detectCalendarClashes
 import au.iris.local.companion.ActivityLogEntry
 import au.iris.local.companion.ActivityLogStore
 import au.iris.local.companion.AutonomyDecision
@@ -26,6 +39,10 @@ import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
+import au.iris.local.memory.MemorySource
+import au.iris.local.memory.NightlyBackupScheduler
+import au.iris.local.memory.RankedMemoryResult
+import au.iris.local.memory.UnifiedMemoryIndex
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
 import au.iris.local.model.MoonshineVariant
@@ -194,6 +211,21 @@ data class IrisUiState(
     val studioSlideshowSlides: List<StudioSlideshowSlide> = emptyList(),
     val showCompanionControlsSheet: Boolean = false,
     val showNotOkaySupportSheet: Boolean = false,
+    val showWorkspaceHubSheet: Boolean = false,
+    val isSyncingWorkspace: Boolean = false,
+    val workspaceSyncStatus: String? = null,
+    val queuedBridgeActionsCount: Int = 0,
+    val calendarEvents: List<CalendarEventItem> = emptyList(),
+    val googleTasks: List<GoogleTaskItem> = emptyList(),
+    val appointmentPrep: AppointmentPrepCard? = null,
+    val calendarClashReport: CalendarClashReport? = null,
+    val gmailSummaries: List<GmailSummaryItem> = emptyList(),
+    val pendingEmailDraft: EmailDraftPreview? = null,
+    val extractedBills: List<ExtractedBillOrReceipt> = emptyList(),
+    val memorySearchQuery: String = "",
+    val memorySearchResults: List<RankedMemoryResult> = emptyList(),
+    val nightlyBackupEnabled: Boolean = false,
+    val lastNightlyBackupMs: Long = 0L,
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val moodCheckIns: List<MoodCheckIn> = emptyList(),
     val pendingVoiceMacro: VoiceMacro? = null,
@@ -258,6 +290,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val llmManager = LocalLlmManager(application)
     private val geminiClient = GeminiOnlineClient()
     private val driveSyncClient = DriveSyncClient()
+    private val bridgeClient = BridgeClient()
+    private val workspaceCacheStore = WorkspaceCacheStore(application)
+    private val offlineBridgeQueue = OfflineBridgeQueue(application)
+    private val unifiedMemoryIndex = UnifiedMemoryIndex(application)
     private val evalRunner = Phase1EvalRunner()
     private val activityLogStore = ActivityLogStore(application)
     private val moodCheckInStore = MoodCheckInStore(application)
@@ -830,6 +866,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { doc ->
                 withContext(Dispatchers.IO) {
                     LocalDocumentReader.deleteTempRenderedFile(previous?.renderedImagePath)
+                    val summaryText = doc.extractedText.orEmpty().trim()
+                    if (summaryText.isNotEmpty()) {
+                        unifiedMemoryIndex.upsert(
+                            id = "doc_${doc.fileName.lowercase()}",
+                            source = MemorySource.DOCUMENT,
+                            title = doc.fileName,
+                            body = summaryText,
+                        )
+                    }
                 }
                 _uiState.update {
                     it.copy(
@@ -1664,6 +1709,242 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNotOkaySupportSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(showNotOkaySupportSheet = visible) }
+    }
+
+    fun setWorkspaceHubSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showWorkspaceHubSheet = visible) }
+        if (visible) {
+            refreshWorkspaceHubData()
+        }
+    }
+
+    private fun refreshWorkspaceHubData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cached = workspaceCacheStore.load()
+            val notes = quickNoteStore.loadAll()
+            val reminders = localReminderStore.loadAll()
+            val chats = chatHistoryStore.exportAllChats()
+            val bills = BillAndReceiptExtractor.extractFromGmailSummaries(cached.gmailSummaries)
+            unifiedMemoryIndex.syncFromStores(
+                chats = chats,
+                notes = notes,
+                reminders = reminders,
+                bills = bills,
+            )
+            val nextEvent = cached.events.firstOrNull { it.startMs >= System.currentTimeMillis() - 3_600_000L }
+                ?: cached.events.firstOrNull()
+            val prep = nextEvent?.let { buildAppointmentPrepCard(it, notes) }
+            val queueCount = offlineBridgeQueue.loadAll().size
+            val nightlyEnabled = NightlyBackupScheduler.isEnabled(getApplication())
+            val lastNightlyMs = NightlyBackupScheduler.getLastBackupMs(getApplication())
+
+            _uiState.update {
+                it.copy(
+                    calendarEvents = cached.events,
+                    googleTasks = cached.tasks,
+                    gmailSummaries = cached.gmailSummaries,
+                    extractedBills = bills,
+                    appointmentPrep = prep,
+                    queuedBridgeActionsCount = queueCount,
+                    nightlyBackupEnabled = nightlyEnabled,
+                    lastNightlyBackupMs = lastNightlyMs,
+                )
+            }
+        }
+    }
+
+    fun syncWorkspaceNow() {
+        val prefs = _uiState.value.prefs
+        if (prefs.wattleBridgeUrl.isBlank()) {
+            _uiState.update {
+                it.copy(workspaceSyncStatus = "Add your Wattle Bridge URL in Settings to sync online.")
+            }
+            return
+        }
+        _uiState.update { it.copy(isSyncingWorkspace = true, workspaceSyncStatus = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val flushed = offlineBridgeQueue.flush(
+                bridgeClient = bridgeClient,
+                bridgeUrl = prefs.wattleBridgeUrl,
+                bridgeToken = prefs.bridgeToken,
+            )
+            val eventsRes = bridgeClient.listUpcomingEvents(prefs.wattleBridgeUrl, prefs.bridgeToken)
+            val tasksRes = bridgeClient.listTasks(prefs.wattleBridgeUrl, prefs.bridgeToken)
+            val gmailRes = bridgeClient.searchGmailSummaries(prefs.wattleBridgeUrl, prefs.bridgeToken)
+
+            val prev = workspaceCacheStore.load()
+            val nextEvents = eventsRes.getOrElse { prev.events }
+            val nextTasks = tasksRes.getOrElse { prev.tasks }
+            val nextGmail = gmailRes.getOrElse { prev.gmailSummaries }
+
+            workspaceCacheStore.save(
+                WorkspaceCacheStore.CachedWorkspaceSnapshot(
+                    events = nextEvents,
+                    tasks = nextTasks,
+                    gmailSummaries = nextGmail,
+                    lastSyncedAtMs = System.currentTimeMillis(),
+                )
+            )
+            val notes = quickNoteStore.loadAll()
+            val bills = BillAndReceiptExtractor.extractFromGmailSummaries(nextGmail)
+            val nextEvent = nextEvents.firstOrNull { it.startMs >= System.currentTimeMillis() - 3_600_000L }
+                ?: nextEvents.firstOrNull()
+            val prep = nextEvent?.let { buildAppointmentPrepCard(it, notes) }
+            val queueCount = offlineBridgeQueue.loadAll().size
+
+            val statusMsg = buildString {
+                if (eventsRes.isSuccess || tasksRes.isSuccess || gmailRes.isSuccess) {
+                    append("Synced ${nextEvents.size} event(s), ${nextTasks.size} task(s).")
+                    if (flushed > 0) append(" Flushed $flushed queued action(s).")
+                } else {
+                    append("Offline or bridge unavailable: ${eventsRes.exceptionOrNull()?.message ?: "check connection"}")
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    isSyncingWorkspace = false,
+                    workspaceSyncStatus = statusMsg,
+                    calendarEvents = nextEvents,
+                    googleTasks = nextTasks,
+                    gmailSummaries = nextGmail,
+                    extractedBills = bills,
+                    appointmentPrep = prep,
+                    queuedBridgeActionsCount = queueCount,
+                )
+            }
+        }
+    }
+
+    fun checkCalendarClash(title: String, startMs: Long, endMs: Long) {
+        val report = detectCalendarClashes(
+            proposedStartMs = startMs,
+            proposedEndMs = endMs,
+            existingEvents = _uiState.value.calendarEvents,
+            bufferMinutes = 30,
+        )
+        _uiState.update { it.copy(calendarClashReport = report) }
+    }
+
+    fun searchGmailSummaries(query: String) {
+        val prefs = _uiState.value.prefs
+        if (prefs.wattleBridgeUrl.isBlank()) {
+            _uiState.update { it.copy(workspaceSyncStatus = "Configure Wattle Bridge in Settings to search Gmail.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = bridgeClient.searchGmailSummaries(prefs.wattleBridgeUrl, prefs.bridgeToken, query)
+            res.onSuccess { items ->
+                val bills = BillAndReceiptExtractor.extractFromGmailSummaries(items)
+                _uiState.update {
+                    it.copy(
+                        gmailSummaries = items,
+                        extractedBills = bills,
+                        workspaceSyncStatus = "Loaded ${items.size} email summary(ies).",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(workspaceSyncStatus = "Could not fetch Gmail summaries: ${err.message ?: "offline"}")
+                }
+            }
+        }
+    }
+
+    fun createEmailDraft(to: String, subject: String, body: String) {
+        val prefs = _uiState.value.prefs
+        if (prefs.wattleBridgeUrl.isBlank()) {
+            _uiState.update { it.copy(workspaceSyncStatus = "Configure Wattle Bridge in Settings to create drafts.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = bridgeClient.createEmailDraft(prefs.wattleBridgeUrl, prefs.bridgeToken, to, subject, body)
+            res.onSuccess { preview ->
+                _uiState.update {
+                    it.copy(
+                        pendingEmailDraft = preview,
+                        workspaceSyncStatus = "Draft created. Review carefully before sending.",
+                    )
+                }
+            }.onFailure { err ->
+                offlineBridgeQueue.enqueue(
+                    action = "create_email_draft",
+                    payload = org.json.JSONObject().apply {
+                        put("to", to)
+                        put("subject", subject)
+                        put("body", body)
+                    },
+                    summary = "Draft to $to: $subject",
+                )
+                _uiState.update {
+                    it.copy(
+                        queuedBridgeActionsCount = offlineBridgeQueue.loadAll().size,
+                        workspaceSyncStatus = "Offline: draft queued for sync (${err.message ?: "no connection"}).",
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmSendEmailDraft(draftId: String) {
+        val prefs = _uiState.value.prefs
+        if (prefs.wattleBridgeUrl.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = bridgeClient.confirmSendDraft(prefs.wattleBridgeUrl, prefs.bridgeToken, draftId)
+            res.onSuccess { remaining ->
+                val capNote = if (remaining >= 0) " ($remaining/15 sends remaining today)" else ""
+                _uiState.update {
+                    it.copy(
+                        pendingEmailDraft = null,
+                        workspaceSyncStatus = "Email sent$capNote.",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(workspaceSyncStatus = "Send failed: ${err.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
+
+    fun discardPendingEmailDraft() {
+        _uiState.update {
+            it.copy(
+                pendingEmailDraft = null,
+                workspaceSyncStatus = "Kept as draft in Gmail.",
+            )
+        }
+    }
+
+    fun searchUnifiedMemory(query: String) {
+        _uiState.update { it.copy(memorySearchQuery = query) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val hits = unifiedMemoryIndex.search(query, limit = 8)
+            _uiState.update { it.copy(memorySearchResults = hits) }
+        }
+    }
+
+    fun setNightlyBackupEnabled(enabled: Boolean) {
+        NightlyBackupScheduler.setEnabled(getApplication(), enabled)
+        _uiState.update { it.copy(nightlyBackupEnabled = enabled) }
+    }
+
+    fun runNightlyBackupNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = NightlyBackupScheduler.runBackupNow(getApplication())
+            res.onSuccess { file ->
+                _uiState.update {
+                    it.copy(
+                        lastNightlyBackupMs = NightlyBackupScheduler.getLastBackupMs(getApplication()),
+                        workspaceSyncStatus = "Saved encrypted snapshot: ${file.name}",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(workspaceSyncStatus = "Backup failed: ${err.message ?: "unknown error"}")
+                }
+            }
+        }
     }
 
     fun setIrisPaused(paused: Boolean) {

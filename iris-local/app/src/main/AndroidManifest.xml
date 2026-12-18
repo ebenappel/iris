@@ -59,6 +59,10 @@
             android:exported="false" />
 
         <receiver
+            android:name="au.iris.local.memory.NightlyBackupReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name="au.iris.local.tools.BootReminderRescheduler"
             android:exported="true">
             <intent-filter>

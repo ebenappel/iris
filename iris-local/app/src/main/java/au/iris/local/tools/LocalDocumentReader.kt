@@ -41,6 +41,11 @@ object LocalDocumentReader {
         "text/csv",
         "application/json",
         "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/epub+zip",
+        "application/zip",
+        "application/x-zip-compressed",
     )
 
     fun prepareDocumentContext(
@@ -76,22 +81,50 @@ object LocalDocumentReader {
         val resolver = appContext.contentResolver
         val fileName = resolveDisplayName(appContext, uri) ?: "document"
         val resolvedMime = resolver.getType(uri)?.lowercase()?.trim().orEmpty()
-        val isPdf = resolvedMime == "application/pdf" ||
-            fileName.endsWith(".pdf", ignoreCase = true)
+        val lowerName = fileName.lowercase()
+        val isPdf = resolvedMime == "application/pdf" || lowerName.endsWith(".pdf")
+        val isDocx = resolvedMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+            lowerName.endsWith(".docx")
+        val isXlsx = resolvedMime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+            lowerName.endsWith(".xlsx")
+        val isEpub = resolvedMime == "application/epub+zip" || lowerName.endsWith(".epub")
+        val isZip = resolvedMime == "application/zip" ||
+            resolvedMime == "application/x-zip-compressed" ||
+            lowerName.endsWith(".zip")
 
-        if (isPdf) {
-            renderPdfFirstPage(appContext, uri, fileName)
-        } else {
-            val mimeType = resolvedMime.ifEmpty { guessTextMimeType(fileName) }
-            val rawText = readBoundedUtf8Text(appContext, uri)
-            val prepared = prepareDocumentContext(fileName = fileName, rawText = rawText)
-            PendingDocumentAttachment(
-                fileName = fileName,
-                mimeType = mimeType,
-                extractedText = prepared,
-                renderedImagePath = null,
-                pageCount = 1,
-            )
+        when {
+            isPdf -> renderPdfFirstPage(appContext, uri, fileName)
+            isDocx || isXlsx || isEpub || isZip -> {
+                val rawText = resolver.openInputStream(uri)?.use { stream ->
+                    when {
+                        isDocx -> UniversalFileParser.parseDocx(stream)
+                        isXlsx -> UniversalFileParser.parseXlsx(stream)
+                        isEpub -> UniversalFileParser.parseEpub(stream)
+                        else -> UniversalFileParser.parseZip(stream)
+                    }
+                } ?: throw IllegalStateException("Could not open the selected archive.")
+                val mimeType = resolvedMime.ifEmpty { guessTextMimeType(fileName) }
+                val prepared = prepareDocumentContext(fileName = fileName, rawText = rawText)
+                PendingDocumentAttachment(
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    extractedText = prepared,
+                    renderedImagePath = null,
+                    pageCount = 1,
+                )
+            }
+            else -> {
+                val mimeType = resolvedMime.ifEmpty { guessTextMimeType(fileName) }
+                val rawText = readBoundedUtf8Text(appContext, uri)
+                val prepared = prepareDocumentContext(fileName = fileName, rawText = rawText)
+                PendingDocumentAttachment(
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    extractedText = prepared,
+                    renderedImagePath = null,
+                    pageCount = 1,
+                )
+            }
         }
     }
 
@@ -206,6 +239,12 @@ object LocalDocumentReader {
         fileName.endsWith(".md", ignoreCase = true) -> "text/markdown"
         fileName.endsWith(".csv", ignoreCase = true) -> "text/csv"
         fileName.endsWith(".json", ignoreCase = true) -> "application/json"
+        fileName.endsWith(".docx", ignoreCase = true) ->
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        fileName.endsWith(".xlsx", ignoreCase = true) ->
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        fileName.endsWith(".epub", ignoreCase = true) -> "application/epub+zip"
+        fileName.endsWith(".zip", ignoreCase = true) -> "application/zip"
         else -> "text/plain"
     }
 }
