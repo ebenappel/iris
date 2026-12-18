@@ -98,7 +98,7 @@ object PersonalEvalSuite {
                 category = EvalCategory.CALM_CHAT,
             ) {
                 val action = LocalToolParser.parse("Remind me to stretch in 15 minutes", nowMillis = 1_700_000_000_000L)
-                val ok = action is LocalToolAction.CreateReminder
+                val ok = action is LocalToolAction.SetReminder
                 ok to "Parsed: ${action?.javaClass?.simpleName ?: "null"}"
             },
             runCheck(
@@ -107,7 +107,7 @@ object PersonalEvalSuite {
                 category = EvalCategory.CALM_CHAT,
             ) {
                 val action = LocalToolParser.parse("Save a note: bring Medicare card")
-                val ok = action is LocalToolAction.SaveNote
+                val ok = action is LocalToolAction.SaveQuickNote
                 ok to "Parsed: ${action?.javaClass?.simpleName ?: "null"}"
             },
             runCheck(
@@ -203,8 +203,8 @@ object PersonalEvalSuite {
                 val bill = BillAndReceiptExtractor.extract(
                     "ActewAGL Electricity Bill Total Due $184.50 Due 28/12/2026"
                 )
-                val ok = bill != null && bill.amountText.contains("184.50")
-                ok to "Extracted: ${bill?.vendor ?: "none"} ${bill?.amountText ?: ""}"
+                val ok = bill != null && (bill.totalAud?.contains("184.50") == true)
+                ok to "Extracted: ${bill?.merchant ?: "none"} ${bill?.totalAud ?: ""}"
             },
             // 15-18: Shopping aisle grouping, PromptInjectionGuard, GitHub blocklist & Free-tier router
             runCheck(
@@ -250,11 +250,20 @@ object PersonalEvalSuite {
                 category = EvalCategory.CALM_CHAT,
             ) {
                 val next = selectNextAvailableProvider(
-                    usage = mapOf(FreeTierProvider.GEMINI to 25, FreeTierProvider.GROQ to 0),
-                    limits = mapOf(FreeTierProvider.GEMINI to 25, FreeTierProvider.GROQ to 100),
-                    priorityOrder = listOf(FreeTierProvider.GEMINI, FreeTierProvider.GROQ),
+                    usage = mapOf<String, Int>(
+                        FreeTierProvider.GEMINI_API to 25,
+                        FreeTierProvider.HF_ZEROGPU to 0,
+                    ),
+                    limits = mapOf<String, Int>(
+                        FreeTierProvider.GEMINI_API to 25,
+                        FreeTierProvider.HF_ZEROGPU to 100,
+                    ),
+                    priorityOrder = listOf<String>(
+                        FreeTierProvider.GEMINI_API,
+                        FreeTierProvider.HF_ZEROGPU,
+                    ),
                 )
-                val ok = next == FreeTierProvider.GROQ
+                val ok = next == FreeTierProvider.HF_ZEROGPU
                 ok to "Selected provider: ${next ?: "none"}"
             },
             // 19-20: DailyBriefing formatting & CrossAppRoutine planning
