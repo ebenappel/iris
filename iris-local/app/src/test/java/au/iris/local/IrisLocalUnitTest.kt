@@ -1,13 +1,16 @@
 package au.iris.local
 
 import au.iris.local.audio.OfflineAudioScribe
+import au.iris.local.audio.SilenceAutoStopDetector
 import au.iris.local.audio.VoiceConfirmationDecision
 import au.iris.local.audio.VoiceConfirmationParser
 import au.iris.local.eval.EvalCategory
 import au.iris.local.eval.Phase1EvalRunner
+import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
+import au.iris.local.model.MoonshineVariant
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.model.VoiceModelManager
 import au.iris.local.online.DriveSyncClient
@@ -21,6 +24,10 @@ import au.iris.local.ui.ChatHistoryStore
 import au.iris.local.ui.ChatMessage
 import au.iris.local.ui.ChatRole
 import au.iris.local.ui.ChatSummary
+import au.iris.local.ui.IrisUiState
+import au.iris.local.ui.PendingImageAttachment
+import au.iris.local.ui.PendingOnlineRequest
+import au.iris.local.ui.resetStateForNewChat
 import org.json.JSONArray
 import org.json.JSONObject
 import au.iris.local.ui.theme.IrisThemeOption
@@ -608,5 +615,86 @@ class IrisLocalUnitTest {
         assertEquals(0.0f, floats[0], 0.0001f)
         assertTrue(floats[1] > 0.99f && floats[1] <= 1.0f)
         assertEquals(-1.0f, floats[2], 0.0001f)
+
+        val padded = OfflineAudioScribe.appendTrailingSilence(floats)
+        assertEquals(3 + OfflineAudioScribe.TRAILING_SILENCE_SAMPLES, padded.size)
+        assertEquals(8_000, OfflineAudioScribe.TRAILING_SILENCE_SAMPLES)
+        assertEquals(0.0f, padded.last(), 0.0f)
+    }
+
+    @Test
+    fun silenceAutoStopWaitsForSpeechThenStopsAfterTwoSecondsOfSilence() {
+        val detector = SilenceAutoStopDetector(
+            speechThresholdRms = 0.015f,
+            silenceTimeoutMs = 2_000L,
+        )
+
+        // Initial silence before any speech must never trigger premature stop.
+        assertFalse(detector.onAudioFrame(rms = 0.002f, nowMs = 0L))
+        assertFalse(detector.onAudioFrame(rms = 0.003f, nowMs = 5_000L))
+        assertFalse(detector.hasDetectedSpeech)
+
+        // Speech detected.
+        assertFalse(detector.onAudioFrame(rms = 0.05f, nowMs = 5_500L))
+        assertTrue(detector.hasDetectedSpeech)
+
+        // Silence for 1.5s does not stop yet; resuming speech resets the timer.
+        assertFalse(detector.onAudioFrame(rms = 0.002f, nowMs = 6_000L))
+        assertFalse(detector.onAudioFrame(rms = 0.002f, nowMs = 7_500L))
+        assertFalse(detector.onAudioFrame(rms = 0.04f, nowMs = 7_600L))
+
+        // Continuous 2.0s silence after speech triggers auto-stop.
+        assertFalse(detector.onAudioFrame(rms = 0.002f, nowMs = 8_000L))
+        assertFalse(detector.onAudioFrame(rms = 0.002f, nowMs = 9_999L))
+        assertTrue(detector.onAudioFrame(rms = 0.002f, nowMs = 10_000L))
+    }
+
+    @Test
+    fun newChatStateResetClearsTransientFieldsAndUpdatesActiveId() {
+        val dirtyState = IrisUiState(
+            activeChatId = "old-chat",
+            activeChatCreatedAt = 100L,
+            messages = listOf(
+                ChatMessage(role = ChatRole.USER, text = "Hello"),
+                ChatMessage(role = ChatRole.ASSISTANT, text = "Hi there"),
+            ),
+            isGenerating = true,
+            pendingImage = PendingImageAttachment(filePath = "/tmp/img.jpg", displayName = "img.jpg"),
+            pendingDictationText = "draft dictation",
+            pendingOnlineRequest = PendingOnlineRequest(prompt = "online"),
+            driveFallbackChat = "id" to "{}",
+            statusBanner = "Old error banner",
+            engineState = EngineState.Error("OOM"),
+        )
+
+        val reset = resetStateForNewChat(
+            current = dirtyState,
+            newChatId = "new-chat-123",
+            nowMs = 9_999L,
+        )
+
+        assertEquals("new-chat-123", reset.activeChatId)
+        assertEquals(9_999L, reset.activeChatCreatedAt)
+        assertEquals(1, reset.messages.size)
+        assertEquals(ChatRole.ASSISTANT, reset.messages.first().role)
+        assertFalse(reset.isGenerating)
+        assertNull(reset.pendingImage)
+        assertNull(reset.pendingDictationText)
+        assertNull(reset.pendingOnlineRequest)
+        assertNull(reset.driveFallbackChat)
+        assertNull(reset.statusBanner)
+        assertEquals(EngineState.Idle, reset.engineState)
+    }
+
+    @Test
+    fun moonshineBaseEnInt8IsDefaultAndHasExpectedMetadata() {
+        assertEquals(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2",
+            MoonshineVariant.BASE_EN.downloadUrl,
+        )
+        assertEquals("moonshine-base-en-int8", MoonshineVariant.BASE_EN.dirName)
+        assertEquals(MoonshineVariant.BASE_EN.downloadUrl, VoiceModelManager.MOONSHINE_DOWNLOAD_URL)
+        assertEquals(MoonshineVariant.BASE_EN.dirName, VoiceModelManager.MODEL_DIR_NAME)
+        assertTrue(MoonshineVariant.BASE_EN.minRequiredFreeBytes >= 400L * 1024L * 1024L)
     }
 }

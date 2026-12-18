@@ -143,6 +143,7 @@ import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.ModelStatus
+import au.iris.local.model.MoonshineVariant
 import au.iris.local.model.Sha256Verifier
 import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
@@ -319,6 +320,8 @@ fun IrisLocalApp(
                             modelStatus = state.modelStatus,
                             engineState = state.engineState,
                             voiceModelStatus = state.voiceModelStatus,
+                            selectedVoiceVariant = state.selectedVoiceVariant,
+                            onSelectVoiceVariant = viewModel::selectVoiceVariant,
                             onStartOrResume = { viewModel.startOrResumeModelDownload(allowCellular = false) },
                             onScheduleWifi = viewModel::scheduleWifiBackgroundDownload,
                             onPause = viewModel::pauseModelDownload,
@@ -343,6 +346,7 @@ fun IrisLocalApp(
                             onFontSizeChanged = viewModel::setBodyFontSizeSp,
                             onThinkingChanged = viewModel::setThinkingEnabled,
                             onAutoReadRepliesChanged = viewModel::setAutoReadRepliesAloud,
+                            onPreferGpuBackendChanged = viewModel::setPreferGpuBackend,
                             onSaveGeminiKey = viewModel::saveGeminiApiKey,
                             onAddMemoryFact = viewModel::addMemoryFact,
                             onUpdateMemoryFact = viewModel::updateMemoryFact,
@@ -806,6 +810,7 @@ private fun ChatScreen(
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var exportTargetChat by remember { mutableStateOf<Pair<String?, String>?>(null) }
     var memoryDraftToSave by remember { mutableStateOf<String?>(null) }
+    var lastSeenChatId by rememberSaveable { mutableStateOf(state.activeChatId) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
@@ -878,9 +883,19 @@ private fun ChatScreen(
         }
     }
 
+    LaunchedEffect(state.activeChatId) {
+        if (state.activeChatId != lastSeenChatId) {
+            lastSeenChatId = state.activeChatId
+            inputText = ""
+            listState.scrollToItem(0)
+        }
+    }
+
     LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) {
+        if (state.messages.size > 1) {
             listState.animateScrollToItem(state.messages.lastIndex)
+        } else if (state.messages.size == 1) {
+            listState.scrollToItem(0)
         }
     }
 
@@ -990,24 +1005,38 @@ private fun ChatScreen(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = scribeStatusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = scribeStatusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (state.scribeState is ScribeState.Listening) {
+                        val visualLevel = (state.micLevel * 5f).coerceIn(0.06f, 1f)
+                        LinearProgressIndicator(
+                            progress = { visualLevel },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp),
+                        )
+                    }
                 }
             }
         } else if (state.voiceModelStatus !is VoiceModelStatus.Ready && showVoiceHintBanner) {
@@ -1023,7 +1052,7 @@ private fun ChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Download Moonshine Tiny in Model Setup for 100% offline dictation.",
+                        text = "Download Moonshine Base in Model Setup for 100% offline dictation.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -2284,6 +2313,8 @@ private fun ModelSetupScreen(
     modelStatus: ModelStatus,
     engineState: EngineState,
     voiceModelStatus: VoiceModelStatus,
+    selectedVoiceVariant: MoonshineVariant,
+    onSelectVoiceVariant: (MoonshineVariant) -> Unit,
     onStartOrResume: () -> Unit,
     onScheduleWifi: () -> Unit,
     onPause: () -> Unit,
@@ -2630,7 +2661,7 @@ private fun ModelSetupScreen(
             }
         }
 
-        // Offline Voice Model (Moonshine Tiny)
+        // Offline Voice Model (Moonshine Base / Tiny)
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -2640,12 +2671,12 @@ private fun ModelSetupScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Offline Voice Model (Moonshine Tiny)",
+                    text = "Offline Voice Model (${selectedVoiceVariant.shortName})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Sherpa-ONNX Moonshine Tiny EN INT8 · Licence: MIT",
+                    text = "Sherpa-ONNX ${selectedVoiceVariant.shortName} INT8 · Licence: MIT",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -2653,6 +2684,29 @@ private fun ModelSetupScreen(
                     text = "100% offline speech-to-text on your phone. Loaded only while transcribing and released straight away to protect 8 GB RAM.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MoonshineVariant.entries.forEach { variant ->
+                        FilterChip(
+                            selected = selectedVoiceVariant == variant,
+                            onClick = { onSelectVoiceVariant(variant) },
+                            label = {
+                                Text(
+                                    if (variant == MoonshineVariant.BASE_EN) {
+                                        "Base (Recommended)"
+                                    } else {
+                                        "Tiny (Light)"
+                                    },
+                                )
+                            },
+                            enabled = voiceModelStatus !is VoiceModelStatus.Downloading &&
+                                voiceModelStatus !is VoiceModelStatus.Extracting,
+                        )
+                    }
+                }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
@@ -2681,7 +2735,7 @@ private fun ModelSetupScreen(
                                 if (voiceModelStatus.partialBytes > 0L) {
                                     "Resume voice model download"
                                 } else {
-                                    "Download Moonshine Tiny (~75 MB)"
+                                    "Download ${selectedVoiceVariant.shortName} (${selectedVoiceVariant.approxSizeLabel})"
                                 },
                             )
                         }
@@ -2813,6 +2867,7 @@ private fun SettingsAndEvalScreen(
     onFontSizeChanged: (Int) -> Unit,
     onThinkingChanged: (Boolean) -> Unit,
     onAutoReadRepliesChanged: (Boolean) -> Unit,
+    onPreferGpuBackendChanged: (Boolean) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
     onAddMemoryFact: (String) -> Unit,
     onUpdateMemoryFact: (String, String, Boolean) -> Unit,
@@ -2997,6 +3052,45 @@ private fun SettingsAndEvalScreen(
                     enabled = !state.prefs.lowEnergyMode,
                     onCheckedChange = onThinkingChanged,
                 )
+            }
+        }
+
+        // Execution backend (GPU vs CPU-only for screenshot/multitask stability)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Execution backend",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "GPU (OpenCL) is faster. Choose CPU only if you want zero GPU contention while taking screenshots or multitasking on 8 GB phones. Idle models unload automatically after 3 minutes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = state.prefs.preferGpuBackend,
+                        onClick = { onPreferGpuBackendChanged(true) },
+                        label = { Text("GPU (OpenCL)") },
+                    )
+                    FilterChip(
+                        selected = !state.prefs.preferGpuBackend,
+                        onClick = { onPreferGpuBackendChanged(false) },
+                        label = { Text("CPU only (no GPU freezes)") },
+                    )
+                }
             }
         }
 

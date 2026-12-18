@@ -14,10 +14,12 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -61,6 +63,9 @@ class LocalLlmManager(
     private var loadedSystemPrompt: String? = null
     private var loadedThinkingEnabled: Boolean = false
     private var activeBackendLabel: String = "Unloaded"
+    private var idleUnloadJob: Job? = null
+    @Volatile
+    var onEngineUnloaded: (() -> Unit)? = null
 
     init {
         try {
@@ -76,7 +81,8 @@ class LocalLlmManager(
         thinkingEnabled: Boolean,
         preferGpu: Boolean = true,
     ): EngineState = withContext(engineDispatcher) {
-        streamMutex.withLock {
+        idleUnloadJob?.cancel()
+        val state = streamMutex.withLock {
             lifecycleMutex.withLock {
                 ensureLoadedLocked(
                     modelPath = modelPath,
@@ -86,6 +92,10 @@ class LocalLlmManager(
                 )
             }
         }
+        if (state is EngineState.Ready) {
+            scheduleIdleUnload()
+        }
+        state
     }
 
     private fun ensureLoadedLocked(
@@ -99,8 +109,10 @@ class LocalLlmManager(
             return EngineState.Error("Model file is missing from storage.")
         }
 
+        val backendMatches = if (preferGpu) true else !activeBackendLabel.startsWith("GPU")
         if (engine != null &&
             loadedModelPath == modelPath &&
+            backendMatches &&
             conversation?.isAlive == true &&
             loadedSystemPrompt == systemPrompt &&
             loadedThinkingEnabled == thinkingEnabled
@@ -108,7 +120,7 @@ class LocalLlmManager(
             return EngineState.Ready(modelPath, activeBackendLabel)
         }
 
-        if (engine != null && loadedModelPath == modelPath) {
+        if (engine != null && loadedModelPath == modelPath && backendMatches) {
             recreateConversationLocked(systemPrompt, thinkingEnabled)
             return EngineState.Ready(modelPath, activeBackendLabel)
         }
@@ -273,7 +285,9 @@ class LocalLlmManager(
         thinkingEnabled: Boolean,
         lowEnergyMode: Boolean,
         imagePath: String? = null,
+        preferGpu: Boolean = true,
     ): Flow<LlmChunk> = flow {
+        idleUnloadJob?.cancel()
         streamMutex.withLock {
             val effectiveThinking = thinkingEnabled && !lowEnergyMode
             val state = lifecycleMutex.withLock {
@@ -281,7 +295,7 @@ class LocalLlmManager(
                     modelPath = modelPath,
                     systemPrompt = systemPrompt,
                     thinkingEnabled = effectiveThinking,
-                    preferGpu = !activeBackendLabel.startsWith("CPU"),
+                    preferGpu = preferGpu,
                 )
             }
             if (state is EngineState.Error) {
@@ -382,6 +396,10 @@ class LocalLlmManager(
                     throw lastError
                 }
                 throw t
+            } finally {
+                if (engine != null) {
+                    scheduleIdleUnload()
+                }
             }
         }
     }.flowOn(engineDispatcher)
@@ -478,7 +496,28 @@ class LocalLlmManager(
         }
     }
 
+    private fun scheduleIdleUnload() {
+        idleUnloadJob?.cancel()
+        idleUnloadJob = scope.launch {
+            delay(IDLE_UNLOAD_TIMEOUT_MS)
+            var unloaded = false
+            streamMutex.withLock {
+                lifecycleMutex.withLock {
+                    if (engine != null) {
+                        releaseLocked()
+                        unloaded = true
+                    }
+                }
+            }
+            if (unloaded) {
+                onEngineUnloaded?.invoke()
+            }
+        }
+    }
+
     private fun releaseLocked() {
+        idleUnloadJob?.cancel()
+        idleUnloadJob = null
         try {
             conversation?.let { conv ->
                 if (conv.isAlive) {
@@ -530,5 +569,6 @@ class LocalLlmManager(
 
     companion object {
         const val DEFAULT_MAX_NUM_TOKENS = 4096
+        const val IDLE_UNLOAD_TIMEOUT_MS = 3L * 60L * 1000L
     }
 }
