@@ -1,14 +1,16 @@
 package au.iris.local.tools
 
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Zero-dependency offline parser for .docx, .xlsx, .epub, and .zip files
- * using java.util.zip.ZipInputStream and org.xmlpull.v1.XmlPullParser.
+ * using java.util.zip.ZipInputStream and javax.xml.parsers.DocumentBuilderFactory.
  */
 object UniversalFileParser {
     const val ZIP_MAX_EXTRACTED_CHARS = 2 * 1024 * 1024 // 2 MB zip-bomb safety cap
@@ -123,138 +125,111 @@ object UniversalFileParser {
     }
 
     internal fun extractDocxXmlText(xmlStream: InputStream): String {
-        val parser = newXmlParser(xmlStream)
+        val doc = parseXmlDocument(xmlStream)
         val sb = StringBuilder()
-        var inTextNode = false
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> {
-                    val localName = parser.name.substringAfterLast(':')
-                    if (localName == "t") {
-                        inTextNode = true
-                    } else if (localName == "tab") {
-                        sb.append(' ')
-                    } else if (localName == "br") {
-                        sb.append('\n')
-                    }
-                }
-                XmlPullParser.TEXT -> {
-                    if (inTextNode) {
-                        sb.append(parser.text.orEmpty())
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    val localName = parser.name.substringAfterLast(':')
-                    if (localName == "t") {
-                        inTextNode = false
-                    } else if (localName == "p") {
-                        sb.append('\n')
-                    }
-                }
-            }
-            event = parser.next()
-        }
+        walkDocxNode(doc.documentElement, sb)
         return sb.toString().trim()
     }
 
-    private fun extractXlsxSharedStrings(xmlStream: InputStream): List<String> {
-        val parser = newXmlParser(xmlStream)
-        val strings = mutableListOf<String>()
-        var inSi = false
-        var inT = false
-        val current = StringBuilder()
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> {
-                    val name = parser.name.substringAfterLast(':')
-                    if (name == "si") {
-                        inSi = true
-                        current.clear()
-                    } else if (inSi && name == "t") {
-                        inT = true
-                    }
-                }
-                XmlPullParser.TEXT -> {
-                    if (inSi && inT) current.append(parser.text.orEmpty())
-                }
-                XmlPullParser.END_TAG -> {
-                    val name = parser.name.substringAfterLast(':')
-                    if (name == "t") {
-                        inT = false
-                    } else if (name == "si") {
-                        inSi = false
-                        strings.add(current.toString())
-                    }
-                }
+    private fun walkDocxNode(node: Node?, sb: StringBuilder) {
+        if (node == null) return
+        val localName = node.nodeName.substringAfterLast(':')
+        when (localName) {
+            "t" -> {
+                sb.append(node.textContent.orEmpty())
+                return
             }
-            event = parser.next()
+            "tab" -> {
+                sb.append(' ')
+                return
+            }
+            "br" -> {
+                sb.append('\n')
+                return
+            }
+        }
+        val children = node.childNodes
+        for (i in 0 until children.length) {
+            walkDocxNode(children.item(i), sb)
+        }
+        if (localName == "p") {
+            sb.append('\n')
+        }
+    }
+
+    private fun extractXlsxSharedStrings(xmlStream: InputStream): List<String> {
+        val doc = parseXmlDocument(xmlStream)
+        val strings = mutableListOf<String>()
+        val siNodes = doc.getElementsByTagName("*")
+        for (i in 0 until siNodes.length) {
+            val item = siNodes.item(i)
+            if (item.nodeName.substringAfterLast(':') == "si") {
+                val buf = StringBuilder()
+                collectTextNodesByTag(item, "t", buf)
+                strings.add(buf.toString())
+            }
         }
         return strings
     }
 
-    private fun extractXlsxSheetText(xmlStream: InputStream, sharedStrings: List<String>): String {
-        val parser = newXmlParser(xmlStream)
-        val sb = StringBuilder()
-        val rowCells = mutableListOf<String>()
-        var cellType = ""
-        var inValue = false
-        val valBuf = StringBuilder()
+    private fun collectTextNodesByTag(node: Node?, targetTag: String, out: StringBuilder) {
+        if (node == null) return
+        if (node.nodeName.substringAfterLast(':') == targetTag) {
+            out.append(node.textContent.orEmpty())
+            return
+        }
+        val children = node.childNodes
+        for (i in 0 until children.length) {
+            collectTextNodesByTag(children.item(i), targetTag, out)
+        }
+    }
 
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> {
-                    val name = parser.name.substringAfterLast(':')
-                    when (name) {
-                        "row" -> rowCells.clear()
-                        "c" -> {
-                            cellType = parser.getAttributeValue(null, "t").orEmpty()
-                        }
-                        "v", "t" -> {
-                            inValue = true
-                            valBuf.clear()
-                        }
+    private fun extractXlsxSheetText(xmlStream: InputStream, sharedStrings: List<String>): String {
+        val doc = parseXmlDocument(xmlStream)
+        val sb = StringBuilder()
+        val allNodes = doc.getElementsByTagName("*")
+        for (i in 0 until allNodes.length) {
+            val rowNode = allNodes.item(i)
+            if (rowNode.nodeName.substringAfterLast(':') != "row") continue
+            val rowCells = mutableListOf<String>()
+            val children = rowNode.childNodes
+            for (j in 0 until children.length) {
+                val cell = children.item(j) as? Element ?: continue
+                if (cell.nodeName.substringAfterLast(':') != "c") continue
+                val cellType = cell.getAttribute("t")
+                val rawBuf = StringBuilder()
+                val cellChildren = cell.childNodes
+                for (k in 0 until cellChildren.length) {
+                    val child = cellChildren.item(k)
+                    val childName = child.nodeName.substringAfterLast(':')
+                    if (childName == "v" || childName == "t") {
+                        rawBuf.append(child.textContent.orEmpty())
                     }
                 }
-                XmlPullParser.TEXT -> {
-                    if (inValue) valBuf.append(parser.text.orEmpty())
+                val raw = rawBuf.toString().trim()
+                val resolved = if (cellType == "s") {
+                    val idx = raw.toIntOrNull()
+                    if (idx != null && idx in sharedStrings.indices) sharedStrings[idx] else raw
+                } else {
+                    raw
                 }
-                XmlPullParser.END_TAG -> {
-                    val name = parser.name.substringAfterLast(':')
-                    when (name) {
-                        "v", "t" -> {
-                            inValue = false
-                            val raw = valBuf.toString().trim()
-                            val resolved = if (cellType == "s") {
-                                val idx = raw.toIntOrNull()
-                                if (idx != null && idx in sharedStrings.indices) sharedStrings[idx] else raw
-                            } else {
-                                raw
-                            }
-                            if (resolved.isNotEmpty()) rowCells.add(resolved)
-                        }
-                        "row" -> {
-                            if (rowCells.isNotEmpty()) {
-                                sb.appendLine(rowCells.joinToString(" | "))
-                            }
-                        }
-                    }
-                }
+                if (resolved.isNotEmpty()) rowCells.add(resolved)
             }
-            event = parser.next()
+            if (rowCells.isNotEmpty()) {
+                sb.appendLine(rowCells.joinToString(" | "))
+            }
         }
         return sb.toString().trim()
     }
 
-    private fun newXmlParser(input: InputStream): XmlPullParser {
-        val factory = XmlPullParserFactory.newInstance().apply {
+    private fun parseXmlDocument(input: InputStream): Document {
+        val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         }
-        return factory.newPullParser().apply {
-            setInput(input, Charsets.UTF_8.name())
-        }
+        return factory.newDocumentBuilder().parse(input)
     }
 
     private fun readBoundedEntryBytes(zis: ZipInputStream, maxBytes: Int): ByteArray {
