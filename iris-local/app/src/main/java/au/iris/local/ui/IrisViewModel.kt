@@ -34,6 +34,11 @@ import au.iris.local.companion.MoodCheckIn
 import au.iris.local.companion.MoodCheckInStore
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
+import au.iris.local.companion.cancelWatchQuickActionNotification
+import au.iris.local.companion.postWatchQuickActionNotification
+import au.iris.local.companion.requestPauseTileRefresh
+import au.iris.local.games.CalmFlashcardsStore
+import au.iris.local.games.FlashcardDeck
 import au.iris.local.briefing.ActRenewalTemplate
 import au.iris.local.briefing.CrossAppRoutineEngine
 import au.iris.local.briefing.CrossAppRoutinePlan
@@ -76,8 +81,11 @@ import au.iris.local.life.AboutMeProfile
 import au.iris.local.life.AboutMeStore
 import au.iris.local.life.MealPlanEntry
 import au.iris.local.life.PersonNote
+import au.iris.local.life.SavedPlace
+import au.iris.local.life.SavedPlacesStore
 import au.iris.local.life.ShoppingAndMealStore
 import au.iris.local.life.ShoppingItem
+import au.iris.local.life.TravelMode
 import au.iris.local.life.SmsCompanion
 import au.iris.local.life.SmsDraftPreview
 import au.iris.local.life.SmsReadResult
@@ -287,6 +295,8 @@ data class IrisUiState(
     val videoTrimBusy: Boolean = false,
     val videoTrimStatus: String? = null,
     val personalEvalReport: EvalSuiteReport? = null,
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    val flashcardDecks: List<FlashcardDeck> = emptyList(),
 )
 
 data class PendingStudioGenerativeRequest(
@@ -356,6 +366,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val moodCheckInStore = MoodCheckInStore(application)
     private val shoppingAndMealStore = ShoppingAndMealStore(application)
     private val aboutMeStore = AboutMeStore(application)
+    private val savedPlacesStore = SavedPlacesStore(application)
+    private val calmFlashcardsStore = CalmFlashcardsStore(application)
     private val usageTracker = FreeTierUsageTracker(application)
     private val proposalStore = ImprovementProposalStore(application)
     private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
@@ -411,6 +423,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             studioSavedPresets = StudioPresetStore.loadPresets(getApplication()),
             activityLog = activityLogStore.loadAll(),
             moodCheckIns = moodCheckInStore.loadAll(),
+            savedPlaces = savedPlacesStore.loadAll(),
+            flashcardDecks = calmFlashcardsStore.loadDecks(),
         )
     }
 
@@ -1338,7 +1352,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val messages = if (isActive) {
             state.messages
         } else {
-            chatId?.let { chatHistoryStore.loadChat(it) } ?: emptyList()
+            chatHistoryStore.loadChat(chatId)
         }
         val summary = if (!isActive) {
             state.chatArchive.firstOrNull { it.id == chatId }
@@ -3713,6 +3727,53 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         voiceSpeaker.release()
         llmManager.shutdown()
         super.onCleared()
+    }
+
+    fun setEmbeddingModelPath(path: String) {
+        securePrefs.saveEmbeddingModelPath(path)
+        _uiState.update { it.copy(prefs = securePrefs.loadPreferences()) }
+    }
+
+    fun setWatchQuickActionsEnabled(enabled: Boolean) {
+        securePrefs.saveWatchQuickActionsEnabled(enabled)
+        _uiState.update { it.copy(prefs = securePrefs.loadPreferences()) }
+        val app = getApplication<Application>()
+        if (enabled) {
+            postWatchQuickActionNotification(app)
+        } else {
+            cancelWatchQuickActionNotification(app)
+        }
+        requestPauseTileRefresh(app)
+    }
+
+    fun addSavedPlace(
+        label: String,
+        addressOrQuery: String,
+        category: String = "Personal",
+        preferredMode: TravelMode = TravelMode.DRIVING,
+    ) {
+        val updated = savedPlacesStore.addPlace(label, addressOrQuery, category, preferredMode)
+        _uiState.update { it.copy(savedPlaces = updated) }
+    }
+
+    fun deleteSavedPlace(id: String) {
+        val updated = savedPlacesStore.deletePlace(id)
+        _uiState.update { it.copy(savedPlaces = updated) }
+    }
+
+    fun addFlashcardDeck(title: String) {
+        val updated = calmFlashcardsStore.addDeck(title)
+        _uiState.update { it.copy(flashcardDecks = updated) }
+    }
+
+    fun addFlashcard(deckId: String, front: String, back: String) {
+        val updated = calmFlashcardsStore.addCard(deckId, front, back)
+        _uiState.update { it.copy(flashcardDecks = updated) }
+    }
+
+    fun reviewFlashcard(deckId: String, cardId: String, gotIt: Boolean) {
+        val updated = calmFlashcardsStore.reviewCard(deckId, cardId, gotIt)
+        _uiState.update { it.copy(flashcardDecks = updated) }
     }
 
     companion object {

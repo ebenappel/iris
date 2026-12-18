@@ -27,6 +27,8 @@ data class UserPreferences(
     val quietHoursStartHour: Int = 22,
     val quietHoursEndHour: Int = 7,
     val dailySuggestionCap: Int = 3,
+    val embeddingModelPath: String = "",
+    val watchQuickActionsEnabled: Boolean = false,
 )
 
 class SecurePrefs(context: Context) {
@@ -92,6 +94,8 @@ class SecurePrefs(context: Context) {
         val quietHoursStartHour = regularPrefs.getInt(KEY_QUIET_HOURS_START, 22).coerceIn(0, 23)
         val quietHoursEndHour = regularPrefs.getInt(KEY_QUIET_HOURS_END, 7).coerceIn(0, 23)
         val dailySuggestionCap = regularPrefs.getInt(KEY_DAILY_SUGGESTION_CAP, 3).coerceIn(0, 10)
+        val embeddingModelPath = regularPrefs.getString(KEY_EMBEDDING_MODEL_PATH, "").orEmpty().trim()
+        val watchQuickActionsEnabled = regularPrefs.getBoolean(KEY_WATCH_QUICK_ACTIONS, false)
         return UserPreferences(
             themeOption = theme,
             bodyFontSizeSp = fontSize,
@@ -113,6 +117,8 @@ class SecurePrefs(context: Context) {
             quietHoursStartHour = quietHoursStartHour,
             quietHoursEndHour = quietHoursEndHour,
             dailySuggestionCap = dailySuggestionCap,
+            embeddingModelPath = embeddingModelPath,
+            watchQuickActionsEnabled = watchQuickActionsEnabled,
         )
     }
 
@@ -242,6 +248,14 @@ class SecurePrefs(context: Context) {
         regularPrefs.edit().putInt(KEY_DAILY_SUGGESTION_CAP, cap.coerceIn(0, 10)).apply()
     }
 
+    fun saveEmbeddingModelPath(path: String) {
+        regularPrefs.edit().putString(KEY_EMBEDDING_MODEL_PATH, path.trim()).apply()
+    }
+
+    fun saveWatchQuickActionsEnabled(enabled: Boolean) {
+        regularPrefs.edit().putBoolean(KEY_WATCH_QUICK_ACTIONS, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_GENERAL = "iris_local_prefs"
         private const val PREFS_SECURE = "iris_local_secure_prefs"
@@ -264,5 +278,7 @@ class SecurePrefs(context: Context) {
         private const val KEY_QUIET_HOURS_START = "quiet_hours_start_hour"
         private const val KEY_QUIET_HOURS_END = "quiet_hours_end_hour"
         private const val KEY_DAILY_SUGGESTION_CAP = "daily_suggestion_cap"
+        private const val KEY_EMBEDDING_MODEL_PATH = "embedding_model_path"
+        private const val KEY_WATCH_QUICK_ACTIONS = "watch_quick_actions_enabled"
     }
 }

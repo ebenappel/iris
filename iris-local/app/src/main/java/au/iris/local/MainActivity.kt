@@ -47,5 +47,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_DICTATE = "dictate"
         const val ACTION_NOTES = "notes"
         const val ACTION_GROUNDING = "grounding"
+        const val ACTION_BRIEFING = "briefing"
     }
 }
