@@ -50,12 +50,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -71,7 +73,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -152,7 +153,9 @@ import au.iris.local.model.VoiceModelStatus
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalToolAction
+import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisThemeOption
@@ -302,6 +305,8 @@ fun IrisLocalApp(
                             onAttachImage = viewModel::attachImageFromUri,
                             onToggleFineText = viewModel::togglePendingImageFineText,
                             onClearPendingImage = viewModel::clearPendingImage,
+                            onAttachDocument = viewModel::attachDocumentFromUri,
+                            onClearPendingDocument = viewModel::clearPendingDocument,
                             onStopGenerating = viewModel::stopGenerating,
                             onNewChat = viewModel::startNewChat,
                             onOpenChat = viewModel::openArchivedChat,
@@ -322,6 +327,7 @@ fun IrisLocalApp(
                             onConsumePendingDictation = viewModel::clearPendingDictationText,
                             onTranslateText = viewModel::translateTextOffline,
                             onToggleSpeakMessage = viewModel::toggleSpeakMessage,
+                            onStopSpeaking = viewModel::stopSpeaking,
                             onConfirmToolAction = viewModel::confirmPendingToolAction,
                             onCancelToolAction = viewModel::cancelPendingToolAction,
                             onHandleVoiceConfirmation = viewModel::handleVoiceConfirmation,
@@ -825,6 +831,8 @@ private fun ChatScreen(
     onAttachImage: (Uri, String?) -> Unit,
     onToggleFineText: () -> Unit,
     onClearPendingImage: () -> Unit,
+    onAttachDocument: (Uri) -> Unit,
+    onClearPendingDocument: () -> Unit,
     onStopGenerating: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -843,6 +851,7 @@ private fun ChatScreen(
     onConsumePendingDictation: () -> Unit,
     onTranslateText: (String, String) -> Unit,
     onToggleSpeakMessage: (ChatMessage) -> Unit,
+    onStopSpeaking: () -> Unit,
     onConfirmToolAction: () -> Unit,
     onCancelToolAction: () -> Unit,
     onHandleVoiceConfirmation: (String) -> Boolean,
@@ -880,6 +889,14 @@ private fun ChatScreen(
     ) { uri ->
         if (uri != null) {
             onAttachImage(uri, null)
+        }
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onAttachDocument(uri)
         }
     }
 
@@ -1188,6 +1205,53 @@ private fun ChatScreen(
             }
         }
 
+        if (state.isSpeaking) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Reading aloud...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    FilledTonalButton(
+                        onClick = onStopSpeaking,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Stop speaking")
+                    }
+                }
+            }
+        }
+
+        if (state.isPreparingDocument || state.pendingDocument != null) {
+            PendingDocumentStrip(
+                document = state.pendingDocument,
+                isPreparing = state.isPreparingDocument,
+                isGenerating = state.isGenerating,
+                onSummariseClick = {
+                    val prompt = inputText.trim().ifEmpty { "Summarise this document clearly." }
+                    inputText = ""
+                    onSendMessage(prompt)
+                },
+                onRemove = onClearPendingDocument,
+            )
+        }
+
         if (state.isPreparingImage || state.pendingImage != null) {
             PendingAttachmentStrip(
                 attachment = state.pendingImage,
@@ -1253,12 +1317,23 @@ private fun ChatScreen(
         ) {
             IconButton(
                 onClick = { showPhotoSourceSheet = true },
-                enabled = !state.isGenerating && !state.isPreparingImage && state.scribeState is ScribeState.Idle,
+                enabled = !state.isGenerating && !state.isPreparingImage && !state.isPreparingDocument && state.scribeState is ScribeState.Idle,
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.AddAPhoto,
                     contentDescription = "Add photo",
+                )
+            }
+
+            IconButton(
+                onClick = { documentPickerLauncher.launch(LocalDocumentReader.SUPPORTED_MIME_TYPES) },
+                enabled = !state.isGenerating && !state.isPreparingImage && !state.isPreparingDocument && state.scribeState is ScribeState.Idle,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Description,
+                    contentDescription = "Attach document",
                 )
             }
 
@@ -1344,8 +1419,9 @@ private fun ChatScreen(
                         inputText = ""
                         onSendMessage(toSend)
                     },
-                    enabled = (inputText.isNotBlank() || state.pendingImage != null) &&
+                    enabled = (inputText.isNotBlank() || state.pendingImage != null || state.pendingDocument != null) &&
                         !state.isPreparingImage &&
+                        !state.isPreparingDocument &&
                         state.scribeState is ScribeState.Idle,
                     modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 56.dp),
                 ) {
@@ -1452,6 +1528,84 @@ private fun ChatScreen(
             imagePath = activePreviewPath,
             onDismiss = { previewImagePath = null },
         )
+    }
+}
+
+@Composable
+private fun PendingDocumentStrip(
+    document: PendingDocumentAttachment?,
+    isPreparing: Boolean,
+    isGenerating: Boolean,
+    onSummariseClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isPreparing && document == null) {
+                Text(
+                    text = "Reading document...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (document != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = document.fileName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (document.renderedImagePath != null) {
+                            val pageLabel = if (document.pageCount == 1) "1 page" else "${document.pageCount} pages"
+                            Text(
+                                text = "PDF ($pageLabel · Page 1 preview)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = onSummariseClick,
+                        enabled = !isPreparing && !isGenerating,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Summarise")
+                    }
+                    IconButton(
+                        onClick = onRemove,
+                        enabled = !isGenerating,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Remove document",
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2568,7 +2722,7 @@ private fun ChatMessageCard(
                                         imageVector = if (isSpeakingThisMessage) {
                                             Icons.Default.Stop
                                         } else {
-                                            Icons.Default.VolumeUp
+                                            Icons.AutoMirrored.Filled.VolumeUp
                                         },
                                         contentDescription = if (isSpeakingThisMessage) {
                                             "Stop speaking"
