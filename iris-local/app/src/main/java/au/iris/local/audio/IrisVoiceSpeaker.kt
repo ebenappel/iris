@@ -67,9 +67,9 @@ class IrisVoiceSpeaker(context: Context) {
         if (auResult == TextToSpeech.LANG_MISSING_DATA ||
             auResult == TextToSpeech.LANG_NOT_SUPPORTED
         ) {
-            val enResult = engine.setLanguage(Locale.ENGLISH)
-            if (enResult == TextToSpeech.LANG_MISSING_DATA ||
-                enResult == TextToSpeech.LANG_NOT_SUPPORTED
+            val ukResult = engine.setLanguage(Locale.UK)
+            if (ukResult == TextToSpeech.LANG_MISSING_DATA ||
+                ukResult == TextToSpeech.LANG_NOT_SUPPORTED
             ) {
                 Locale.getDefault().let { engine.setLanguage(it) }
             }
@@ -80,7 +80,7 @@ class IrisVoiceSpeaker(context: Context) {
 
     fun speak(text: String, messageId: String? = null) {
         if (isReleased) return
-        val cleaned = text.trim()
+        val cleaned = stripMarkdownForSpeech(text)
         if (cleaned.isEmpty()) return
 
         if (!isReady) {
@@ -122,5 +122,31 @@ class IrisVoiceSpeaker(context: Context) {
 
     companion object {
         const val CALM_SPEECH_RATE = 0.95f
+
+        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+        private val CODE_FENCE_REGEX = Regex("```[a-zA-Z0-9_-]*")
+        private val HEADING_REGEX = Regex("(?m)^\\s{0,3}#{1,6}\\s*")
+        private val BULLET_REGEX = Regex("(?m)^\\s*[-*•+]\\s+")
+        private val EMPHASIS_UNDERSCORE_REGEX = Regex("(?<=^|\\s)_([^_]+)_(?=\\s|[.,!?;:]|$)")
+
+        fun stripMarkdownForSpeech(text: String): String {
+            if (text.isBlank()) return ""
+            return text
+                .replace("\r\n", "\n")
+                .replace('\r', '\n')
+                .replace(MARKDOWN_LINK_REGEX, "$1")
+                .replace(CODE_FENCE_REGEX, "")
+                .replace("`", "")
+                .replace(HEADING_REGEX, "")
+                .replace(BULLET_REGEX, "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("*", "")
+                .replace(EMPHASIS_UNDERSCORE_REGEX, "$1")
+                .lines()
+                .joinToString("\n") { it.replace(Regex("\\s+"), " ").trim() }
+                .replace(Regex("\n{2,}"), "\n")
+                .trim()
+        }
     }
 }

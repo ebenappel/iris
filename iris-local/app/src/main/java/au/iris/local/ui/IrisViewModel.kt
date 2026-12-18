@@ -29,12 +29,14 @@ import au.iris.local.security.MemoryStore
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderReceiver
 import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolExecutor
 import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
 import au.iris.local.ui.theme.IrisThemeOption
@@ -107,6 +109,8 @@ data class IrisUiState(
     val isGenerating: Boolean = false,
     val isPreparingImage: Boolean = false,
     val pendingImage: PendingImageAttachment? = null,
+    val isPreparingDocument: Boolean = false,
+    val pendingDocument: PendingDocumentAttachment? = null,
     val isSyncingDrive: Boolean = false,
     val driveFallbackChat: Pair<String, String>? = null,
     val pendingOnlineRequest: PendingOnlineRequest? = null,
@@ -121,6 +125,7 @@ data class IrisUiState(
     val pendingDictationText: String? = null,
     val isSpeaking: Boolean = false,
     val speakingMessageId: String? = null,
+    val autoReadReplies: Boolean = false,
     val pendingToolAction: LocalToolAction? = null,
     val quickNotes: List<QuickNote> = emptyList(),
     val localReminders: List<LocalReminder> = emptyList(),
@@ -146,6 +151,8 @@ internal fun resetStateForNewChat(
         messages = defaultWelcomeMessages(),
         isGenerating = false,
         pendingImage = null,
+        isPreparingDocument = false,
+        pendingDocument = null,
         pendingDictationText = null,
         pendingOnlineRequest = null,
         pendingToolAction = null,
@@ -206,6 +213,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             memoryItems = memoryStore.loadAll(),
             quickNotes = quickNoteStore.loadAll(),
             localReminders = localReminderStore.loadAll(),
+            autoReadReplies = prefs.autoReadRepliesAloud,
         )
     }
 
@@ -366,7 +374,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             voiceSpeaker.stop()
         }
         _uiState.update { state ->
-            state.copy(prefs = state.prefs.copy(autoReadRepliesAloud = enabled))
+            state.copy(
+                prefs = state.prefs.copy(autoReadRepliesAloud = enabled),
+                autoReadReplies = enabled,
+            )
         }
     }
 
@@ -708,22 +719,69 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun attachDocumentFromUri(uri: Uri) {
+        if (_uiState.value.isPreparingDocument || _uiState.value.isGenerating) return
+        val previous = _uiState.value.pendingDocument
+        _uiState.update { it.copy(isPreparingDocument = true, statusBanner = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                LocalDocumentReader.readFromUri(getApplication(), uri)
+            }
+            result.onSuccess { doc ->
+                withContext(Dispatchers.IO) {
+                    LocalDocumentReader.deleteTempRenderedFile(previous?.renderedImagePath)
+                }
+                _uiState.update {
+                    it.copy(
+                        isPreparingDocument = false,
+                        pendingDocument = doc,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isPreparingDocument = false,
+                        statusBanner = "Could not read that document: ${err.message ?: "unknown error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPendingDocument() {
+        val current = _uiState.value.pendingDocument ?: return
+        _uiState.update { it.copy(pendingDocument = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalDocumentReader.deleteTempRenderedFile(current.renderedImagePath)
+        }
+    }
+
     private fun deleteTempFileQuietly(path: String?) {
         if (path.isNullOrBlank()) return
         runCatching { java.io.File(path).delete() }
     }
 
     fun sendLocalMessage(rawInput: String) {
-        if (_uiState.value.isGenerating || _uiState.value.isPreparingImage) return
+        if (_uiState.value.isGenerating || _uiState.value.isPreparingImage || _uiState.value.isPreparingDocument) return
         val attachment = _uiState.value.pendingImage
+        val docAttachment = _uiState.value.pendingDocument
         val rawTrimmed = rawInput.trim()
-        if (rawTrimmed.isEmpty() && attachment == null) return
-        val input = rawTrimmed.ifEmpty { DEFAULT_IMAGE_PROMPT }
+        if (rawTrimmed.isEmpty() && attachment == null && docAttachment == null) return
+        val input = when {
+            rawTrimmed.isNotEmpty() -> rawTrimmed
+            docAttachment != null -> DEFAULT_DOCUMENT_PROMPT
+            else -> DEFAULT_IMAGE_PROMPT
+        }
+        val displayUserText = if (docAttachment != null) {
+            "$input\n\n[Document: ${docAttachment.fileName}]"
+        } else {
+            input
+        }
 
         val lowEnergy = _uiState.value.prefs.lowEnergyMode
         val userMsg = ChatMessage(
             role = ChatRole.USER,
-            text = input,
+            text = displayUserText,
             sourcePromptForOnline = input,
             imageFileName = attachment?.fileName,
             sourceImageFileNameForOnline = attachment?.fileName,
@@ -735,9 +793,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 deleteTempFileQuietly(attachment.tempCameraFilePath)
             }
         }
+        if (docAttachment != null) {
+            _uiState.update { it.copy(pendingDocument = null) }
+        }
 
         val safety = PromptPolicy.evaluateSafetyBoundary(input)
         if (safety.blocked && safety.safeResponse != null) {
+            LocalDocumentReader.deleteTempRenderedFile(docAttachment?.renderedImagePath)
             val guardReply = ChatMessage(
                 role = ChatRole.ASSISTANT,
                 text = safety.safeResponse,
@@ -750,7 +812,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (attachment == null) {
+        if (attachment == null && docAttachment == null) {
             val toolAction = LocalToolParser.parse(input)
             if (toolAction != null) {
                 _uiState.update { state ->
@@ -766,6 +828,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
         val ready = _uiState.value.modelStatus as? ModelStatus.Ready
         if (ready == null) {
+            LocalDocumentReader.deleteTempRenderedFile(docAttachment?.renderedImagePath)
             val notice = ChatMessage(
                 role = ChatRole.NOTICE,
                 text = "Gemma 4 E2B is not installed yet. Open Model Setup to download over Wi-Fi or import a .litertlm file from Downloads. You can also tap Ask Gemini (online) below if you saved an API key.",
@@ -806,8 +869,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     maxResults = 2,
                 )
             }
-            val promptForModel = if (recallSnippets.isEmpty()) {
+            val basePrompt = if (docAttachment?.extractedText != null) {
+                buildString {
+                    appendLine(docAttachment.extractedText)
+                    appendLine()
+                    append("User request: ").append(input)
+                }
+            } else {
                 input
+            }
+            val promptForModel = if (recallSnippets.isEmpty()) {
+                basePrompt
             } else {
                 buildString {
                     appendLine("[Context from earlier archived chats:")
@@ -816,9 +888,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     appendLine("]")
                     appendLine()
-                    append("User: ").append(input)
+                    append("User: ").append(basePrompt)
                 }
             }
+            val effectiveImagePath = docAttachment?.renderedImagePath ?: attachment?.filePath
             val textBuffer = StringBuilder()
             val thoughtBuffer = StringBuilder()
             var backendUsed = "On-device"
@@ -832,7 +905,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     systemPrompt = systemPrompt,
                     thinkingEnabled = thinking,
                     lowEnergyMode = lowEnergy,
-                    imagePath = attachment?.filePath,
+                    imagePath = effectiveImagePath,
                     preferGpu = _uiState.value.prefs.preferGpuBackend,
                 ).collect { chunk ->
                     textBuffer.append(chunk.textDelta)
@@ -902,6 +975,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 persistActiveChatAsync()
+            } finally {
+                LocalDocumentReader.deleteTempRenderedFile(docAttachment?.renderedImagePath)
             }
         }
     }
@@ -918,6 +993,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun startNewChat() {
         stopGenerating()
         clearPendingImage()
+        clearPendingDocument()
         val currentState = _uiState.value
         val hasUserMessage = currentState.messages.any { it.role == ChatRole.USER }
         val alreadyArchived = currentState.chatArchive.any { it.id == currentState.activeChatId }
@@ -1687,6 +1763,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         generationJob?.cancel()
         audioScribe.cancel()
+        LocalDocumentReader.deleteTempRenderedFile(_uiState.value.pendingDocument?.renderedImagePath)
         voiceSpeaker.release()
         llmManager.shutdown()
         super.onCleared()
@@ -1694,5 +1771,6 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val DEFAULT_IMAGE_PROMPT = "Describe this image clearly."
+        const val DEFAULT_DOCUMENT_PROMPT = "Summarise this document clearly."
     }
 }

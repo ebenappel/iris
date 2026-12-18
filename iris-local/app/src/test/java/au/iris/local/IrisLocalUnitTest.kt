@@ -1,5 +1,6 @@
 package au.iris.local
 
+import au.iris.local.audio.IrisVoiceSpeaker
 import au.iris.local.audio.OfflineAudioScribe
 import au.iris.local.audio.SilenceAutoStopDetector
 import au.iris.local.audio.VoiceConfirmationDecision
@@ -19,10 +20,12 @@ import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
 import au.iris.local.security.VaultCrypto
+import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderStore
 import au.iris.local.tools.LocalToolAction
 import au.iris.local.tools.LocalToolParser
+import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
 import au.iris.local.ui.ArchivedChat
@@ -668,6 +671,12 @@ class IrisLocalUnitTest {
             ),
             isGenerating = true,
             pendingImage = PendingImageAttachment(fileName = "img.jpg", filePath = "/tmp/img.jpg"),
+            pendingDocument = PendingDocumentAttachment(
+                fileName = "notes.txt",
+                mimeType = "text/plain",
+                extractedText = "Sample",
+                renderedImagePath = null,
+            ),
             pendingDictationText = "draft dictation",
             pendingOnlineRequest = PendingOnlineRequest(prompt = "online"),
             driveFallbackChat = "id" to "{}",
@@ -687,6 +696,7 @@ class IrisLocalUnitTest {
         assertEquals(ChatRole.ASSISTANT, reset.messages.first().role)
         assertFalse(reset.isGenerating)
         assertNull(reset.pendingImage)
+        assertNull(reset.pendingDocument)
         assertNull(reset.pendingDictationText)
         assertNull(reset.pendingOnlineRequest)
         assertNull(reset.driveFallbackChat)
@@ -884,5 +894,47 @@ class IrisLocalUnitTest {
         val (decodedNotes, decodedReminders) = BackupManager.extractNotesAndRemindersFromVaultJson(modernVaultJson)
         assertEquals(notes, decodedNotes)
         assertEquals(reminders, decodedReminders)
+    }
+
+    @Test
+    fun stripMarkdownForSpeechRemovesFormattingAndKeepsLinkLabels() {
+        val raw = """
+            ## Morning Plan
+            - Check **important** tasks and *calmly* review __notes__.
+            - Run `sync_now` and open [Healthdirect](https://www.healthdirect.gov.au).
+        """.trimIndent()
+
+        val spoken = IrisVoiceSpeaker.stripMarkdownForSpeech(raw)
+        assertFalse(spoken.contains("#"))
+        assertFalse(spoken.contains("**"))
+        assertFalse(spoken.contains("__"))
+        assertFalse(spoken.contains("`"))
+        assertFalse(spoken.contains("https://"))
+        assertTrue(spoken.contains("Morning Plan"))
+        assertTrue(spoken.contains("Check important tasks and calmly review notes."))
+        assertTrue(spoken.contains("Run sync_now and open Healthdirect."))
+    }
+
+    @Test
+    fun prepareDocumentContextPreservesShortTextAndTruncatesLongTextSafely() {
+        val shortRaw = "First   line\r\n\r\n\r\nSecond\tline  "
+        val shortPrepared = LocalDocumentReader.prepareDocumentContext(
+            fileName = "notes.txt",
+            rawText = shortRaw,
+            maxChars = 100,
+        )
+        assertTrue(shortPrepared.startsWith("[Document: notes.txt]"))
+        assertTrue(shortPrepared.contains("First line\n\nSecond line"))
+        assertFalse(shortPrepared.contains("truncated"))
+
+        val longRaw = "a".repeat(250) + "TAIL_MARKER"
+        val longPrepared = LocalDocumentReader.prepareDocumentContext(
+            fileName = "long.md",
+            rawText = longRaw,
+            maxChars = 100,
+        )
+        assertTrue(longPrepared.startsWith("[Document: long.md]\n" + "a".repeat(100)))
+        assertFalse(longPrepared.contains("TAIL_MARKER"))
+        assertTrue(longPrepared.contains("truncated at 100 characters"))
     }
 }
