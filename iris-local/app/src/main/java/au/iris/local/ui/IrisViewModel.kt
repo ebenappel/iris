@@ -13,6 +13,14 @@ import au.iris.local.audio.ScribeResult
 import au.iris.local.audio.ScribeState
 import au.iris.local.audio.VoiceConfirmationDecision
 import au.iris.local.audio.VoiceConfirmationParser
+import au.iris.local.companion.ActivityLogEntry
+import au.iris.local.companion.ActivityLogStore
+import au.iris.local.companion.AutonomyDecision
+import au.iris.local.companion.AutonomyEngine
+import au.iris.local.companion.MoodCheckIn
+import au.iris.local.companion.MoodCheckInStore
+import au.iris.local.companion.VoiceMacro
+import au.iris.local.companion.VoiceMacroEngine
 import au.iris.local.eval.EvalSuiteReport
 import au.iris.local.eval.Phase1EvalRunner
 import au.iris.local.llm.EngineState
@@ -51,6 +59,7 @@ import au.iris.local.studio.StudioSlideshowSlide
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
 import au.iris.local.studio.selectGenerativeRoute
+import au.iris.local.tools.DeviceControlExecutor
 import au.iris.local.tools.LocalDocumentReader
 import au.iris.local.tools.LocalReminder
 import au.iris.local.tools.LocalReminderReceiver
@@ -183,6 +192,12 @@ data class IrisUiState(
     val studioSavedPresets: List<StudioSavedPreset> = emptyList(),
     val studioAlbumCleanCandidates: List<AlbumCleanCandidate> = emptyList(),
     val studioSlideshowSlides: List<StudioSlideshowSlide> = emptyList(),
+    val showCompanionControlsSheet: Boolean = false,
+    val showNotOkaySupportSheet: Boolean = false,
+    val activityLog: List<ActivityLogEntry> = emptyList(),
+    val moodCheckIns: List<MoodCheckIn> = emptyList(),
+    val pendingVoiceMacro: VoiceMacro? = null,
+    val screenBrightnessOverride: Float? = null,
 )
 
 data class PendingStudioGenerativeRequest(
@@ -244,7 +259,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val geminiClient = GeminiOnlineClient()
     private val driveSyncClient = DriveSyncClient()
     private val evalRunner = Phase1EvalRunner()
-    private val localToolExecutor = LocalToolExecutor(application, quickNoteStore, localReminderStore)
+    private val activityLogStore = ActivityLogStore(application)
+    private val moodCheckInStore = MoodCheckInStore(application)
+    private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
+        _uiState.update { it.copy(screenBrightnessOverride = brightness) }
+    }
+    private val localToolExecutor = LocalToolExecutor(
+        context = application,
+        quickNoteStore = quickNoteStore,
+        localReminderStore = localReminderStore,
+        deviceControlExecutor = deviceControlExecutor,
+    )
 
     private var generationJob: Job? = null
     private var searchJob: Job? = null
@@ -287,6 +312,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             autoReadReplies = prefs.autoReadRepliesAloud,
             freeInternalStorageBytes = queryFreeInternalStorageBytes(),
             studioSavedPresets = StudioPresetStore.loadPresets(getApplication()),
+            activityLog = activityLogStore.loadAll(),
+            moodCheckIns = moodCheckInStore.loadAll(),
         )
     }
 
@@ -886,15 +913,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (attachment == null && docAttachment == null) {
+            val matchedMacro = VoiceMacroEngine.matchMacro(input)
+            if (matchedMacro != null) {
+                handleMatchedVoiceMacro(userMsg, matchedMacro)
+                return
+            }
             val toolAction = LocalToolParser.parse(input)
             if (toolAction != null) {
-                _uiState.update { state ->
-                    state.copy(
-                        messages = state.messages + userMsg,
-                        pendingToolAction = toolAction,
-                    )
-                }
-                persistActiveChatAsync()
+                handleMatchedToolAction(userMsg, toolAction)
                 return
             }
         }
@@ -1442,6 +1468,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _uiState.value.localReminders
         }
+        activityLogStore.record(
+            actionTitle = action.summaryLabel(),
+            plainDetail = result.message,
+            tierLabel = action.autonomyTier().label,
+            status = if (result.success) "Completed" else "Needs attention",
+        )
         val toolMsg = ChatMessage(
             role = if (result.success) ChatRole.ASSISTANT else ChatRole.NOTICE,
             text = result.message,
@@ -1452,14 +1484,23 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 pendingToolAction = null,
                 quickNotes = refreshedNotes,
                 localReminders = refreshedReminders,
+                activityLog = activityLogStore.loadAll(),
                 messages = state.messages + toolMsg,
+                showCompanionControlsSheet = state.showCompanionControlsSheet ||
+                    action is LocalToolAction.ShowActivityLog,
             )
         }
         persistActiveChatAsync()
     }
 
     fun cancelPendingToolAction() {
-        if (_uiState.value.pendingToolAction == null) return
+        val action = _uiState.value.pendingToolAction ?: return
+        activityLogStore.record(
+            actionTitle = action.summaryLabel(),
+            plainDetail = "Cancelled before running.",
+            tierLabel = action.autonomyTier().label,
+            status = "Cancelled",
+        )
         val cancelMsg = ChatMessage(
             role = ChatRole.NOTICE,
             text = "Action cancelled.",
@@ -1467,10 +1508,297 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             state.copy(
                 pendingToolAction = null,
+                activityLog = activityLogStore.loadAll(),
                 messages = state.messages + cancelMsg,
             )
         }
         persistActiveChatAsync()
+    }
+
+    // --- Phase 8 Companion Controls, Tiered Autonomy & Voice Macros ---
+
+    private fun handleMatchedToolAction(userMsg: ChatMessage, action: LocalToolAction) {
+        if (action is LocalToolAction.ShowActivityLog) {
+            val entries = activityLogStore.loadAll()
+            val summary = if (entries.isEmpty()) {
+                "No actions have been logged yet. Opening Activity Log."
+            } else {
+                val latest = entries.first()
+                "Most recent action: ${latest.actionTitle} (${latest.status}) — ${latest.plainDetail}"
+            }
+            val reply = ChatMessage(
+                role = ChatRole.ASSISTANT,
+                text = summary,
+                backendBadge = "Activity Log",
+            )
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages + userMsg + reply,
+                    activityLog = entries,
+                    showCompanionControlsSheet = true,
+                )
+            }
+            persistActiveChatAsync()
+            return
+        }
+
+        val prefs = _uiState.value.prefs
+        val decision = AutonomyEngine.evaluate(
+            tier = action.autonomyTier(),
+            actionKey = action.autonomyKey(),
+            isPaused = prefs.irisPaused,
+            alwaysAllowKeys = prefs.alwaysAllowActionKeys,
+        )
+        when (decision) {
+            AutonomyDecision.BLOCKED_PAUSED -> {
+                activityLogStore.record(
+                    actionTitle = action.summaryLabel(),
+                    plainDetail = "Held because Iris automations are paused.",
+                    tierLabel = action.autonomyTier().label,
+                    status = "Paused",
+                )
+                val notice = ChatMessage(
+                    role = ChatRole.NOTICE,
+                    text = "Iris automations are paused. Unpause Iris in Companion & Controls to run: ${action.summaryLabel()}.",
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages + userMsg + notice,
+                        activityLog = activityLogStore.loadAll(),
+                    )
+                }
+                persistActiveChatAsync()
+            }
+            AutonomyDecision.RUN_IMMEDIATELY -> {
+                val result = localToolExecutor.execute(action)
+                activityLogStore.record(
+                    actionTitle = action.summaryLabel(),
+                    plainDetail = result.message,
+                    tierLabel = action.autonomyTier().label,
+                    status = if (result.success) "Completed" else "Needs attention",
+                )
+                val reply = ChatMessage(
+                    role = if (result.success) ChatRole.ASSISTANT else ChatRole.NOTICE,
+                    text = result.message,
+                    backendBadge = if (result.success) action.autonomyTier().label else null,
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages + userMsg + reply,
+                        quickNotes = if (action is LocalToolAction.SaveQuickNote && result.success) {
+                            quickNoteStore.loadAll()
+                        } else {
+                            state.quickNotes
+                        },
+                        localReminders = if (action is LocalToolAction.SetReminder && result.success) {
+                            localReminderStore.loadAll()
+                        } else {
+                            state.localReminders
+                        },
+                        activityLog = activityLogStore.loadAll(),
+                    )
+                }
+                persistActiveChatAsync()
+            }
+            AutonomyDecision.REQUIRE_CONFIRMATION -> {
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages + userMsg,
+                        pendingToolAction = action,
+                    )
+                }
+                persistActiveChatAsync()
+            }
+        }
+    }
+
+    private fun handleMatchedVoiceMacro(userMsg: ChatMessage, macro: VoiceMacro) {
+        val prefs = _uiState.value.prefs
+        val report = VoiceMacroEngine.executeMacro(
+            macro = macro,
+            isPaused = prefs.irisPaused,
+            alwaysAllowKeys = prefs.alwaysAllowActionKeys,
+            deviceControlExecutor = deviceControlExecutor,
+            activityLogStore = activityLogStore,
+            bypassConfirmation = false,
+        )
+        if (report.decision == AutonomyDecision.REQUIRE_CONFIRMATION) {
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages + userMsg,
+                    pendingVoiceMacro = macro,
+                )
+            }
+            persistActiveChatAsync()
+            return
+        }
+        val msg = ChatMessage(
+            role = if (report.executed) ChatRole.ASSISTANT else ChatRole.NOTICE,
+            text = report.summaryMessage,
+            backendBadge = if (report.executed) "Voice Macro" else null,
+        )
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages + userMsg + msg,
+                activityLog = activityLogStore.loadAll(),
+                showGroundingSheet = state.showGroundingSheet || report.openGroundingPrompt,
+                statusBanner = when {
+                    report.showReminders -> "Active reminders: ${state.localReminders.count { !it.isDone }}."
+                    report.openSavedNotes -> "Saved notes: ${state.quickNotes.size} available."
+                    else -> state.statusBanner
+                },
+            )
+        }
+        persistActiveChatAsync()
+    }
+
+    fun setCompanionControlsSheetVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showCompanionControlsSheet = visible,
+                activityLog = if (visible) activityLogStore.loadAll() else it.activityLog,
+                moodCheckIns = if (visible) moodCheckInStore.loadAll() else it.moodCheckIns,
+            )
+        }
+    }
+
+    fun setNotOkaySupportSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showNotOkaySupportSheet = visible) }
+    }
+
+    fun setIrisPaused(paused: Boolean) {
+        securePrefs.saveIrisPaused(paused)
+        activityLogStore.record(
+            actionTitle = if (paused) "Paused Iris automations" else "Resumed Iris automations",
+            plainDetail = if (paused) {
+                "Master kill switch turned on."
+            } else {
+                "Master kill switch turned off."
+            },
+            tierLabel = "Companion Control",
+            status = if (paused) "Paused" else "Active",
+        )
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(irisPaused = paused),
+                activityLog = activityLogStore.loadAll(),
+                statusBanner = if (paused) "Iris automations paused." else "Iris automations resumed.",
+            )
+        }
+    }
+
+    fun toggleAlwaysAllowActionKey(key: String, allow: Boolean) {
+        val updated = _uiState.value.prefs.alwaysAllowActionKeys.toMutableSet()
+        if (allow) updated.add(key) else updated.remove(key)
+        securePrefs.saveAlwaysAllowActionKeys(updated)
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(alwaysAllowActionKeys = updated.toSet()))
+        }
+    }
+
+    fun updateQuietHours(startHour: Int, endHour: Int) {
+        securePrefs.saveQuietHours(startHour, endHour)
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(
+                    quietHoursStartHour = startHour.coerceIn(0, 23),
+                    quietHoursEndHour = endHour.coerceIn(0, 23),
+                ),
+            )
+        }
+    }
+
+    fun updateDailySuggestionCap(cap: Int) {
+        val clamped = cap.coerceIn(0, 10)
+        securePrefs.saveDailySuggestionCap(clamped)
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(dailySuggestionCap = clamped))
+        }
+    }
+
+    fun runVoiceMacro(macro: VoiceMacro) {
+        val prefs = _uiState.value.prefs
+        val report = VoiceMacroEngine.executeMacro(
+            macro = macro,
+            isPaused = prefs.irisPaused,
+            alwaysAllowKeys = prefs.alwaysAllowActionKeys,
+            deviceControlExecutor = deviceControlExecutor,
+            activityLogStore = activityLogStore,
+            bypassConfirmation = true,
+        )
+        val msg = ChatMessage(
+            role = if (report.executed) ChatRole.ASSISTANT else ChatRole.NOTICE,
+            text = report.summaryMessage,
+            backendBadge = if (report.executed) "Voice Macro" else null,
+        )
+        _uiState.update { state ->
+            state.copy(
+                pendingVoiceMacro = null,
+                messages = state.messages + msg,
+                activityLog = activityLogStore.loadAll(),
+                showGroundingSheet = state.showGroundingSheet || report.openGroundingPrompt,
+                statusBanner = when {
+                    report.showReminders -> "Active reminders: ${state.localReminders.count { !it.isDone }}."
+                    report.openSavedNotes -> "Saved notes: ${state.quickNotes.size} available."
+                    else -> state.statusBanner
+                },
+            )
+        }
+        persistActiveChatAsync()
+    }
+
+    fun confirmPendingVoiceMacro() {
+        val macro = _uiState.value.pendingVoiceMacro ?: return
+        runVoiceMacro(macro)
+    }
+
+    fun cancelPendingVoiceMacro() {
+        val macro = _uiState.value.pendingVoiceMacro ?: return
+        activityLogStore.record(
+            actionTitle = macro.title,
+            plainDetail = "Cancelled before running.",
+            tierLabel = macro.tier.label,
+            status = "Cancelled",
+        )
+        _uiState.update { state ->
+            state.copy(
+                pendingVoiceMacro = null,
+                activityLog = activityLogStore.loadAll(),
+                messages = state.messages + ChatMessage(
+                    role = ChatRole.NOTICE,
+                    text = "${macro.title} cancelled.",
+                ),
+            )
+        }
+        persistActiveChatAsync()
+    }
+
+    fun recordMoodCheckIn(levelLabel: String, note: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = moodCheckInStore.add(levelLabel, note)
+            if (saved != null) {
+                activityLogStore.record(
+                    actionTitle = "Mood check-in: ${saved.levelLabel}",
+                    plainDetail = if (saved.note.isNotBlank()) saved.note else "Saved offline.",
+                    tierLabel = "Companion",
+                    status = "Saved",
+                )
+            }
+            _uiState.update { state ->
+                state.copy(
+                    moodCheckIns = moodCheckInStore.loadAll(),
+                    activityLog = activityLogStore.loadAll(),
+                    statusBanner = "Mood check-in saved offline.",
+                )
+            }
+        }
+    }
+
+    fun clearActivityLog() {
+        viewModelScope.launch(Dispatchers.IO) {
+            activityLogStore.clearAll()
+            _uiState.update { it.copy(activityLog = emptyList()) }
+        }
     }
 
     fun deleteQuickNote(id: String) {

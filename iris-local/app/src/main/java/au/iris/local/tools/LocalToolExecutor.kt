@@ -132,6 +132,7 @@ class LocalToolExecutor(
     private val context: Context,
     private val quickNoteStore: QuickNoteStore = QuickNoteStore(context),
     private val localReminderStore: LocalReminderStore = LocalReminderStore(context),
+    private val deviceControlExecutor: DeviceControlExecutor = DeviceControlExecutor(context),
 ) {
     fun execute(action: LocalToolAction): ToolExecutionResult {
         return when (action) {
@@ -141,6 +142,16 @@ class LocalToolExecutor(
             is LocalToolAction.SaveQuickNote -> executeSaveQuickNote(action)
             is LocalToolAction.SetReminder -> executeSetReminder(action)
             is LocalToolAction.OpenApp -> executeOpenApp(action)
+            is LocalToolAction.SetTorch -> deviceControlExecutor.setTorch(action.enabled)
+            is LocalToolAction.SetDoNotDisturb -> deviceControlExecutor.setDoNotDisturb(action.enabled)
+            is LocalToolAction.SetMediaVolume -> deviceControlExecutor.setMediaVolume(action.levelPercent)
+            is LocalToolAction.SetScreenBrightness -> deviceControlExecutor.setScreenBrightness(action.levelPercent)
+            is LocalToolAction.DialPhone -> deviceControlExecutor.openDialer(action.phoneNumber, action.displayLabel)
+            is LocalToolAction.NavigateMaps -> deviceControlExecutor.navigateMaps(action.destination)
+            LocalToolAction.ShowActivityLog -> ToolExecutionResult(
+                success = true,
+                message = "Opened Activity Log.",
+            )
         }
     }
 
