@@ -1,15 +1,21 @@
 package au.iris.local.llm
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -156,47 +162,9 @@ object ImagePreprocessor {
         val resolver = appContext.contentResolver
         val maxEdge = maxEdgeForMode(fineTextMode)
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(sourceUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: error("Could not open the selected image.")
-
-        val srcWidth = bounds.outWidth
-        val srcHeight = bounds.outHeight
-        if (srcWidth <= 0 || srcHeight <= 0) {
-            error("The selected file is not a valid image.")
-        }
-
-        val orientation = readExifOrientation(appContext, sourceUri)
-        val initialDims = calculateTargetDimensions(srcWidth, srcHeight, maxEdge)
-
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = initialDims.sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: error("Could not decode the selected image.")
-
-        var oriented: Bitmap? = null
-        var scaled: Bitmap? = null
+        val finalBitmap = decodeScaledOrientedBitmap(appContext, resolver, sourceUri, maxEdge)
         try {
-            oriented = applyExifOrientation(decoded, orientation)
-            if (oriented !== decoded && !decoded.isRecycled) {
-                decoded.recycle()
-            }
-
-            val orientedDims = calculateTargetDimensions(oriented.width, oriented.height, maxEdge)
-            scaled = if (oriented.width != orientedDims.width || oriented.height != orientedDims.height) {
-                Bitmap.createScaledBitmap(oriented, orientedDims.width, orientedDims.height, true)
-            } else {
-                oriented
-            }
-            if (scaled !== oriented && !oriented.isRecycled) {
-                oriented.recycle()
-            }
-
-            val jpegBytes = compressWithinBudget(scaled, fineTextMode)
+            val jpegBytes = compressWithinBudget(finalBitmap, fineTextMode)
             val fileName = "img_${UUID.randomUUID()}.jpg"
             val imagesDir = chatImagesDir(appContext).apply { mkdirs() }
             val outFile = File(imagesDir, fileName)
@@ -210,30 +178,165 @@ object ImagePreprocessor {
             ProcessedImageResult(
                 fileName = fileName,
                 file = outFile,
-                width = scaled.width,
-                height = scaled.height,
+                width = finalBitmap.width,
+                height = finalBitmap.height,
                 byteSize = jpegBytes.size,
             )
         } finally {
-            if (scaled != null && !scaled.isRecycled) {
-                scaled.recycle()
-            }
-            if (oriented != null && oriented !== scaled && !oriented.isRecycled) {
-                oriented.recycle()
-            }
-            if (!decoded.isRecycled) {
-                decoded.recycle()
+            if (!finalBitmap.isRecycled) {
+                finalBitmap.recycle()
             }
         }
     }
 
-    private fun readExifOrientation(context: Context, uri: Uri): Int = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            ExifInterface(stream).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
+    private fun decodeScaledOrientedBitmap(
+        appContext: Context,
+        resolver: ContentResolver,
+        sourceUri: Uri,
+        maxEdge: Int,
+    ): Bitmap {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoderOrNull(resolver, sourceUri, maxEdge)?.let { return it }
+        }
+        return decodeWithBitmapFactory(appContext, resolver, sourceUri, maxEdge)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeWithImageDecoderOrNull(
+        resolver: ContentResolver,
+        sourceUri: Uri,
+        maxEdge: Int,
+    ): Bitmap? {
+        try {
+            val source = ImageDecoder.createSource(resolver, sourceUri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val srcWidth = info.size.width
+                val srcHeight = info.size.height
+                if (srcWidth <= 0 || srcHeight <= 0) {
+                    throw IllegalStateException("The selected file is not a valid or supported image format.")
+                }
+                val target = calculateTargetDimensions(srcWidth, srcHeight, maxEdge)
+                decoder.setTargetSize(target.width, target.height)
+            }
+        } catch (e: SecurityException) {
+            throw IllegalStateException("Permission denied while opening the selected image.", e)
+        } catch (e: FileNotFoundException) {
+            throw IllegalStateException(
+                "Could not open the selected image (file not found or no longer accessible).",
+                e,
             )
-        } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: ImageDecoder.DecodeException) {
+            // Fall back to BitmapFactory via a single-pass temp file for edge-case streams.
+            return null
+        } catch (e: IOException) {
+            throw IllegalStateException(
+                "Could not read or decode the selected image (${e.message ?: "I/O error"}).",
+                e,
+            )
+        }
+    }
+
+    private fun decodeWithBitmapFactory(
+        appContext: Context,
+        resolver: ContentResolver,
+        sourceUri: Uri,
+        maxEdge: Int,
+    ): Bitmap {
+        val tempFile = copyUriToTempFile(appContext.cacheDir, resolver, sourceUri)
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+
+            val srcWidth = bounds.outWidth
+            val srcHeight = bounds.outHeight
+            if (srcWidth <= 0 || srcHeight <= 0) {
+                error("The selected file is not a valid or supported image format.")
+            }
+
+            val orientation = readExifOrientation(tempFile)
+            val initialDims = calculateTargetDimensions(srcWidth, srcHeight, maxEdge)
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = initialDims.sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
+                ?: error("Could not decode the selected image (unsupported or corrupt image format).")
+
+            var oriented: Bitmap? = null
+            var scaled: Bitmap? = null
+            try {
+                oriented = applyExifOrientation(decoded, orientation)
+                if (oriented !== decoded && !decoded.isRecycled) {
+                    decoded.recycle()
+                }
+
+                val orientedDims = calculateTargetDimensions(oriented.width, oriented.height, maxEdge)
+                scaled = if (oriented.width != orientedDims.width || oriented.height != orientedDims.height) {
+                    Bitmap.createScaledBitmap(oriented, orientedDims.width, orientedDims.height, true)
+                } else {
+                    oriented
+                }
+                if (scaled !== oriented && !oriented.isRecycled) {
+                    oriented.recycle()
+                }
+                return scaled
+            } catch (t: Throwable) {
+                if (scaled != null && !scaled.isRecycled) {
+                    scaled.recycle()
+                }
+                if (oriented != null && oriented !== scaled && !oriented.isRecycled) {
+                    oriented.recycle()
+                }
+                if (!decoded.isRecycled) {
+                    decoded.recycle()
+                }
+                throw t
+            }
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    private fun copyUriToTempFile(
+        cacheDir: File,
+        resolver: ContentResolver,
+        sourceUri: Uri,
+    ): File {
+        cacheDir.mkdirs()
+        val tempFile = File.createTempFile("img_import_", ".tmp", cacheDir)
+        try {
+            val opened = try {
+                resolver.openInputStream(sourceUri)
+            } catch (e: SecurityException) {
+                throw IllegalStateException("Permission denied while opening the selected image.", e)
+            } catch (e: FileNotFoundException) {
+                throw IllegalStateException(
+                    "Could not open the selected image (file not found or no longer accessible).",
+                    e,
+                )
+            }
+            val input = opened ?: throw IllegalStateException(
+                "Could not open the selected image (stream unavailable).",
+            )
+            input.use { stream ->
+                tempFile.outputStream().use { out ->
+                    stream.copyTo(out)
+                }
+            }
+            return tempFile
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
+        }
+    }
+
+    private fun readExifOrientation(file: File): Int = runCatching {
+        ExifInterface(file.absolutePath).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
     }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
     private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
