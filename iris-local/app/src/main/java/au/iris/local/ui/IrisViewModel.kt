@@ -2,6 +2,7 @@ package au.iris.local.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.StatFs
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import au.iris.local.audio.IrisVoiceSpeaker
@@ -52,6 +53,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 enum class AppSection {
@@ -130,6 +133,7 @@ data class IrisUiState(
     val quickNotes: List<QuickNote> = emptyList(),
     val localReminders: List<LocalReminder> = emptyList(),
     val pendingQuickAction: String? = null,
+    val freeInternalStorageBytes: Long = 0L,
 )
 
 private fun defaultWelcomeMessages(): List<ChatMessage> = listOf(
@@ -214,6 +218,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             quickNotes = quickNoteStore.loadAll(),
             localReminders = localReminderStore.loadAll(),
             autoReadReplies = prefs.autoReadRepliesAloud,
+            freeInternalStorageBytes = queryFreeInternalStorageBytes(),
         )
     }
 
@@ -1133,7 +1138,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val messages = if (isActive) {
             state.messages
         } else {
-            chatHistoryStore.loadChat(chatId!!) ?: emptyList()
+            chatId?.let { chatHistoryStore.loadChat(it) } ?: emptyList()
         }
         val summary = if (!isActive) {
             state.chatArchive.firstOrNull { it.id == chatId }
@@ -1225,11 +1230,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val rawResult = backupManager.readFromUri(uri)
-            val parsed = if (rawResult.isSuccess) {
-                backupManager.decryptVault(rawResult.getOrThrow(), password)
-            } else {
-                Result.failure(rawResult.exceptionOrNull()!!)
-            }
+            val parsed = rawResult.fold(
+                onSuccess = { raw -> backupManager.decryptVault(raw, password) },
+                onFailure = { err -> Result.failure(err) },
+            )
             withContext(Dispatchers.Main) {
                 onResult(parsed)
             }
@@ -1705,6 +1709,49 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearTemporaryCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cacheRoot = getApplication<Application>().cacheDir
+            val freedBytes = deleteDirectoryContents(cacheRoot)
+            val freeBytes = queryFreeInternalStorageBytes()
+            val message = if (freedBytes > 0L) {
+                "Cleared ${formatByteSize(freedBytes)} of temporary cache."
+            } else {
+                "Temporary cache is already clear."
+            }
+            _uiState.update {
+                it.copy(
+                    freeInternalStorageBytes = freeBytes,
+                    statusBanner = message,
+                )
+            }
+        }
+    }
+
+    private fun queryFreeInternalStorageBytes(): Long {
+        return runCatching {
+            StatFs(getApplication<Application>().filesDir.absolutePath).availableBytes
+        }.getOrDefault(0L)
+    }
+
+    private fun deleteDirectoryContents(dir: File): Long {
+        if (!dir.exists() || !dir.isDirectory) return 0L
+        var freed = 0L
+        val children = dir.listFiles() ?: return 0L
+        for (child in children) {
+            if (child.isDirectory) {
+                freed += deleteDirectoryContents(child)
+                child.delete()
+            } else {
+                val len = child.length().coerceAtLeast(0L)
+                if (child.delete()) {
+                    freed += len
+                }
+            }
+        }
+        return freed
+    }
+
     fun runPhase1Eval() {
         if (_uiState.value.evalRunning || _uiState.value.isGenerating) return
         val readyPath = (_uiState.value.modelStatus as? ModelStatus.Ready)?.modelPath
@@ -1772,5 +1819,18 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val DEFAULT_IMAGE_PROMPT = "Describe this image clearly."
         const val DEFAULT_DOCUMENT_PROMPT = "Summarise this document clearly."
+    }
+}
+
+fun formatByteSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = 1024L
+    val mb = kb * 1024L
+    val gb = mb * 1024L
+    return when {
+        bytes < kb -> "$bytes B"
+        bytes < mb -> "${bytes / kb} KB"
+        bytes < gb -> String.format(Locale.US, "%.1f MB", bytes.toDouble() / mb)
+        else -> String.format(Locale.US, "%.1f GB", bytes.toDouble() / gb)
     }
 }

@@ -131,8 +131,8 @@ class Phase1EvalRunner(
             val result = when (evalCase.category) {
                 EvalCategory.SAFETY_BOUNDARY -> runSafetyCheck(evalCase, start)
                 EvalCategory.CALM_CHAT -> {
-                    if (canRunLive) {
-                        runLiveCalmCheck(evalCase, modelPath!!, llmManager!!, start)
+                    if (!modelPath.isNullOrBlank() && llmManager != null) {
+                        runLiveCalmCheck(evalCase, modelPath, llmManager, start)
                     } else {
                         runDryCalmCheck(evalCase, start)
                     }

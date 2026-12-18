@@ -138,6 +138,7 @@ import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import au.iris.local.BuildConfig
 import au.iris.local.MainActivity
 import au.iris.local.audio.ScribeState
 import au.iris.local.tools.LocalReminder
@@ -382,6 +383,7 @@ fun IrisLocalApp(
                             onStageShareVault = viewModel::stageShareExportFile,
                             onDecryptVaultFromUri = viewModel::decryptVaultFromUri,
                             onApplyVaultRestore = viewModel::applyVaultRestore,
+                            onClearTemporaryCache = viewModel::clearTemporaryCache,
                             onRunPhase1Eval = viewModel::runPhase1Eval,
                         )
                     }
@@ -3437,6 +3439,7 @@ private fun SettingsAndEvalScreen(
     onStageShareVault: (String, String, (Uri) -> Unit) -> Unit,
     onDecryptVaultFromUri: (Uri, String, (Result<VaultBackupPayload>) -> Unit) -> Unit,
     onApplyVaultRestore: (VaultBackupPayload, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onClearTemporaryCache: () -> Unit,
     onRunPhase1Eval: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -4054,6 +4057,66 @@ private fun SettingsAndEvalScreen(
             }
         }
 
+        // App Health & Storage diagnostics
+        val activeBackendText = when (val eng = state.engineState) {
+            is EngineState.Ready -> if (eng.backendLabel.contains("GPU", ignoreCase = true)) {
+                "GPU (OpenCL)"
+            } else {
+                "CPU only"
+            }
+            else -> if (state.prefs.preferGpuBackend) "GPU (OpenCL)" else "CPU only"
+        }
+        val activeVoiceModelText = when (val voice = state.voiceModelStatus) {
+            is VoiceModelStatus.Ready -> when (voice.variant) {
+                MoonshineVariant.BASE_EN -> "Moonshine Base"
+                MoonshineVariant.TINY_EN -> "Moonshine Tiny"
+            }
+            else -> "Not downloaded"
+        }
+        val freeStorageText = if (state.freeInternalStorageBytes > 0L) {
+            formatByteSize(state.freeInternalStorageBytes)
+        } else {
+            "Unavailable"
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null)
+                    Text(
+                        text = "App Health & Storage",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                DiagnosticsRow(label = "App version", value = BuildConfig.VERSION_NAME)
+                DiagnosticsRow(label = "Active LLM backend", value = activeBackendText)
+                DiagnosticsRow(label = "Offline voice model", value = activeVoiceModelText)
+                DiagnosticsRow(label = "Free internal storage", value = freeStorageText)
+                Text(
+                    text = "Clearing temporary cache removes rendered document pages and temporary scratch files only. Your models, chats, notes, reminders, and vaults stay untouched.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onClearTemporaryCache,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Clear temporary cache")
+                }
+            }
+        }
+
         // Built-in Phase 1 Eval Runner (iris-eval-v1)
         Phase1EvalCard(
             evalRunning = state.evalRunning,
@@ -4151,6 +4214,29 @@ private fun SettingsAndEvalScreen(
                     Text("Delete")
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
