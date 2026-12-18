@@ -659,7 +659,7 @@ class IrisLocalUnitTest {
                 ChatMessage(role = ChatRole.ASSISTANT, text = "Hi there"),
             ),
             isGenerating = true,
-            pendingImage = PendingImageAttachment(filePath = "/tmp/img.jpg", displayName = "img.jpg"),
+            pendingImage = PendingImageAttachment(fileName = "img.jpg", filePath = "/tmp/img.jpg"),
             pendingDictationText = "draft dictation",
             pendingOnlineRequest = PendingOnlineRequest(prompt = "online"),
             driveFallbackChat = "id" to "{}",
