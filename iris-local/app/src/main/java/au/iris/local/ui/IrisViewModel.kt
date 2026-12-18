@@ -68,9 +68,12 @@ import au.iris.local.online.UrlSkillTemplate
 import au.iris.local.llm.EngineState
 import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.llm.LocalLlmManager
+import au.iris.local.memory.BackgroundReindexScheduler
+import au.iris.local.memory.EmbeddingGemma2Engine
 import au.iris.local.memory.MemorySource
 import au.iris.local.memory.NightlyBackupScheduler
 import au.iris.local.memory.RankedMemoryResult
+import au.iris.local.memory.ReindexStatus
 import au.iris.local.memory.UnifiedMemoryIndex
 import au.iris.local.model.ModelManager
 import au.iris.local.model.ModelStatus
@@ -109,6 +112,9 @@ import au.iris.local.life.TravelMode
 import au.iris.local.life.SmsCompanion
 import au.iris.local.life.SmsDraftPreview
 import au.iris.local.life.SmsReadResult
+import au.iris.local.packs.OptionalMlPackId
+import au.iris.local.packs.OptionalMlPackManager
+import au.iris.local.packs.OptionalMlPackStatus
 import au.iris.local.safety.PromptPolicy
 import au.iris.local.security.BackupManager
 import au.iris.local.security.MemoryItem
@@ -126,6 +132,8 @@ import au.iris.local.studio.AccessibilityPreviewMode
 import au.iris.local.studio.AlbumCleanCandidate
 import au.iris.local.studio.GenerativeRoute
 import au.iris.local.studio.StudioAlbumCleaner
+import au.iris.local.studio.StudioBenchmarkEngine
+import au.iris.local.studio.StudioBenchmarkReport
 import au.iris.local.studio.StudioCardTemplate
 import au.iris.local.studio.StudioCollageAndCardEngine
 import au.iris.local.studio.StudioCommandParser
@@ -340,6 +348,14 @@ data class IrisUiState(
     val showThemeStudioSheet: Boolean = false,
     val companionCelebrating: Boolean = false,
     val showMeHowGuide: ShowMeHowGuide? = null,
+    val showMlPacksSheet: Boolean = false,
+    val mlPackStatuses: List<OptionalMlPackStatus> = emptyList(),
+    val totalMlPackMb: Double = 0.0,
+    val busyMlPackId: OptionalMlPackId? = null,
+    val reindexStatus: ReindexStatus = ReindexStatus(0L, 0, "Built-in 256-dim Subword (0 MB)"),
+    val reindexBusy: Boolean = false,
+    val benchmarkReport: StudioBenchmarkReport? = null,
+    val benchmarkBusy: Boolean = false,
 ) {
     val effectiveAnimationLevel: AnimationLevel
         get() = resolveEffectiveAnimationLevel(
@@ -438,6 +454,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val calmFlashcardsStore = CalmFlashcardsStore(application)
     private val dailyRoutineStore = DailyRoutineStore(application)
     private val themePackManager = ThemePackManager(application)
+    private val mlPackManager = OptionalMlPackManager(application)
     private val usageTracker = FreeTierUsageTracker(application)
     private val proposalStore = ImprovementProposalStore(application)
     private val deviceControlExecutor = DeviceControlExecutor(application) { brightness ->
@@ -510,10 +527,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             themeComfortSettings = themePackManager.loadComfortSettings(),
             optionalThemePacks = themePackManager.listOptionalPackStatuses(),
             systemRemoveAnimations = readSystemRemoveAnimations(app),
+            mlPackStatuses = mlPackManager.listPackStatuses(),
+            totalMlPackMb = mlPackManager.totalInstalledPackMb(),
+            reindexStatus = BackgroundReindexScheduler.getLastReindexStatus(app),
         )
     }
 
     init {
+        BackgroundReindexScheduler.scheduleChargingOnlyReindex(application)
         llmManager.onEngineUnloaded = {
             _uiState.update { state ->
                 if (state.engineState is EngineState.Ready) {
@@ -4230,6 +4251,101 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(companionCelebrating = true) }
             delay(2500L)
             _uiState.update { it.copy(companionCelebrating = false) }
+        }
+    }
+
+    fun setMlPacksSheetVisible(visible: Boolean) {
+        if (visible) {
+            refreshMlPacksAndReindexStatus()
+        }
+        _uiState.update { it.copy(showMlPacksSheet = visible) }
+    }
+
+    fun refreshMlPacksAndReindexStatus() {
+        val app = getApplication<Application>()
+        _uiState.update {
+            it.copy(
+                mlPackStatuses = mlPackManager.listPackStatuses(),
+                totalMlPackMb = mlPackManager.totalInstalledPackMb(),
+                reindexStatus = BackgroundReindexScheduler.getLastReindexStatus(app),
+            )
+        }
+    }
+
+    fun installMlPack(id: OptionalMlPackId) {
+        if (_uiState.value.busyMlPackId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyMlPackId = id) }
+            val result = mlPackManager.installPack(id)
+            refreshMlPacksAndReindexStatus()
+            _uiState.update { state ->
+                val banner = result.fold(
+                    onSuccess = { "${it.spec.displayName} installed and SHA-256 verified." },
+                    onFailure = { it.message ?: "Pack download failed. Built-in fallback remains active." },
+                )
+                state.copy(busyMlPackId = null, statusBanner = banner)
+            }
+        }
+    }
+
+    fun removeMlPack(id: OptionalMlPackId) {
+        if (_uiState.value.busyMlPackId != null) return
+        mlPackManager.removePack(id)
+        refreshMlPacksAndReindexStatus()
+        _uiState.update {
+            it.copy(statusBanner = "Optional pack removed. 0 MB built-in fallback active.")
+        }
+    }
+
+    fun reindexMemoriesNow() {
+        if (_uiState.value.reindexBusy) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(reindexBusy = true) }
+            val currentHeavy = if (_uiState.value.engineState is EngineState.Ready) {
+                HeavyConsumer.GEMMA_LLM
+            } else {
+                _uiState.value.activeHeavyConsumer
+            }
+            val result = BackgroundReindexScheduler.runReindexNow(
+                context = getApplication(),
+                currentHeavyConsumer = currentHeavy,
+                onUnloadGemma = {
+                    llmManager.release()
+                    _uiState.update { it.copy(engineState = EngineState.Idle) }
+                },
+            )
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { status ->
+                        state.copy(
+                            reindexBusy = false,
+                            reindexStatus = status,
+                            statusBanner = "Re-indexed ${status.lastItemCount} memories using ${status.activeBackendLabel}.",
+                        )
+                    },
+                    onFailure = { err ->
+                        state.copy(
+                            reindexBusy = false,
+                            statusBanner = err.message ?: "Could not re-index memories.",
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    fun runStudioBenchmark() {
+        if (_uiState.value.benchmarkBusy) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(benchmarkBusy = true) }
+            val report = runCatching { StudioBenchmarkEngine.runBenchmark(getApplication()) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    benchmarkBusy = false,
+                    benchmarkReport = report,
+                    statusBanner = report?.summary?.headline ?: "Benchmark could not complete.",
+                )
+            }
         }
     }
 

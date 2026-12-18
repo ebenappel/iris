@@ -37,7 +37,15 @@ import au.iris.local.llm.ImagePreprocessor
 import au.iris.local.memory.LocalSubwordVectorEmbedder
 import au.iris.local.memory.MemoryRecord
 import au.iris.local.memory.MemorySource
+import au.iris.local.memory.canRunBackgroundReindex
 import au.iris.local.memory.rankMemoryResults
+import au.iris.local.memory.sanitizeEmbeddingValues
+import au.iris.local.memory.truncateAndNormaliseMrl256
+import au.iris.local.packs.OptionalMlPackCatalog
+import au.iris.local.packs.OptionalMlPackId
+import au.iris.local.packs.computePackSha256Hex
+import au.iris.local.packs.computeTotalInstalledPackMb
+import au.iris.local.packs.verifyPackSha256
 import au.iris.local.model.ChecksumOutcome
 import au.iris.local.model.ModelSpec
 import au.iris.local.model.MoonshineVariant
@@ -78,8 +86,10 @@ import au.iris.local.studio.StudioPresetStore
 import au.iris.local.studio.StudioSavedPreset
 import au.iris.local.studio.StudioVoiceCommand
 import au.iris.local.studio.StyleStrength
+import au.iris.local.studio.buildBenchmarkComparison
 import au.iris.local.studio.computeHammingDistance
 import au.iris.local.studio.computePassportCropRect
+import au.iris.local.studio.computeUpscaleTiles
 import au.iris.local.studio.isBlurryScore
 import au.iris.local.studio.isNearDuplicate
 import au.iris.local.studio.selectGenerativeRoute
@@ -2057,5 +2067,92 @@ class IrisLocalUnitTest {
         assertFalse(guide.isActive)
         assertTrue(guide.isCompleted)
         assertNull(guide.currentStep)
+    }
+
+    @Test
+    fun optionalMlPackSha256VerificationAndStorageReporting() {
+        val sampleBytes = "iris-ml-pack-v1".toByteArray(Charsets.UTF_8)
+        val expectedHex = computePackSha256Hex(sampleBytes)
+        assertEquals(64, expectedHex.length)
+        assertTrue(verifyPackSha256(sampleBytes, expectedHex))
+        assertTrue(verifyPackSha256(sampleBytes, expectedHex.uppercase()))
+        assertFalse(verifyPackSha256(sampleBytes, "0".repeat(64)))
+        assertFalse(verifyPackSha256(sampleBytes, "invalid"))
+
+        val totalMb = computeTotalInstalledPackMb(listOf(10L * 1024L * 1024L, 25L * 1024L * 1024L, -5L))
+        assertEquals(35.0, totalMb, 0.0001)
+        assertEquals(4, OptionalMlPackCatalog.specs.size)
+        assertNotNull(OptionalMlPackCatalog.specFor(OptionalMlPackId.EMBEDDING_GEMMA_2_TEXT))
+    }
+
+    @Test
+    fun mrl256TruncationAndFloatSanitisationGuardAgainstNaN() {
+        val dirty = FloatArray(512) { idx ->
+            when (idx) {
+                0 -> Float.NaN
+                1 -> Float.POSITIVE_INFINITY
+                2 -> Float.NEGATIVE_INFINITY
+                else -> 1.0f
+            }
+        }
+        val sanitised = sanitizeEmbeddingValues(dirty)
+        assertEquals(0f, sanitised[0], 0.0001f)
+        assertEquals(0f, sanitised[1], 0.0001f)
+        assertEquals(0f, sanitised[2], 0.0001f)
+        assertEquals(1.0f, sanitised[3], 0.0001f)
+
+        val mrl = truncateAndNormaliseMrl256(dirty)
+        assertEquals(256, mrl.size)
+        assertEquals(0f, mrl[0], 0.0001f)
+        var sumSq = 0.0
+        for (v in mrl) {
+            assertTrue(v.isFinite())
+            sumSq += (v * v).toDouble()
+        }
+        assertEquals(1.0, kotlin.math.sqrt(sumSq), 0.001)
+    }
+
+    @Test
+    fun backgroundReindexGateRequiresChargingAndNoCameraOrStudio() {
+        assertTrue(canRunBackgroundReindex(isCharging = true, isBatteryLow = false, activeHeavyConsumer = HeavyConsumer.NONE))
+        assertTrue(canRunBackgroundReindex(isCharging = true, isBatteryLow = false, activeHeavyConsumer = HeavyConsumer.GEMMA_LLM))
+        assertFalse(canRunBackgroundReindex(isCharging = false, isBatteryLow = false, activeHeavyConsumer = HeavyConsumer.NONE))
+        assertFalse(canRunBackgroundReindex(isCharging = true, isBatteryLow = true, activeHeavyConsumer = HeavyConsumer.NONE))
+        assertFalse(canRunBackgroundReindex(isCharging = true, isBatteryLow = false, activeHeavyConsumer = HeavyConsumer.CAMERA))
+        assertFalse(canRunBackgroundReindex(isCharging = true, isBatteryLow = false, activeHeavyConsumer = HeavyConsumer.STUDIO_ML))
+    }
+
+    @Test
+    fun upscaleTileGridCoversFullImageWithoutGaps() {
+        val width = 600
+        val height = 500
+        val tiles = computeUpscaleTiles(width = width, height = height, tileSize = 256)
+        assertEquals(6, tiles.size) // 3 columns (256, 256, 88) x 2 rows (256, 244)
+        var coveredArea = 0L
+        for (tile in tiles) {
+            assertTrue(tile.left >= 0)
+            assertTrue(tile.top >= 0)
+            assertTrue(tile.right <= width)
+            assertTrue(tile.bottom <= height)
+            assertTrue(tile.width > 0)
+            assertTrue(tile.height > 0)
+            coveredArea += tile.width.toLong() * tile.height.toLong()
+        }
+        assertEquals(width.toLong() * height.toLong(), coveredArea)
+        assertEquals(0, computeUpscaleTiles(0, 100).size)
+    }
+
+    @Test
+    fun benchmarkComparisonComputesDeltasAccurately() {
+        val summary = buildBenchmarkComparison(
+            plainMs = 42L,
+            mlMs = 115L,
+            plainRamMb = 96L,
+            mlRamMb = 248L,
+        )
+        assertEquals(73L, summary.deltaMs)
+        assertEquals(152L, summary.deltaRamMb)
+        assertTrue(summary.headline.contains("73 ms"))
+        assertTrue(summary.headline.contains("152 MB"))
     }
 }
