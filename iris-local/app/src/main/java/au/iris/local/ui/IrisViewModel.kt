@@ -1352,7 +1352,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         val messages = if (isActive) {
             state.messages
         } else {
-            chatHistoryStore.loadChat(chatId)
+            chatHistoryStore.loadChat(chatId) ?: emptyList()
         }
         val summary = if (!isActive) {
             state.chatArchive.firstOrNull { it.id == chatId }

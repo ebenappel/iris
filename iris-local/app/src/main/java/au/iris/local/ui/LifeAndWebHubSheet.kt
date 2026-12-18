@@ -208,6 +208,8 @@ fun LifeAndWebHubSheet(
                     proposals = proposals,
                     onAddProposal = onAddProposal,
                     onUpdateProposalStatus = onUpdateProposalStatus,
+                    onAddSavedPlace = onAddSavedPlace,
+                    onDeleteSavedPlace = onDeleteSavedPlace,
                 )
 
                 else -> SavedPlacesAndMapsSection(
