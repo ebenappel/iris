@@ -170,7 +170,7 @@ fun IrisStudioScreen(
         }
     }
 
-    val launchDocumentScanner = {
+    val launchDocumentScanner: () -> Unit = {
         val activity = context.findActivity()
         if (activity == null) {
             onShowMessage("Document scanner requires an active screen.")
@@ -192,6 +192,7 @@ fun IrisStudioScreen(
                 .addOnFailureListener { err ->
                     onShowMessage(err.message ?: "Could not open the document scanner.")
                 }
+            Unit
         }
     }
 
