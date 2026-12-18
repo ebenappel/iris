@@ -131,10 +131,10 @@ object PersonalEvalSuite {
             // 9-11: StudioCommandParser, Passport 35:45 crop & AlbumCleaner dHash
             runCheck(
                 id = "eval-09",
-                title = "StudioCommandParser parses warmth adjustment",
+                title = "StudioCommandParser parses warm film preset",
                 category = EvalCategory.CALM_CHAT,
             ) {
-                val cmd = StudioCommandParser.parse("make it warmer")
+                val cmd = StudioCommandParser.parse("apply warm film")
                 val ok = cmd != null
                 ok to "Command: ${cmd?.javaClass?.simpleName ?: "null"}"
             },
