@@ -542,6 +542,7 @@ fun IrisLocalApp(
                             onResolveGenerativeConsent = viewModel::resolveStudioGenerativeConsent,
                             onCancelGenerativeJob = viewModel::cancelStudioGenerativeJob,
                             onShowMessage = viewModel::showBanner,
+                            onOpenMlPacks = { viewModel.setMlPacksSheetVisible(true) },
                         )
 
                         AppSection.MODEL_SETUP -> ModelSetupScreen(
@@ -604,6 +605,7 @@ fun IrisLocalApp(
                             onOpenRecoveryGuide = { viewModel.setRecoverySheetVisible(true) },
                             onOpenGuidedSetup = { viewModel.setGuidedSetupVisible(true) },
                             onOpenThemeStudio = { viewModel.setThemeStudioVisible(true) },
+                            onOpenMlPacks = { viewModel.setMlPacksSheetVisible(true) },
                             onCheckForUpdates = viewModel::checkForUpdatesNow,
                         )
                     }
@@ -666,6 +668,23 @@ fun IrisLocalApp(
                 onRemoveOptionalPack = viewModel::removeOptionalThemePack,
                 onLaunchShowMeHow = viewModel::startShowMeHowTour,
                 onDismiss = { viewModel.setThemeStudioVisible(false) },
+            )
+        }
+
+        if (state.showMlPacksSheet) {
+            StudioPacksSheet(
+                packStatuses = state.mlPackStatuses,
+                totalInstalledMb = state.totalMlPackMb,
+                busyPackId = state.busyMlPackId,
+                reindexStatus = state.reindexStatus,
+                reindexBusy = state.reindexBusy,
+                benchmarkReport = state.benchmarkReport,
+                benchmarkBusy = state.benchmarkBusy,
+                onInstallPack = viewModel::installMlPack,
+                onRemovePack = viewModel::removeMlPack,
+                onRunBenchmark = viewModel::runStudioBenchmark,
+                onReindexMemoriesNow = viewModel::reindexMemoriesNow,
+                onDismiss = { viewModel.setMlPacksSheetVisible(false) },
             )
         }
 
@@ -4322,6 +4341,7 @@ private fun SettingsAndEvalScreen(
     onOpenRecoveryGuide: () -> Unit,
     onOpenGuidedSetup: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenMlPacks: () -> Unit = {},
     onCheckForUpdates: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -4657,6 +4677,25 @@ private fun SettingsAndEvalScreen(
                     ) {
                         Text("Use Built-In")
                     }
+                }
+                val reindexLabel = if (state.reindexStatus.lastTimestampMs > 0L) {
+                    val fmt = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.ENGLISH)
+                    "Last re-index: ${fmt.format(java.util.Date(state.reindexStatus.lastTimestampMs))} (${state.reindexStatus.lastItemCount} items · ${state.reindexStatus.activeBackendLabel})"
+                } else {
+                    "Background re-index runs automatically while charging (${state.reindexStatus.activeBackendLabel})."
+                }
+                Text(
+                    text = reindexLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onOpenMlPacks,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Optional ML Packs, Re-index & Benchmarks")
                 }
             }
         }

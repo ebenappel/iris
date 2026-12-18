@@ -309,6 +309,25 @@ class UnifiedMemoryIndex(
         }
     }
 
+    fun reindexAll(): Int {
+        val records = loadAllRecords()
+        var updated = 0
+        for (record in records) {
+            val freshEmbedding = embeddingProvider?.embed("${record.title}\n${record.body}") ?: continue
+            val values = ContentValues().apply {
+                put("embedding_blob", encodeFloatArray(freshEmbedding))
+            }
+            writableDatabase.update(
+                TABLE_ENTRIES,
+                values,
+                "id = ?",
+                arrayOf(record.id),
+            )
+            updated++
+        }
+        return updated
+    }
+
     private fun getOrCreateAesKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey

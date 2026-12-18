@@ -142,6 +142,7 @@ fun IrisStudioScreen(
     onResolveGenerativeConsent: (Boolean, Boolean) -> Unit,
     onCancelGenerativeJob: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onOpenMlPacks: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -336,6 +337,15 @@ fun IrisStudioScreen(
                 ) {
                     Text(if (currentBitmap == null) "Pick Photo" else "Change Photo")
                 }
+            }
+            OutlinedButton(
+                onClick = onOpenMlPacks,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Optional ML Packs & Benchmarks")
             }
         }
 
