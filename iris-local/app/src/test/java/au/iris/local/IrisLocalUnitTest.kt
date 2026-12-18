@@ -1614,8 +1614,9 @@ class IrisLocalUnitTest {
     @Test
     fun personalEvalSuitePassesAllTwentyChecks() {
         val report = PersonalEvalSuite.runAll()
+        val failedChecks = report.results.filterNot { it.passed }.map { "${it.caseId}: ${it.title} (${it.note})" }
         assertEquals(20, report.totalCount)
-        assertEquals(20, report.passedCount)
+        assertEquals("Failed checks: $failedChecks", 20, report.passedCount)
     }
 
     @Test
