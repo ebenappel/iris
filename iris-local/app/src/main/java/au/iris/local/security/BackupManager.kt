@@ -77,9 +77,14 @@ class BackupManager(
 ) {
     private val appContext = context.applicationContext
 
-    fun createEncryptedVault(password: String): String {
+    /**
+     * Builds an encrypted vault. Manual exports keep [includeSecrets] = true. Automatic nightly
+     * snapshots pass false so the Gemini API key and bridge token are never written to them.
+     */
+    fun createEncryptedVault(password: String, includeSecrets: Boolean = true): String {
         val prefs = securePrefs.loadPreferences()
-        val apiKey = securePrefs.getGeminiApiKey()
+        val apiKey = secretForVault(securePrefs.getGeminiApiKey(), includeSecrets)
+        val bridgeToken = secretForVault(prefs.bridgeToken, includeSecrets).orEmpty()
         val chats = chatHistoryStore.exportAllChats()
 
         val settingsJson = JSONObject().apply {
@@ -89,7 +94,7 @@ class BackupManager(
             put("thinkingEnabled", prefs.thinkingEnabled)
             put("geminiApiKey", apiKey ?: JSONObject.NULL)
             put("wattleBridgeUrl", prefs.wattleBridgeUrl)
-            put("bridgeToken", prefs.bridgeToken)
+            put("bridgeToken", bridgeToken)
             put("driveAutoSaveEnabled", prefs.driveAutoSaveEnabled)
         }
 
@@ -355,6 +360,10 @@ class BackupManager(
             DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
         private val timestampFormatter: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+
+        /** Pure helper (JVM-testable): returns [secret] only when secrets are allowed in the vault. */
+        fun secretForVault(secret: String?, includeSecrets: Boolean): String? =
+            if (includeSecrets) secret else null
 
         fun vaultFileName(nowMs: Long = System.currentTimeMillis()): String {
             val date = Instant.ofEpochMilli(nowMs)
