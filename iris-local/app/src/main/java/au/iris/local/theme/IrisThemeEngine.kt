@@ -13,7 +13,7 @@ enum class IrisThemeId(
 ) {
     CALM(
         displayName = "Calm",
-        subtitle = "Minimal, low-glare everyday default (0 MB)",
+        subtitle = "Minimal, low-glare everyday default",
         isOptionalPack = false,
         estimatedPackSizeMb = 0.0,
     ),
