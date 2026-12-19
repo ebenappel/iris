@@ -14,7 +14,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
-import java.util.UUID
 
 /**
  * BroadcastReceiver triggered by AlarmManager for daily non-destructive encrypted .irisvault snapshots.
@@ -35,12 +34,13 @@ class NightlyBackupReceiver : BroadcastReceiver() {
 /**
  * Schedules and executes automatic nightly encrypted .irisvault snapshots
  * into context.filesDir/nightly_vaults/, keeping the last 7 daily snapshots.
+ * Nightly snapshots leave out the Gemini API key and bridge token, and the passphrase
+ * lives in Keystore-backed encrypted prefs (see [NightlyPassphraseStore]).
  */
 object NightlyBackupScheduler {
     private const val PREFS_NAME = "iris_nightly_backup"
     private const val KEY_ENABLED = "nightly_backup_enabled"
     private const val KEY_LAST_BACKUP_MS = "last_nightly_backup_ms"
-    private const val KEY_VAULT_PASSPHRASE = "nightly_vault_passphrase"
     private const val DIR_NIGHTLY_VAULTS = "nightly_vaults"
     private const val MAX_SNAPSHOTS_TO_KEEP = 7
     private const val REQUEST_CODE = 9041
@@ -92,35 +92,48 @@ object NightlyBackupScheduler {
     fun runBackupNow(context: Context): Result<File> = runCatching {
         val appContext = context.applicationContext
         val dir = File(appContext.filesDir, DIR_NIGHTLY_VAULTS).apply { mkdirs() }
-        val passphrase = getOrCreatePassphrase(appContext)
+        val passphrase = NightlyPassphraseStore(appContext).getOrCreate()
+
+        dir.listFiles()?.filter { isNightlyTempFile(it.name) }?.forEach { it.delete() }
 
         val securePrefs = SecurePrefs(appContext)
         val chatStore = ChatHistoryStore(appContext)
         val memoryStore = MemoryStore(appContext)
         val backupManager = BackupManager(appContext, securePrefs, chatStore, memoryStore)
 
-        val encryptedVault = backupManager.createEncryptedVault(passphrase)
+        val encryptedVault = backupManager.createEncryptedVault(passphrase, includeSecrets = false)
         val dateTag = LocalDate.now(ZoneId.systemDefault()).format(DateTimeFormatter.BASIC_ISO_DATE)
-        val outFile = File(dir, "iris-nightly-$dateTag.irisvault")
-        outFile.writeText(encryptedVault, Charsets.UTF_8)
+        val finalFile = File(dir, "iris-nightly-$dateTag.irisvault")
+        val tempFile = File(dir, nightlyTempFileName(finalFile.name))
+        try {
+            tempFile.writeText(encryptedVault, Charsets.UTF_8)
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+        } catch (error: Throwable) {
+            tempFile.delete()
+            throw error
+        }
 
         pruneOldSnapshots(dir, MAX_SNAPSHOTS_TO_KEEP)
         prefs(appContext).edit().putLong(KEY_LAST_BACKUP_MS, System.currentTimeMillis()).apply()
-        outFile
+        finalFile
     }
 
     fun listSnapshots(context: Context): List<File> {
         val dir = File(context.applicationContext.filesDir, DIR_NIGHTLY_VAULTS)
         if (!dir.exists()) return emptyList()
         return dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".irisvault") }
+            ?.filter { it.isFile && isNightlySnapshotFile(it.name) }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
     }
 
     private fun pruneOldSnapshots(dir: File, keepCount: Int) {
         val files = dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".irisvault") }
+            ?.filter { it.isFile && isNightlySnapshotFile(it.name) }
             ?.sortedByDescending { it.lastModified() }
             ?: return
         if (files.size > keepCount) {
@@ -128,15 +141,6 @@ object NightlyBackupScheduler {
                 oldFile.delete()
             }
         }
-    }
-
-    private fun getOrCreatePassphrase(context: Context): String {
-        val p = prefs(context)
-        val existing = p.getString(KEY_VAULT_PASSPHRASE, null)
-        if (!existing.isNullOrBlank()) return existing
-        val generated = "iris-${UUID.randomUUID()}"
-        p.edit().putString(KEY_VAULT_PASSPHRASE, generated).apply()
-        return generated
     }
 
     private fun buildPendingIntent(context: Context): PendingIntent {
