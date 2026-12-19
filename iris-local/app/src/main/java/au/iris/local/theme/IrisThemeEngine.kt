@@ -159,7 +159,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFFF7F6F2,
             buttonContainer = 0xFFD8E2DA,
             onButtonContainer = 0xFF1F3027,
-            outline = 0xFFB5B0A4,
+            outline = 0xFF848078,
             headerGradientStart = 0xFFF4F1EA,
             headerGradientEnd = 0xFFE8E3D9,
             buttonStyle = IrisButtonStyle.FLAT_CALM,
@@ -182,7 +182,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFFFFFFFF,
             buttonContainer = 0xFFFFD8C8,
             onButtonContainer = 0xFF3A1B14,
-            outline = 0xFFC7A8BC,
+            outline = 0xFF998191,
             headerGradientStart = 0xFFFFD6C9,
             headerGradientEnd = 0xFFE8D7F7,
             buttonStyle = IrisButtonStyle.GLOSSY_TOY,
@@ -206,7 +206,7 @@ object IrisThemeCatalog {
                 onPrimary = 0xFF0B241B,
                 buttonContainer = 0xFF29384D,
                 onButtonContainer = 0xFFEAF2FA,
-                outline = 0xFF4B627D,
+                outline = 0xFF5F738B,
                 headerGradientStart = 0xFF162436,
                 headerGradientEnd = 0xFF1C3B3A,
                 buttonStyle = IrisButtonStyle.WOODEN_SHIELD,
@@ -229,7 +229,7 @@ object IrisThemeCatalog {
                 onPrimary = 0xFFFFF9F0,
                 buttonContainer = 0xFFD9E9F4,
                 onButtonContainer = 0xFF193042,
-                outline = 0xFFA68B72,
+                outline = 0xFF957D67,
                 headerGradientStart = 0xFFF5DFC2,
                 headerGradientEnd = 0xFFD3E4F0,
                 buttonStyle = IrisButtonStyle.WOODEN_SHIELD,
@@ -253,7 +253,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFFFFFFFF,
             buttonContainer = 0xFFEADDF8,
             onButtonContainer = 0xFF2E1D47,
-            outline = 0xFF9AC2B4,
+            outline = 0xFF729085,
             headerGradientStart = 0xFFD3F3E4,
             headerGradientEnd = 0xFFEADCF8,
             buttonStyle = IrisButtonStyle.ENCHANTED_GEM,
@@ -276,7 +276,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFFFFFBF4,
             buttonContainer = 0xFFE8D9C0,
             onButtonContainer = 0xFF332415,
-            outline = 0xFFB8A286,
+            outline = 0xFF93826B,
             headerGradientStart = 0xFFF7EBD6,
             headerGradientEnd = 0xFFEADBC4,
             buttonStyle = IrisButtonStyle.STORYBOOK_PAPER,
@@ -322,7 +322,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFF101833,
             buttonContainer = 0xFF293252,
             onButtonContainer = 0xFFEAEEFA,
-            outline = 0xFF4D5880,
+            outline = 0xFF646E91,
             headerGradientStart = 0xFF12182B,
             headerGradientEnd = 0xFF261E3D,
             buttonStyle = IrisButtonStyle.TWILIGHT_SOFT,
@@ -345,7 +345,7 @@ object IrisThemeCatalog {
             onPrimary = 0xFFFFFFFF,
             buttonContainer = 0xFFD4E7ED,
             onButtonContainer = 0xFF16323B,
-            outline = 0xFF8AA896,
+            outline = 0xFF738B7C,
             headerGradientStart = 0xFFDCEEE2,
             headerGradientEnd = 0xFFD3E7F0,
             buttonStyle = IrisButtonStyle.NATURE_PEBBLE,
@@ -413,3 +413,11 @@ fun verifyThemeWcagContrast(spec: IrisThemeSpec): Boolean {
         primaryButtonRatio >= 3.0 &&
         containerButtonRatio >= 3.0
 }
+
+/**
+ * WCAG 2.1 non-text contrast (1.4.11): the outline colour must reach 3:1 against both
+ * the surface and the surface-variant colours it is drawn on.
+ */
+fun verifyThemeOutlineContrast(spec: IrisThemeSpec): Boolean =
+    computeContrastRatio(spec.outline, spec.surface) >= 3.0 &&
+        computeContrastRatio(spec.outline, spec.surfaceVariant) >= 3.0
