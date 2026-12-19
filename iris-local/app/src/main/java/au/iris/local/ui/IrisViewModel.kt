@@ -864,7 +864,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     hasGeminiKey = hasKey,
                     geminiKeyPreview = preview,
                 ),
-                statusBanner = if (hasKey) "Gemini API key saved securely on this device." else "Gemini API key cleared.",
+                statusBanner = if (hasKey) "Gemini API key saved securely on this device. " + au.iris.local.system.SamsungBatteryGuide.GEMINI_FREE_TIER_NOTE else "Gemini API key cleared.",
             )
         }
     }
@@ -2480,6 +2480,23 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             LocalReminderReceiver.cancel(getApplication(), id)
             val updated = localReminderStore.loadAll()
             _uiState.update { it.copy(localReminders = updated) }
+        }
+    }
+
+    fun updateReminder(id: String, message: String, triggerAtMillis: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = localReminderStore.update(id, message, triggerAtMillis)
+            if (updated != null) {
+                LocalReminderReceiver.cancel(getApplication<Application>(), id)
+                LocalReminderReceiver.schedule(getApplication<Application>(), updated)
+            }
+            val refreshed = localReminderStore.loadAll()
+            _uiState.update {
+                it.copy(
+                    localReminders = refreshed,
+                    statusBanner = if (updated != null) "Reminder updated." else "Could not update that reminder.",
+                )
+            }
         }
     }
 
