@@ -559,7 +559,7 @@ private fun DrawScope.drawNightSkyCrescentStar(
         eyeColor = Color(0xFF111626),
         mouthColor = Color(0xFF111626),
         lipOpenness = lipOpenness,
-        sleepy = true || companionState == CompanionState.SLEEPY,
+        sleepy = companionState == CompanionState.SLEEPY,
         sparkle = false,
     )
 }
