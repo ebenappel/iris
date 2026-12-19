@@ -87,16 +87,54 @@ class LocalReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        fun schedule(context: Context, reminder: LocalReminder) {
+        /** True when Iris may post notifications (runtime permission granted and not switched off). */
+        fun notificationsAllowed(context: Context): Boolean {
+            val appContext = context.applicationContext
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return false
+            }
+            return NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+        }
+
+        /** True when Android lets Iris set exact alarms (Alarms & reminders access). */
+        fun canScheduleExactAlarms(context: Context): Boolean {
+            val alarmManager = context.applicationContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                ?: return false
+            return canScheduleExact(alarmManager)
+        }
+
+        /**
+         * Arms the alarm. Uses an exact alarm when Android allows it and falls back to an inexact
+         * one otherwise, and reports which was used so callers can tell the user.
+         */
+        fun schedule(context: Context, reminder: LocalReminder): ScheduleMode {
             val appContext = context.applicationContext
             ensureChannel(appContext)
-            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                ?: return ScheduleMode.UNAVAILABLE
             val pendingIntent = buildPendingIntent(appContext, reminder.id, reminder.message)
+            if (canScheduleExact(alarmManager)) {
+                try {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        reminder.triggerAtMillis,
+                        pendingIntent,
+                    )
+                    return ScheduleMode.EXACT
+                } catch (_: SecurityException) {
+                    // Access was revoked between the check and the call; use the inexact fallback.
+                }
+            }
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 reminder.triggerAtMillis,
                 pendingIntent,
             )
+            return ScheduleMode.INEXACT
         }
 
         fun cancel(context: Context, reminderId: String) {
@@ -106,6 +144,9 @@ class LocalReminderReceiver : BroadcastReceiver() {
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
         }
+
+        private fun canScheduleExact(alarmManager: AlarmManager): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
         private fun buildPendingIntent(
             context: Context,

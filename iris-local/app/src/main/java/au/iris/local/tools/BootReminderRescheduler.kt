@@ -1,18 +1,20 @@
 package au.iris.local.tools
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
 /**
- * Re-schedules pending offline reminders with [android.app.AlarmManager] after device reboot
- * or app update, since Android clears scheduled alarms across those events.
+ * Re-schedules pending offline reminders with [android.app.AlarmManager] after device reboot,
+ * app update, or when Android grants or revokes exact-alarm access, since scheduled alarms are
+ * cleared or cancelled across those events.
  */
 class BootReminderRescheduler : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+        if (action !in RESCHEDULE_ACTIONS) {
             return
         }
 
@@ -37,6 +39,12 @@ class BootReminderRescheduler : BroadcastReceiver() {
     }
 
     companion object {
+        private val RESCHEDULE_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+        )
+
         /**
          * Returns only reminders that are not marked done and whose trigger time is still in the future.
          */
