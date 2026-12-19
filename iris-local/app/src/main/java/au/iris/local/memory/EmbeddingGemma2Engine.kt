@@ -8,8 +8,30 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 enum class EmbeddingBackend(val label: String) {
-    LOCAL_SUBWORD_256("Built-in 256-dim Subword (0 MB)"),
+    LOCAL_SUBWORD_256("Built-in 256-dim subword (EmbeddingGemma 2 not used yet)"),
     EMBEDDING_GEMMA_2_256("EmbeddingGemma 2 (256-dim MRL)"),
+}
+
+/**
+ * Flip to true only when a real on-device EmbeddingGemma 2 inference session exists in
+ * [EmbeddingGemma2Engine]. Until then every embedding comes from the built-in subword embedder.
+ */
+const val EMBEDDING_GEMMA_INFERENCE_AVAILABLE = false
+
+/**
+ * Pure-Kotlin backend resolver (reusable in JVM unit tests). A model file being present is not
+ * enough: the neural backend is reported only when real inference is available.
+ */
+fun resolveEmbeddingBackend(
+    packVerified: Boolean,
+    customFilePresent: Boolean,
+    inferenceAvailable: Boolean,
+): EmbeddingBackend {
+    return if (inferenceAvailable && (packVerified || customFilePresent)) {
+        EmbeddingBackend.EMBEDDING_GEMMA_2_256
+    } else {
+        EmbeddingBackend.LOCAL_SUBWORD_256
+    }
 }
 
 /**
@@ -51,8 +73,8 @@ fun truncateAndNormaliseMrl256(vector: FloatArray): FloatArray {
 
 /**
  * Adapter implementing [EmbeddingProvider] for [UnifiedMemoryIndex].
- * Uses the optional [OptionalMlPackId.EMBEDDING_GEMMA_2_TEXT] pack when installed and valid,
- * and falls back cleanly to the built-in 0 MB [LocalSubwordVectorEmbedder].
+ * Falls back to the built-in 0 MB [LocalSubwordVectorEmbedder] and reports that honestly
+ * until real EmbeddingGemma 2 inference exists ([EMBEDDING_GEMMA_INFERENCE_AVAILABLE]).
  */
 class EmbeddingGemma2Engine(
     context: Context,
@@ -64,14 +86,14 @@ class EmbeddingGemma2Engine(
     override val dimensions: Int = 256
 
     fun activeBackend(): EmbeddingBackend {
-        if (packManager.isPackInstalledAndVerified(OptionalMlPackId.EMBEDDING_GEMMA_2_TEXT)) {
-            return EmbeddingBackend.EMBEDDING_GEMMA_2_256
-        }
         val customPath = customModelPathProvider().trim()
-        if (customPath.isNotEmpty() && File(customPath).let { it.exists() && it.isFile && it.length() > 0L }) {
-            return EmbeddingBackend.EMBEDDING_GEMMA_2_256
-        }
-        return EmbeddingBackend.LOCAL_SUBWORD_256
+        val customPresent = customPath.isNotEmpty() &&
+            File(customPath).let { it.exists() && it.isFile && it.length() > 0L }
+        return resolveEmbeddingBackend(
+            packVerified = packManager.isPackInstalledAndVerified(OptionalMlPackId.EMBEDDING_GEMMA_2_TEXT),
+            customFilePresent = customPresent,
+            inferenceAvailable = EMBEDDING_GEMMA_INFERENCE_AVAILABLE,
+        )
     }
 
     override fun embed(text: String): FloatArray? {
@@ -105,12 +127,11 @@ class EmbeddingGemma2Engine(
     }
 
     /**
-     * Hook for on-device EmbeddingGemma 2 runtime inference when a verified pack is staged.
-     * Returns null if native tensor runner is unavailable so caller falls back safely.
+     * Hook for on-device EmbeddingGemma 2 runtime inference once a LiteRT session is wired in.
+     * Returns null today, so the caller always uses the built-in embedder.
      */
     private fun inferWithOptionalModel(modelFile: File, text: String): FloatArray? {
         if (!modelFile.exists() || text.isBlank()) return null
-        // Safe offline fallback until LiteRT text-embedding interpreter session is initialised.
         return null
     }
 }
