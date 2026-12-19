@@ -17,6 +17,13 @@ data class GeminiReply(
     val attempts: Int = 1,
 )
 
+/**
+ * Pure helper (JVM-testable): the output token budget. Low-Energy replies are still trimmed to a
+ * few sentences afterwards, but the budget must leave room so the model never runs out before
+ * writing any text (which showed up as an empty reply).
+ */
+fun geminiOutputTokenBudget(lowEnergyMode: Boolean): Int = if (lowEnergyMode) 1024 else 2048
+
 class GeminiOnlineClient {
     suspend fun askGeminiOnline(
         apiKey: String,
@@ -78,7 +85,7 @@ class GeminiOnlineClient {
                 "generationConfig",
                 JSONObject().apply {
                     put("temperature", 0.6)
-                    put("maxOutputTokens", if (lowEnergyMode) 200 else 600)
+                    put("maxOutputTokens", geminiOutputTokenBudget(lowEnergyMode))
                 },
             )
         }.toString()
@@ -214,8 +221,8 @@ class GeminiOnlineClient {
     }
 
     companion object {
-        const val MODEL_NAME = "gemini-2.5-flash-lite"
+        const val MODEL_NAME = "gemini-3.5-flash-lite"
         const val ENDPOINT_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
+            "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_NAME:generateContent"
     }
 }

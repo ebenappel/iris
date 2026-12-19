@@ -2703,7 +2703,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             text = "Checking with Gemini (online)...",
             isStreaming = true,
             isOnlineGemini = true,
-            backendBadge = "Online · Gemini 2.5 Flash-Lite",
+            backendBadge = "Online · Gemini 3.5 Flash-Lite",
         )
         _uiState.update { state ->
             state.copy(
@@ -2741,7 +2741,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         badge = if (reply.modelName == "local-safety-guard") {
                             "Local safety guard"
                         } else {
-                            "Online · Gemini 2.5 Flash-Lite"
+                            "Online · Gemini 3.5 Flash-Lite"
                         },
                     )
                 }.onFailure { err ->
