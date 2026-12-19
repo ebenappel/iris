@@ -257,6 +257,7 @@ fun WorkspaceHubSheet(
                             onCheckedChange = { enabled -> onToggleNightlyBackup(enabled) },
                         )
                     }
+                    ReliabilityChecksCard()
                     OutlinedButton(
                         onClick = { onRunNightlyBackupNow() },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),

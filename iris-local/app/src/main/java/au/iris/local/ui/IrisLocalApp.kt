@@ -365,7 +365,7 @@ fun IrisLocalApp(
                     when (state.activeSection) {
                         AppSection.TODAY -> TodayHomeView(
                             preferredName = state.aboutMeData.profile.preferredName,
-                            isOnline = state.prefs.hasGeminiKey,
+                            isOnline = rememberNetworkAvailable() && state.prefs.hasGeminiKey,
                             isIrisPaused = state.prefs.irisPaused,
                             lowEnergyMode = state.prefs.lowEnergyMode,
                             primaryAction = selectPrimaryTodayAction(
