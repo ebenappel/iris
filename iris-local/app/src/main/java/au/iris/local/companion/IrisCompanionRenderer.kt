@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,6 +127,8 @@ fun ComposeLayeredCompanionAvatar(
     size: Dp = 84.dp,
     modifier: Modifier = Modifier,
 ) {
+    val avatarContext = LocalContext.current
+    val drawingTheme = CompanionAvatarPrefs.drawingThemeFor(avatarContext, themeId)
     val animationsEnabled = effectiveAnimationLevel != AnimationLevel.OFF
     val isFull = effectiveAnimationLevel == AnimationLevel.FULL
 
@@ -191,7 +197,7 @@ fun ComposeLayeredCompanionAvatar(
         val radius = this.size.minDimension * 0.38f
         val glossAlpha = cartoonIntensity.coerceIn(0f, 1f) * 0.45f
 
-        when (themeId) {
+        when (drawingTheme) {
             IrisThemeId.CALM -> drawCalmBreathingOrb(
                 center = center,
                 radius = radius,
@@ -664,6 +670,8 @@ fun CompanionCard(
     onOpenThemeStudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cardContext = LocalContext.current
+    var showAvatarPicker by remember { mutableStateOf(false) }
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -692,7 +700,7 @@ fun CompanionCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "${themeId.displayName} Companion",
+                        text = CompanionAvatarPrefs.titleFor(cardContext, themeId),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -772,6 +780,17 @@ fun CompanionCard(
                 ) {
                     Text("Hide Companion", maxLines = 1)
                 }
+            }
+            OutlinedButton(
+                onClick = { showAvatarPicker = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Change character", maxLines = 1)
+            }
+            if (showAvatarPicker) {
+                CompanionAvatarPickerDialog(onDismiss = { showAvatarPicker = false })
             }
         }
     }
