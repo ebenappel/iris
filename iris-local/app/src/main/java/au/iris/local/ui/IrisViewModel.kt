@@ -166,6 +166,8 @@ import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickNoteStore
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.QuickPromptStore
+import au.iris.local.tools.ReminderScheduling
+import au.iris.local.tools.ReminderTiming
 import au.iris.local.ui.theme.IrisThemeOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -2913,9 +2915,23 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun createActRenewalReminder(template: ActRenewalTemplate) {
         viewModelScope.launch(Dispatchers.IO) {
             val reminder = CrossAppRoutineEngine.buildRenewalReminder(template)
-            localReminderStore.add(reminder.message, reminder.triggerAtMillis)
+            val outcome = ReminderScheduling.addAndSchedule(
+                context = getApplication<Application>(),
+                store = localReminderStore,
+                message = ReminderScheduling.renewalCheckInMessage(
+                    baseMessage = reminder.message,
+                    daysAhead = template.defaultDaysAhead,
+                ),
+                triggerAtMillis = reminder.triggerAtMillis,
+            )
             val refreshed = localReminderStore.loadAll()
-            _uiState.update { it.copy(localReminders = refreshed) }
+            _uiState.update {
+                it.copy(
+                    localReminders = refreshed,
+                    statusBanner = outcome.warning
+                        ?: "Check-in reminder saved: ${outcome.reminder?.message.orEmpty()}",
+                )
+            }
         }
     }
 
@@ -3971,16 +3987,32 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun confirmAppointmentDraft(draft: AppointmentDraft) {
-        val triggerMs = System.currentTimeMillis() + 60 * 60 * 1000L
-        val saved = localReminderStore.add(
-            rawMessage = "${draft.title} (${draft.dateText} ${draft.timeText})",
-            triggerAtMillis = triggerMs,
+        val timing = ReminderTiming.appointmentTiming(
+            dateText = draft.dateText,
+            timeText = draft.timeText,
+            nowMillis = System.currentTimeMillis(),
+        )
+        if (timing == null) {
+            // Keep the draft open: do not guess a time. The user can dismiss it and add the
+            // reminder in Talk with an exact time.
+            showBanner(
+                "Iris could not read a clear future date and time from that photo, so no reminder " +
+                    "was saved. Add it in Talk with the exact time.",
+            )
+            return
+        }
+        val outcome = ReminderScheduling.addAndSchedule(
+            context = getApplication<Application>(),
+            store = localReminderStore,
+            message = "${draft.title} (${draft.dateText} ${draft.timeText})",
+            triggerAtMillis = timing.triggerAtMillis,
         )
         _uiState.update {
             it.copy(
                 pendingAppointmentDraft = null,
                 localReminders = localReminderStore.loadAll(),
-                statusBanner = "Saved reminder: ${saved?.message ?: draft.title}",
+                statusBanner = outcome.warning
+                    ?: "Saved reminder: ${outcome.reminder?.message ?: draft.title}",
             )
         }
     }
