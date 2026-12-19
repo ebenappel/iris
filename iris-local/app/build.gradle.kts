@@ -3,6 +3,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -103,6 +104,9 @@ dependencies {
 }
 
 val sherpaOnnxVersion = "2.0.4"
+// SHA-256 published by GitHub for the v2.0.4 release asset sherpa-onnx-2.0.4.aar.
+// Update this together with sherpaOnnxVersion; the build fails if the downloaded file differs.
+val sherpaOnnxAarSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
 val sherpaOnnxAarFile = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar").asFile
 val sherpaOnnxAarUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
@@ -144,6 +148,30 @@ val downloadSherpaOnnxAar by tasks.registering {
     }
 }
 
-tasks.named("preBuild").configure {
+val verifySherpaOnnxAar by tasks.registering {
+    description = "Fails the build if the Sherpa-ONNX AAR does not match the pinned SHA-256."
     dependsOn(downloadSherpaOnnxAar)
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+        sherpaOnnxAarFile.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actual.equals(sherpaOnnxAarSha256, ignoreCase = true)) {
+            sherpaOnnxAarFile.delete()
+            throw GradleException(
+                "Sherpa-ONNX AAR checksum mismatch (expected $sherpaOnnxAarSha256, got $actual). " +
+                    "The file was removed; re-run the build, or update the pinned hash if you changed the version on purpose.",
+            )
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(verifySherpaOnnxAar)
 }
