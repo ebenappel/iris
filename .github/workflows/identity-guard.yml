@@ -1,0 +1,28 @@
+name: Identity Guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Check new commits and added lines
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history for range checks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run identity guard (new commits and added lines only)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: python3 .github/scripts/identity_guard.py
