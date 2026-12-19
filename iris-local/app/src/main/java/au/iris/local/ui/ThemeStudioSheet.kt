@@ -59,6 +59,7 @@ import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
+import au.iris.local.theme.ThemePackLabels
 import kotlin.math.roundToInt
 
 /**
@@ -501,9 +502,14 @@ fun ThemeStudioDialog(
                 }
 
                 Text(
-                    text = "Optional Downloadable Packs",
+                    text = ThemePackLabels.EXTRA_THEMES_TITLE,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = ThemePackLabels.EXTRA_THEMES_NOTE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 optionalPacks.forEach { pack ->
                     val spec = IrisThemeCatalog.specFor(pack.themeId)
@@ -518,7 +524,7 @@ fun ThemeStudioDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "${spec.displayName} (${spec.estimatedPackSizeMb} MB)",
+                                text = spec.displayName,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(spec.description, style = MaterialTheme.typography.bodySmall)
@@ -528,7 +534,7 @@ fun ThemeStudioDialog(
                                         onClick = { onInstallOptionalPack(pack.themeId) },
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     ) {
-                                        Text("Install Pack")
+                                        Text(ThemePackLabels.UNLOCK_ACTION)
                                     }
                                 } else {
                                     if (!isSelected) {
@@ -549,7 +555,7 @@ fun ThemeStudioDialog(
                                         onClick = { onRemoveOptionalPack(pack.themeId) },
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     ) {
-                                        Text("Remove Pack")
+                                        Text(ThemePackLabels.LOCK_ACTION)
                                     }
                                 }
                             }
