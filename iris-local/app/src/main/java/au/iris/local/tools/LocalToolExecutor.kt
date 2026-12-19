@@ -246,19 +246,25 @@ class LocalToolExecutor(
     }
 
     private fun executeSetReminder(action: LocalToolAction.SetReminder): ToolExecutionResult {
-        val saved = localReminderStore.add(action.message, action.triggerAtMillis)
+        val outcome = ReminderScheduling.addAndSchedule(
+            context = context,
+            store = localReminderStore,
+            message = action.message,
+            triggerAtMillis = action.triggerAtMillis,
+        )
+        val saved = outcome.reminder
             ?: return ToolExecutionResult(
                 success = false,
                 message = "Could not save an empty reminder.",
             )
-        LocalReminderReceiver.schedule(context, saved)
         val formatter = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.getDefault())
         val whenText = Instant.ofEpochMilli(saved.triggerAtMillis)
             .atZone(ZoneId.systemDefault())
             .format(formatter)
+        val base = "Reminder scheduled offline for $whenText: \"${saved.message}\"."
         return ToolExecutionResult(
             success = true,
-            message = "Reminder scheduled offline for $whenText: \"${saved.message}\".",
+            message = outcome.warning?.let { "$base $it" } ?: base,
         )
     }
 

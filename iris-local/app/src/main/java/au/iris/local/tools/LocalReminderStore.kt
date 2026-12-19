@@ -43,6 +43,30 @@ class LocalReminderStore(context: Context) {
         return reminder
     }
 
+    /**
+     * Changes the message and time of an existing reminder and marks it pending again.
+     * Returns null when the id is unknown or the new values are invalid. The caller must
+     * cancel the old alarm and schedule the new one.
+     */
+    fun update(id: String, newMessage: String, newTriggerAtMillis: Long): LocalReminder? = synchronized(ioLock) {
+        val cleaned = newMessage.trim()
+        if (cleaned.isEmpty() || newTriggerAtMillis <= 0L) return null
+        val current = readAllLocked()
+        var updatedItem: LocalReminder? = null
+        val updated = current.map { item ->
+            if (item.id == id) {
+                item.copy(message = cleaned, triggerAtMillis = newTriggerAtMillis, isDone = false)
+                    .also { updatedItem = it }
+            } else {
+                item
+            }
+        }
+        if (updatedItem != null) {
+            writeAllLocked(updated)
+        }
+        return updatedItem
+    }
+
     fun markDone(id: String): LocalReminder? = synchronized(ioLock) {
         val current = readAllLocked()
         var updatedItem: LocalReminder? = null
