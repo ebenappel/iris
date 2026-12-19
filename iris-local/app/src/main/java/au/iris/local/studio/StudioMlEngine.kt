@@ -3,11 +3,20 @@ package au.iris.local.studio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
-import au.iris.local.packs.OptionalMlPackId
 import au.iris.local.packs.OptionalMlPackManager
 import au.iris.local.system.HeavyConsumer
 import au.iris.local.system.MemoryBudgetManager
 import kotlin.math.min
+
+/** Benchmark headline while every Studio operation still runs built-in code. */
+const val STUDIO_BUILT_IN_ONLY_HEADLINE = "Built-in mode only. No ML pack is used yet."
+
+/**
+ * Pure-Kotlin note builder: states plainly that built-in processing ran and the named
+ * neural model is not used yet (reusable in JVM unit tests).
+ */
+fun studioBuiltInNote(operation: String, modelName: String, detail: String): String =
+    "$operation: built-in processing used ($modelName not used yet). $detail"
 
 /**
  * Pure-Kotlin tile rectangle for memory-safe tiled super-resolution on 8 GB devices.
@@ -78,8 +87,8 @@ interface StudioMlProcessor {
 }
 
 /**
- * Pack-backed Studio ML processor with safe plain-Android fallback
- * using [StudioImageProcessor] whenever optional ML packs are not installed.
+ * Studio processor. Every operation currently runs the built-in [StudioImageProcessor];
+ * no neural model is loaded, even if an optional pack file is present.
  */
 class StudioMlEngine(
     private val context: Context,
@@ -87,9 +96,9 @@ class StudioMlEngine(
 ) : StudioMlProcessor {
 
     override fun capabilities(): StudioMlCapabilities = StudioMlCapabilities(
-        inpaintPackReady = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_MIGAN_INPAINT),
-        upscalePackReady = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_MOBILESR_UPSCALE),
-        stylePackReady = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_CARTOONGAN_STYLE),
+        inpaintPackReady = packManager.isPackInstalledAndVerified(au.iris.local.packs.OptionalMlPackId.STUDIO_MIGAN_INPAINT),
+        upscalePackReady = packManager.isPackInstalledAndVerified(au.iris.local.packs.OptionalMlPackId.STUDIO_MOBILESR_UPSCALE),
+        stylePackReady = packManager.isPackInstalledAndVerified(au.iris.local.packs.OptionalMlPackId.STUDIO_CARTOONGAN_STYLE),
     )
 
     override fun inpaint(
@@ -99,13 +108,8 @@ class StudioMlEngine(
         onUnloadGemma: (() -> Unit)?,
     ): Pair<Bitmap, String> {
         requestStudioMemoryBudget(currentHeavyConsumer, onUnloadGemma)
-        val hasMlPack = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_MIGAN_INPAINT)
         val output = StudioImageProcessor.applyMagicEraser(bitmap, regions)
-        val note = if (hasMlPack) {
-            "MI-GAN Inpainting pack active (verified on-device)."
-        } else {
-            "Plain-Android Magic Eraser active (0 MB fallback)."
-        }
+        val note = studioBuiltInNote("Magic Eraser", "MI-GAN", "Plain-Android patch blend, 0 MB.")
         return output to note
     }
 
@@ -115,14 +119,13 @@ class StudioMlEngine(
         onUnloadGemma: (() -> Unit)?,
     ): Pair<Bitmap, String> {
         requestStudioMemoryBudget(currentHeavyConsumer, onUnloadGemma)
-        val hasMlPack = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_MOBILESR_UPSCALE)
         val tiles = computeUpscaleTiles(bitmap.width, bitmap.height, tileSize = 256)
         val (restored, summary) = StudioImageProcessor.applyOfflineUpscaleAndRestore(bitmap)
-        val note = if (hasMlPack) {
-            "MobileSR tiled (${tiles.size} tiles × 256 px). $summary"
-        } else {
-            summary
-        }
+        val note = studioBuiltInNote(
+            "Upscale",
+            "MobileSR",
+            "Planned ${tiles.size} tiles of 256 px. $summary",
+        )
         return restored to note
     }
 
@@ -134,13 +137,8 @@ class StudioMlEngine(
         onUnloadGemma: (() -> Unit)?,
     ): Pair<Bitmap, String> {
         requestStudioMemoryBudget(currentHeavyConsumer, onUnloadGemma)
-        val hasMlPack = packManager.isPackInstalledAndVerified(OptionalMlPackId.STUDIO_CARTOONGAN_STYLE)
         val filtered = StudioImageProcessor.applyFilterPreset(bitmap, preset, strength.fraction)
-        val note = if (hasMlPack && preset.isArtStyle) {
-            "CartoonGAN / AnimeGANv2 pack ready (${preset.label}, ${strength.label})."
-        } else {
-            preset.plainSummary
-        }
+        val note = studioBuiltInNote("Style filter", "CartoonGAN", preset.plainSummary)
         return filtered to note
     }
 
