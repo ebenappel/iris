@@ -14,6 +14,11 @@ data class InstalledThemePackInfo(
     val sizeBytes: Long,
 )
 
+/**
+ * Optional themes are compiled into the app. The "pack" file written here is a small local
+ * unlock marker generated from built-in colours. Its SHA-256 is a consistency check on that
+ * marker, not proof of a download or an integrity guarantee. Nothing is fetched over the network.
+ */
 class ThemePackManager(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
