@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.Debug
-import au.iris.local.packs.OptionalMlPackId
 import au.iris.local.packs.OptionalMlPackManager
 
 data class BenchmarkEntry(
@@ -65,14 +64,13 @@ data class StudioBenchmarkReport(
 )
 
 /**
- * Benchmarks built-in plain-Android Canvas/ColorMatrix operations against
- * installed optional ML packs on a lightweight 512x512 test frame.
+ * Benchmarks the built-in plain-Android Canvas/ColorMatrix operations on a lightweight
+ * 512x512 test frame. No neural ML pack is used yet, so every row measures built-in code.
  */
 object StudioBenchmarkEngine {
     fun runBenchmark(context: Context): StudioBenchmarkReport {
         val packManager = OptionalMlPackManager(context)
         val mlEngine = StudioMlEngine(context, packManager)
-        val caps = mlEngine.capabilities()
         val testBitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val entries = mutableListOf<BenchmarkEntry>()
 
@@ -94,7 +92,7 @@ object StudioBenchmarkEngine {
                 durationMs = plainFilterMs,
                 peakRamMb = plainPssMb,
                 packSizeMb = 0,
-                notes = "Instant 0 MB fallback; crisp colour & edge contrast.",
+                notes = "Built-in filter; no download needed.",
             )
         )
 
@@ -114,11 +112,11 @@ object StudioBenchmarkEngine {
                 durationMs = plainEraseMs,
                 peakRamMb = readProcessPssMb(),
                 packSizeMb = 0,
-                notes = "Fast local pixel blend; best for small blemishes.",
+                notes = "Built-in pixel blend; best for small blemishes.",
             )
         )
 
-        // 3. Optional ML comparison (or honest fallback note)
+        // 3. Style through the Studio engine (built-in code path today)
         val mlStart = System.currentTimeMillis()
         val (mlStyled, _) = mlEngine.applyStyle(
             testBitmap,
@@ -131,32 +129,31 @@ object StudioBenchmarkEngine {
 
         entries.add(
             BenchmarkEntry(
-                operation = "CartoonGAN / Style ML",
-                engineLabel = if (caps.stylePackReady) "CartoonGAN Pack (Installed)" else "Fallback (Pack Not Installed)",
+                operation = "Style via Studio engine",
+                engineLabel = "Built-in filter (CartoonGAN not used yet)",
                 durationMs = mlStyleMs,
                 peakRamMb = mlPssMb,
-                packSizeMb = if (caps.stylePackReady) 10 else 0,
-                notes = if (caps.stylePackReady) {
-                    "Verified style pack active; richer painterly contours."
-                } else {
-                    "Pack not installed; measured safe plain-Android fallback."
-                },
+                packSizeMb = 0,
+                notes = "Built-in filter ran. No neural style model is used yet.",
             )
         )
 
+        // 4. Upscale through the Studio engine, timed for real
         val tileCount = computeUpscaleTiles(testBitmap.width, testBitmap.height, tileSize = 256).size
+        val upscaleStart = System.currentTimeMillis()
+        val (upscaled, _) = mlEngine.upscale(testBitmap)
+        val upscaleMs = (System.currentTimeMillis() - upscaleStart).coerceAtLeast(1L)
+        if (upscaled !== testBitmap) upscaled.recycle()
+        val upscalePssMb = readProcessPssMb()
+
         entries.add(
             BenchmarkEntry(
-                operation = "Upscale (256 px Tiled)",
-                engineLabel = if (caps.upscalePackReady) "MobileSR Pack ($tileCount tiles)" else "Plain Android Bicubic ($tileCount tiles)",
-                durationMs = plainEraseMs,
-                peakRamMb = mlPssMb,
-                packSizeMb = if (caps.upscalePackReady) 20 else 0,
-                notes = if (caps.upscalePackReady) {
-                    "Tiled 256 px execution keeps peak RAM safe on 8 GB phones."
-                } else {
-                    "0 MB sharpen & upscale; install MobileSR for neural detail."
-                },
+                operation = "Upscale (256 px tile plan)",
+                engineLabel = "Built-in upscale (MobileSR not used yet), $tileCount planned tiles",
+                durationMs = upscaleMs,
+                peakRamMb = upscalePssMb,
+                packSizeMb = 0,
+                notes = "Built-in sharpen and upscale ran. No neural upscaler is used yet.",
             )
         )
 
@@ -168,7 +165,7 @@ object StudioBenchmarkEngine {
             mlMs = mlStyleMs + plainEraseMs,
             plainRamMb = plainPssMb,
             mlRamMb = mlPssMb,
-        )
+        ).copy(headline = STUDIO_BUILT_IN_ONLY_HEADLINE)
 
         return StudioBenchmarkReport(
             entries = entries,
