@@ -470,6 +470,7 @@ fun IrisLocalApp(
                             onDeleteQuickNote = viewModel::deleteQuickNote,
                             onMarkReminderDone = viewModel::markReminderDone,
                             onDeleteReminder = viewModel::deleteReminder,
+                            onUpdateReminder = viewModel::updateReminder,
                             onConsumeQuickAction = viewModel::consumeQuickAction,
                             onOpenCompanionControls = { viewModel.setCompanionControlsSheetVisible(true) },
                             onOpenWorkspaceHub = { viewModel.setWorkspaceHubSheetVisible(true) },
@@ -1304,6 +1305,7 @@ private fun ChatScreen(
     onDeleteQuickNote: (String) -> Unit,
     onMarkReminderDone: (String) -> Unit,
     onDeleteReminder: (String) -> Unit,
+    onUpdateReminder: (String, String, Long) -> Unit = { _, _, _ -> },
     onConsumeQuickAction: () -> Unit,
     onOpenCompanionControls: () -> Unit,
     onOpenWorkspaceHub: () -> Unit,
@@ -1979,6 +1981,7 @@ private fun ChatScreen(
             onDeleteNote = onDeleteQuickNote,
             onMarkReminderDone = onMarkReminderDone,
             onDeleteReminder = onDeleteReminder,
+            onUpdateReminder = onUpdateReminder,
             onExportNotesMarkdown = {
                 val (fileName, md) = onBuildNotesMarkdown()
                 markdownExportPayload = Triple("Export Saved Notes (.md)", fileName, md)
@@ -2713,6 +2716,7 @@ private fun SavedNotesBottomSheet(
     onDeleteNote: (String) -> Unit,
     onMarkReminderDone: (String) -> Unit,
     onDeleteReminder: (String) -> Unit,
+    onUpdateReminder: (String, String, Long) -> Unit = { _, _, _ -> },
     onExportNotesMarkdown: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2835,6 +2839,7 @@ private fun SavedNotesBottomSheet(
                                                 Text("Done")
                                             }
                                         }
+                                        ReminderEditButton(reminder = reminder, onSave = onUpdateReminder, modifier = Modifier.weight(1f))
                                         OutlinedButton(
                                             onClick = { onDeleteReminder(reminder.id) },
                                             modifier = Modifier
@@ -4806,7 +4811,7 @@ private fun SettingsAndEvalScreen(
                 }
                 Text(
                     text = if (state.prefs.hasGeminiKey) {
-                        "A Gemini API key is saved in EncryptedSharedPreferences. It is only used when you tap Ask Gemini (online) and confirm."
+                        "A Gemini API key is saved in EncryptedSharedPreferences. It is only used when you tap Ask Gemini (online) and confirm. ${au.iris.local.system.SamsungBatteryGuide.GEMINI_FREE_TIER_NOTE}"
                     } else {
                         "Optional. Store a free-tier Gemini API key locally to enable the explicit Ask Gemini (online) button."
                     },
