@@ -16,7 +16,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -101,7 +101,7 @@ internal fun ChatToolbar(
                 )
             }
         }
-        FilledTonalButton(
+        Button(
             onClick = onNotOkay,
             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),

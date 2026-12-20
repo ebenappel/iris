@@ -710,13 +710,7 @@ fun CompanionCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(
-                    onClick = onOpenThemeStudio,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text("Themes", maxLines = 1)
-                }
+
             }
 
             if (showMeHowStep != null) {
@@ -760,26 +754,21 @@ fun CompanionCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            OutlinedButton(
+                onClick = onToggleSilenceCompanion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
             ) {
-                OutlinedButton(
-                    onClick = onToggleSilenceCompanion,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text(if (companionSilenced) "Unsilence Companion" else "Silence Companion", maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = onHideCompanion,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("Hide Companion", maxLines = 1)
-                }
+                Text(if (companionSilenced) "Unsilence Companion" else "Silence Companion", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onHideCompanion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Hide Companion", maxLines = 1)
             }
             OutlinedButton(
                 onClick = { showAvatarPicker = true },
@@ -788,6 +777,14 @@ fun CompanionCard(
                     .defaultMinSize(minHeight = 48.dp),
             ) {
                 Text("Change character", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onOpenThemeStudio,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Open Themes", maxLines = 1)
             }
             if (showAvatarPicker) {
                 CompanionAvatarPickerDialog(onDismiss = { showAvatarPicker = false })
