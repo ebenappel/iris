@@ -312,7 +312,7 @@ fun IrisLocalTheme(
     val squishDepth = if (themeComfortSettings.animationLevel == AnimationLevel.OFF) {
         0f
     } else {
-        0.02f + 0.05f * themeComfortSettings.cartoonIntensity.coerceIn(0f, 1f)
+        0.04f + 0.08f * themeComfortSettings.cartoonIntensity.coerceIn(0f, 1f)
     }
 
     MaterialTheme(
@@ -334,7 +334,7 @@ fun IrisLocalTheme(
                 IrisSkinBackdrop(
                     tokens = tokens,
                     detail = IrisSkinState.backgroundDetail,
-                    content = content,
+                    content = { IrisSquishRoot(content) },
                 )
             } else {
                 content()
