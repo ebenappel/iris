@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -312,21 +311,21 @@ fun TodayHomeView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                AssistChip(
+                IrisSquishyPillButton(
                     onClick = {},
-                    label = { Text(if (isOnline) "Online ready" else "Offline only") },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                )
-                AssistChip(
+                ) {
+                    Text(if (isOnline) "Online ready" else "Offline only", maxLines = 1)
+                }
+                IrisSquishyPillButton(
                     onClick = onTogglePauseIris,
-                    label = { Text(if (isIrisPaused) "Iris: Paused" else "Pause Iris") },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                )
-                AssistChip(
+                ) {
+                    Text(if (isIrisPaused) "Iris: Paused" else "Pause Iris", maxLines = 1)
+                }
+                IrisSquishyPillButton(
                     onClick = onToggleLowEnergy,
-                    label = { Text(if (lowEnergyMode) "Low-Energy: On" else "Low-Energy") },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                )
+                ) {
+                    Text(if (lowEnergyMode) "Low-Energy: On" else "Low-Energy", maxLines = 1)
+                }
             }
 
             if (themeComfortSettings.companionVisible) {
