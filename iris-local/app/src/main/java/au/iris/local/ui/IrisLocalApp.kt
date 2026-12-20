@@ -4536,7 +4536,7 @@ private fun SettingsAndEvalScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                au.iris.local.ui.theme.IrisSquishySwitch(
                     checked = state.prefs.thinkingEnabled && !state.prefs.lowEnergyMode,
                     enabled = !state.prefs.lowEnergyMode,
                     onCheckedChange = onThinkingChanged,
@@ -4695,7 +4695,7 @@ private fun SettingsAndEvalScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                au.iris.local.ui.theme.IrisSquishySwitch(
                     checked = state.prefs.autoReadRepliesAloud && !state.prefs.lowEnergyMode,
                     enabled = !state.prefs.lowEnergyMode,
                     onCheckedChange = onAutoReadRepliesChanged,
@@ -4881,7 +4881,7 @@ private fun SettingsAndEvalScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Switch(
+                                au.iris.local.ui.theme.IrisSquishySwitch(
                                     checked = item.enabled,
                                     onCheckedChange = { onToggleMemoryFact(item.id, it) },
                                 )
@@ -5103,7 +5103,7 @@ private fun SettingsAndEvalScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = state.prefs.driveAutoSaveEnabled,
                         onCheckedChange = onSetDriveAutoSave,
                     )

@@ -252,7 +252,7 @@ fun WorkspaceHubSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        au.iris.local.ui.theme.IrisSquishySwitch(
                             checked = nightlyBackupEnabled,
                             onCheckedChange = { enabled -> onToggleNightlyBackup(enabled) },
                         )
