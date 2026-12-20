@@ -1,19 +1,30 @@
 package au.iris.local.ui.theme
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -21,34 +32,48 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import au.iris.local.theme.BackgroundDetail
+import au.iris.local.theme.IrisBackgroundPictures
 import au.iris.local.theme.IrisSceneryType
 import au.iris.local.theme.IrisSkinTokens
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 val LocalIrisSkin = staticCompositionLocalOf<IrisSkinTokens?> { null }
 
-/** Saved "Background detail" setting (Off to Full). Default is Medium. */
+/** Saved "Background detail" setting (Off to Full) and the chosen picture per theme. Default detail is Medium. */
 object IrisSkinState {
     private const val PREFS = "iris_theme_skin"
     private const val KEY = "background_detail"
+    private const val LOOK_PREFIX = "background_look_"
 
     var backgroundDetail by mutableStateOf(BackgroundDetail.MEDIUM)
         private set
+
+    private val looks = mutableStateMapOf<String, Int>()
 
     private var loaded = false
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
-        val saved = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null)
-        backgroundDetail = BackgroundDetail.fromName(saved)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        backgroundDetail = BackgroundDetail.fromName(prefs.getString(KEY, null))
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(LOOK_PREFIX) && value is Int) {
+                looks[key.removePrefix(LOOK_PREFIX)] = value
+            }
+        }
     }
 
     fun setBackgroundDetail(context: Context, detail: BackgroundDetail) {
@@ -59,15 +84,52 @@ object IrisSkinState {
             .putString(KEY, detail.name)
             .apply()
     }
+
+    /** Index (0, 1 or 2) of the chosen background picture for a theme. Default is the first. */
+    fun backgroundLook(themeKey: String): Int = looks[themeKey] ?: 0
+
+    fun setBackgroundLook(context: Context, themeKey: String, index: Int) {
+        looks[themeKey] = index
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(LOOK_PREFIX + themeKey, index)
+            .apply()
+    }
 }
 
-/** Gradient backdrop with layered, static scenery. Used behind every screen of a full skin. */
+/** Loads one background picture from assets, scaled down so it never holds more memory than needed. */
+private suspend fun loadBackgroundPicture(context: Context, file: String): ImageBitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val assets = context.applicationContext.assets
+            val path = IrisBackgroundPictures.FOLDER + "/" + file
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / sample > 1800) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            assets.open(path).use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
+        }.getOrNull()
+    }
+
+/** Backdrop behind every screen of a full skin: the chosen picture, or drawn scenery if the picture cannot load. */
 @Composable
 fun IrisSkinBackdrop(
     tokens: IrisSkinTokens,
     detail: BackgroundDetail,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val files = IrisBackgroundPictures.filesFor(tokens.scenery)
+    val file = files.getOrNull(IrisSkinState.backgroundLook(tokens.id.name)) ?: files.firstOrNull()
+    val picture by produceState(initialValue = Pair(false, null as ImageBitmap?), file) {
+        value = if (file == null) {
+            Pair(true, null)
+        } else {
+            Pair(true, loadBackgroundPicture(context, file))
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -79,8 +141,19 @@ fun IrisSkinBackdrop(
     ) {
         val strength = detail.decorationAlpha
         if (strength > 0f) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawSkinScenery(tokens.scenery, strength)
+            val bitmap = picture.second
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = (0.3f + 0.7f * strength).coerceIn(0f, 1f),
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else if (picture.first) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawSkinScenery(tokens.scenery, strength)
+                }
             }
         }
         content()
@@ -283,11 +356,12 @@ fun IrisScrim(
     )
 }
 
-/** Off / Low / Medium / Full slider for decoration behind every screen. */
+/** Off / Low / Medium / Full slider for decoration behind every screen, plus the picture picker on full skins. */
 @Composable
 fun BackgroundDetailControl(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val detail = IrisSkinState.backgroundDetail
+    val tokens = LocalIrisSkin.current
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "Background detail: ${detail.label}",
@@ -302,5 +376,37 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
             valueRange = 0f..(BackgroundDetail.entries.size - 1).toFloat(),
             steps = BackgroundDetail.entries.size - 2,
         )
+        if (tokens != null && tokens.isFullSkin) {
+            val files = IrisBackgroundPictures.filesFor(tokens.scenery)
+            if (files.isNotEmpty()) {
+                val selected = IrisSkinState.backgroundLook(tokens.id.name).coerceIn(0, files.size - 1)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Background picture: ${selected + 1} of ${files.size}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    files.indices.forEach { i ->
+                        val buttonModifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                        val choose = { IrisSkinState.setBackgroundLook(context, tokens.id.name, i) }
+                        if (i == selected) {
+                            Button(onClick = choose, modifier = buttonModifier) {
+                                Text("Picture ${i + 1}")
+                            }
+                        } else {
+                            OutlinedButton(onClick = choose, modifier = buttonModifier) {
+                                Text("Picture ${i + 1}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
