@@ -998,11 +998,11 @@ private fun IrisTopBar(
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = "Iris Local",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1012,7 +1012,7 @@ private fun IrisTopBar(
                 Button(
                     onClick = onToggleLowEnergy,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
                     Text("Low-Energy: On", maxLines = 1)
                 }
@@ -1020,7 +1020,7 @@ private fun IrisTopBar(
                 OutlinedButton(
                     onClick = onToggleLowEnergy,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
                     Text("Low-Energy", maxLines = 1)
                 }
@@ -1029,7 +1029,7 @@ private fun IrisTopBar(
             FilledTonalButton(
                 onClick = onOpenGrounding,
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
             ) {
                 Text("Grounding", maxLines = 1)
             }
@@ -1049,37 +1049,37 @@ private fun IrisBottomNav(
             selected = activeSection == AppSection.TODAY,
             onClick = { onSelectSection(AppSection.TODAY) },
             icon = { Icon(Icons.Default.Home, contentDescription = "Today") },
-            label = { Text("Today") },
+            label = { Text("Today", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.CHAT,
             onClick = { onSelectSection(AppSection.CHAT) },
             icon = { Icon(Icons.Default.Add, contentDescription = "Talk") },
-            label = { Text("Talk") },
+            label = { Text("Talk", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.STUDIO,
             onClick = { onSelectSection(AppSection.STUDIO) },
             icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = "Studio") },
-            label = { Text("Studio") },
+            label = { Text("Studio", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.MODEL_SETUP,
             onClick = { onSelectSection(AppSection.MODEL_SETUP) },
             icon = { Icon(Icons.Default.Info, contentDescription = "Model Setup") },
-            label = { Text("Model") },
+            label = { Text("Model", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.SUPPORT,
             onClick = { onSelectSection(AppSection.SUPPORT) },
             icon = { Icon(Icons.Default.Phone, contentDescription = "Support") },
-            label = { Text("Support") },
+            label = { Text("Support", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.SETTINGS,
             onClick = { onSelectSection(AppSection.SETTINGS) },
             icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-            label = { Text("Settings") },
+            label = { Text("Settings", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
     }
 }
@@ -1510,87 +1510,21 @@ private fun ChatScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    IconButton(
-                        onClick = { showSearchSheet = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search chats, notes and reminders",
-                        )
-                    }
-                    IconButton(
-                        onClick = { showNotesSheet = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BookmarkBorder,
-                            contentDescription = "Saved notes",
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            val (fileName, md) = onBuildActiveChatMarkdown()
-                            markdownExportPayload = Triple("Export Chat (.md)", fileName, md)
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Export .md")
-                    }
-                    TextButton(
-                        onClick = { showHistorySheet = true },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("History")
-                    }
-                    TextButton(
-                        onClick = onOpenCompanionControls,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Controls")
-                    }
-                    TextButton(
-                        onClick = onOpenWorkspaceHub,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Hub")
-                    }
-                    TextButton(
-                        onClick = onOpenLifeAndWebHub,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Life")
-                    }
-                    TextButton(
-                        onClick = onOpenBriefingAndExtras,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Briefing")
-                    }
-                    TextButton(
-                        onClick = onOpenNotOkaySupport,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("I'm not okay")
-                    }
-                    TextButton(
-                        onClick = onNewChat,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("New chat")
-                    }
-                }
+                ChatToolbar(
+                    onSearch = { showSearchSheet = true },
+                    onNotes = { showNotesSheet = true },
+                    onExportMarkdown = {
+                        val (fileName, md) = onBuildActiveChatMarkdown()
+                        markdownExportPayload = Triple("Export Chat (.md)", fileName, md)
+                    },
+                    onHistory = { showHistorySheet = true },
+                    onNewChat = onNewChat,
+                    onControls = onOpenCompanionControls,
+                    onHub = onOpenWorkspaceHub,
+                    onLife = onOpenLifeAndWebHub,
+                    onBriefing = onOpenBriefingAndExtras,
+                    onNotOkay = onOpenNotOkaySupport,
+                )
             }
         }
         if (state.engineState is EngineState.Loading) {
@@ -1850,11 +1784,26 @@ private fun ChatScreen(
             }
         }
 
+        NativeSpellcheckEditText(
+            value = inputText,
+            onValueChange = { inputText = it },
+            hint = if (state.prefs.lowEnergyMode) {
+                "A short note is plenty..."
+            } else {
+                "Write calmly here..."
+            },
+            textSizeSp = state.prefs.bodyFontSizeSp.toFloat(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                .defaultMinSize(minHeight = 56.dp),
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Bottom,
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IconButton(
@@ -1879,19 +1828,7 @@ private fun ChatScreen(
                 )
             }
 
-            NativeSpellcheckEditText(
-                value = inputText,
-                onValueChange = { inputText = it },
-                hint = if (state.prefs.lowEnergyMode) {
-                    "A short note is plenty..."
-                } else {
-                    "Write calmly here..."
-                },
-                textSizeSp = state.prefs.bodyFontSizeSp.toFloat(),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 56.dp),
-            )
+            Spacer(modifier = Modifier.weight(1f))
 
             val isListeningOffline = state.scribeState is ScribeState.Listening
             val isTranscribingOffline = state.scribeState is ScribeState.Transcribing

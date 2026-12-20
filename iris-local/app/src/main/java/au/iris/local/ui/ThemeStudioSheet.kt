@@ -60,6 +60,7 @@ import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
 import au.iris.local.theme.ThemePackLabels
+import au.iris.local.ui.theme.BackgroundDetailControl
 import kotlin.math.roundToInt
 
 /**
@@ -376,6 +377,7 @@ fun ThemeStudioDialog(
                     onValueChange = onSetCartoonIntensity,
                     valueRange = 0f..1f,
                 )
+                BackgroundDetailControl()
 
                 Text(
                     text = "Companion & Guided Tour",
