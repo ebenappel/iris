@@ -74,6 +74,7 @@ fun IrisSquishyPillButton(
     val baseBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         lookFill != null -> lookFill
+        buttonRole == IrisButtonRole.DANGER -> MaterialTheme.colorScheme.errorContainer
         isPrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     }
@@ -93,6 +94,7 @@ fun IrisSquishyPillButton(
     val finalContentColor = contentColor ?: when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         lookText != null -> lookText
+        buttonRole == IrisButtonRole.DANGER -> MaterialTheme.colorScheme.onErrorContainer
         isPrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurface
     }

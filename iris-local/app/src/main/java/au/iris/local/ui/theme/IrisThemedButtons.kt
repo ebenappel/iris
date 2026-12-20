@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Shape
 /**
  * Drop-in replacements for Material Button, OutlinedButton and FilledTonalButton.
  * They render the look-tinted squishy pill. Custom colours, shape and padding are ignored on purpose.
+ * Pass buttonRole = IrisButtonRole.DANGER for destructive actions.
  */
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -26,13 +27,15 @@ fun IrisThemedButton(
     border: BorderStroke? = null,
     contentPadding: PaddingValues? = null,
     interactionSource: MutableInteractionSource? = null,
+    buttonRole: IrisButtonRole = IrisButtonRole.DEFAULT,
     content: @Composable RowScope.() -> Unit,
 ) {
     IrisSquishyPillButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        isPrimary = true,
+        isPrimary = buttonRole == IrisButtonRole.DEFAULT,
+        buttonRole = buttonRole,
         content = content,
     )
 }
@@ -49,13 +52,14 @@ fun IrisThemedSecondaryButton(
     border: BorderStroke? = null,
     contentPadding: PaddingValues? = null,
     interactionSource: MutableInteractionSource? = null,
+    buttonRole: IrisButtonRole = IrisButtonRole.CHANGE,
     content: @Composable RowScope.() -> Unit,
 ) {
     IrisSquishyPillButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        buttonRole = IrisButtonRole.CHANGE,
+        buttonRole = buttonRole,
         content = content,
     )
 }
