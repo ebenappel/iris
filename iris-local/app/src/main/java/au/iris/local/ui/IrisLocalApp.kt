@@ -4565,20 +4565,32 @@ private fun SettingsAndEvalScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = state.prefs.preferGpuBackend,
+                    au.iris.local.ui.theme.IrisSquishyPillButton(
                         onClick = { onPreferGpuBackendChanged(true) },
-                        label = { Text("GPU (OpenCL)") },
-                    )
-                    FilterChip(
-                        selected = !state.prefs.preferGpuBackend,
+                        modifier = Modifier.fillMaxWidth(),
+                        isPrimary = state.prefs.preferGpuBackend,
+                    ) {
+                        Text(
+                            text = "GPU (OpenCL)",
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    au.iris.local.ui.theme.IrisSquishyPillButton(
                         onClick = { onPreferGpuBackendChanged(false) },
-                        label = { Text("CPU only (no GPU freezes)") },
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                        isPrimary = !state.prefs.preferGpuBackend,
+                    ) {
+                        Text(
+                            text = "CPU only (no GPU freezes)",
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
