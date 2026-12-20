@@ -4090,21 +4090,19 @@ private fun ModelSetupScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MoonshineVariant.entries.forEach { variant ->
-                        FilterChip(
-                            selected = selectedVoiceVariant == variant,
-                            onClick = { onSelectVoiceVariant(variant) },
-                            label = {
+                        au.iris.local.ui.theme.IrisSquishyPillButton(
+                                onClick = { onSelectVoiceVariant(variant) },
+                                modifier = Modifier.weight(1f),
+                                enabled = voiceModelStatus !is VoiceModelStatus.Downloading &&
+                                    voiceModelStatus !is VoiceModelStatus.Extracting,
+                                isPrimary = selectedVoiceVariant == variant,
+                            ) {
                                 Text(
-                                    if (variant == MoonshineVariant.BASE_EN) {
-                                        "Base (Recommended)"
-                                    } else {
-                                        "Tiny (Light)"
-                                    },
+                                    text = if (variant == MoonshineVariant.BASE_EN) "Base (Recommended)" else "Tiny (Light)",
+                                    maxLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 )
-                            },
-                            enabled = voiceModelStatus !is VoiceModelStatus.Downloading &&
-                                voiceModelStatus !is VoiceModelStatus.Extracting,
-                        )
+                            }
                     }
                 }
 
