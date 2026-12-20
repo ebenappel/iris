@@ -59,6 +59,7 @@ import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.ui.theme.IrisSquishyPillButton
+import au.iris.local.ui.theme.IrisButtonRole
 
 enum class PrimaryTodayActionKind {
     APPOINTMENT,
@@ -168,6 +169,7 @@ fun HelpMeButton(
     var showDialog by remember { mutableStateOf(false) }
     IrisSquishyPillButton(
         onClick = { showDialog = true },
+        buttonRole = IrisButtonRole.CHIP,
         modifier = modifier,
     ) {
         Icon(
@@ -298,6 +300,7 @@ fun TodayHomeView(
                     }
                     IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
+                        buttonRole = IrisButtonRole.CHIP,
                     ) {
                         Text("Themes", maxLines = 1)
                     }
@@ -313,16 +316,19 @@ fun TodayHomeView(
             ) {
                 IrisSquishyPillButton(
                     onClick = {},
+                    buttonRole = IrisButtonRole.CHIP,
                 ) {
                     Text(if (isOnline) "Online ready" else "Offline only", maxLines = 1)
                 }
                 IrisSquishyPillButton(
                     onClick = onTogglePauseIris,
+                    buttonRole = IrisButtonRole.CHIP,
                 ) {
                     Text(if (isIrisPaused) "Iris: Paused" else "Pause Iris", maxLines = 1)
                 }
                 IrisSquishyPillButton(
                     onClick = onToggleLowEnergy,
+                    buttonRole = IrisButtonRole.CHIP,
                 ) {
                     Text(if (lowEnergyMode) "Low-Energy: On" else "Low-Energy", maxLines = 1)
                 }
