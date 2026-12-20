@@ -11,6 +11,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -209,6 +211,7 @@ fun IrisHeaderSceneryBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeStudioDialog(
     settings: IrisThemeComfortSettings,
@@ -350,6 +353,7 @@ fun ThemeStudioDialog(
                         if (active) {
                             Button(
                                 onClick = { onSetAnimationLevel(level) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
@@ -359,6 +363,7 @@ fun ThemeStudioDialog(
                         } else {
                             OutlinedButton(
                                 onClick = { onSetAnimationLevel(level) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
@@ -530,7 +535,10 @@ fun ThemeStudioDialog(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(spec.description, style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 if (!pack.installed) {
                                     Button(
                                         onClick = { onInstallOptionalPack(pack.themeId) },
