@@ -283,13 +283,19 @@ fun TodayHomeView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                        )
+                        Text(
+                            text = "Iris Local v$whatsNewVersion",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface).copy(alpha = 0.65f),
+                        )
+                    }
                     IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
                     ) {
@@ -320,6 +326,13 @@ fun TodayHomeView(
                     label = { Text(if (lowEnergyMode) "Low-Energy: On" else "Low-Energy") },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
+                if (!themeComfortSettings.companionVisible) {
+                    AssistChip(
+                        onClick = onHideCompanion,
+                        label = { Text("Unhide Companion") },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    )
+                }
             }
 
             if (themeComfortSettings.companionVisible) {
@@ -641,12 +654,4 @@ fun TodayHomeView(
                     modifier = Modifier.size(24.dp),
                 )
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = if (isListeningMic) "Stop Listening" else "Tap to Speak to Iris",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
-}
+                T...[truncated]
