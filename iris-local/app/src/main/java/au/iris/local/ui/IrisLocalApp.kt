@@ -1,5 +1,6 @@
 package au.iris.local.ui
 
+import au.iris.local.ui.theme.IrisButtonRole
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -4012,6 +4013,7 @@ private fun ModelSetupScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
+                        buttonRole = IrisButtonRole.DANGER,
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -4186,6 +4188,7 @@ private fun ModelSetupScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
+                        buttonRole = IrisButtonRole.DANGER,
                         ) {
                             Text("Delete voice model")
                         }
@@ -4787,6 +4790,7 @@ private fun SettingsAndEvalScreen(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp),
+                        buttonRole = IrisButtonRole.DANGER,
                     ) {
                         Text("Clear key")
                     }

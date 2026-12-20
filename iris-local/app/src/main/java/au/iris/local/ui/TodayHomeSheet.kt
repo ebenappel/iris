@@ -280,6 +280,7 @@ fun TodayHomeView(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             IrisHeaderSceneryBanner(themeSpec = themeSpec) {
+                Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -292,11 +293,6 @@ fun TodayHomeView(
                             fontWeight = FontWeight.SemiBold,
                             color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
                         )
-                        Text(
-                            text = BuildInfo.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
-                        )
                     }
                     IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
@@ -305,6 +301,13 @@ fun TodayHomeView(
                         Text("Themes", maxLines = 1)
                     }
                     HelpMeButton(screenId = HelpScreenId.TODAY)
+                }
+                Text(
+                    text = BuildInfo.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
                 }
             }
 
