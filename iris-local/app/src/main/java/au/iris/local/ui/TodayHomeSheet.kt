@@ -58,6 +58,7 @@ import au.iris.local.system.UpdateChecker
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
+import au.iris.local.ui.theme.IrisSquishyPillButton
 
 enum class PrimaryTodayActionKind {
     APPOINTMENT,
@@ -73,10 +74,6 @@ data class PrimaryTodayAction(
     val ctaLabel: String,
 )
 
-/**
- * Pure-Kotlin priority selector for the Today home screen's single big next-action card:
- * overdue/upcoming appointment -> medication/routine due -> pending bill -> daily briefing.
- */
 fun selectPrimaryTodayAction(
     upcomingAppointments: List<String>,
     dueRoutines: List<DailyRoutineItem>,
@@ -126,7 +123,7 @@ enum class HelpScreenId(val title: String, val bullets: List<String>) {
         bullets = listOf(
             "Shows one calm next action at a time so you are never overwhelmed.",
             "Use Photo-to-Reminder to snap an appointment card and save it after you confirm.",
-            "Tap the 56 dp Mic button at the bottom anytime to speak to Iris offline.",
+            "Tap the big Mic button at the bottom anytime to speak to Iris offline.",
         ),
     ),
     CHAT(
@@ -169,10 +166,9 @@ fun HelpMeButton(
     modifier: Modifier = Modifier,
 ) {
     var showDialog by remember { mutableStateOf(false) }
-    OutlinedButton(
+    IrisSquishyPillButton(
         onClick = { showDialog = true },
-        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        modifier = modifier,
     ) {
         Icon(
             imageVector = Icons.Default.HelpOutline,
@@ -294,10 +290,8 @@ fun TodayHomeView(
                         color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(
+                    IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Text("Themes", maxLines = 1)
                     }
@@ -371,11 +365,10 @@ fun TodayHomeView(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    IrisStyledButton(
+                    IrisSquishyPillButton(
                         onClick = { onPrimaryActionTap(primaryAction) },
-                        themeSpec = themeSpec,
-                        cartoonIntensity = themeComfortSettings.cartoonIntensity,
-                        effectiveAnimationLevel = effectiveAnimationLevel,
+                        isPrimary = true,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(primaryAction.ctaLabel)
                     }
@@ -461,20 +454,19 @@ fun TodayHomeView(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
+                            IrisSquishyPillButton(
                                 onClick = {
                                     UpdateChecker.openUrl(
                                         context,
                                         availableUpdate.apkDownloadUrl ?: availableUpdate.htmlUrl,
                                     )
                                 },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                isPrimary = true,
                             ) {
                                 Text("Download APK")
                             }
-                            OutlinedButton(
+                            IrisSquishyPillButton(
                                 onClick = { UpdateChecker.openUrl(context, UpdateChecker.REPO_URL) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Text("Track with Obtainium")
                             }
@@ -502,21 +494,17 @@ fun TodayHomeView(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
+                        IrisSquishyPillButton(
                             onClick = onOpenPhotoToReminderCamera,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.CameraAlt, contentDescription = null)
                             Spacer(modifier = Modifier.size(6.dp))
                             Text("Take Photo")
                         }
-                        OutlinedButton(
+                        IrisSquishyPillButton(
                             onClick = onOpenPhotoToReminderGallery,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                             Spacer(modifier = Modifier.size(6.dp))
@@ -543,9 +531,9 @@ fun TodayHomeView(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
+                                    IrisSquishyPillButton(
                                         onClick = { onConfirmAppointmentDraft(pendingAppointmentDraft) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                        isPrimary = true,
                                     ) {
                                         Text("Save Event & Reminder")
                                     }
@@ -598,34 +586,31 @@ fun TodayHomeView(
                                 )
                                 if (!item.completedToday) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Button(
+                                        IrisSquishyPillButton(
                                             onClick = { onMarkRoutineDone(item.id) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                            isPrimary = true,
                                         ) {
                                             Text("Done")
                                         }
-                                        OutlinedButton(
+                                        IrisSquishyPillButton(
                                             onClick = { onSnoozeRoutine(item.id, 10) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("10m")
                                         }
-                                        OutlinedButton(
+                                        IrisSquishyPillButton(
                                             onClick = { onSnoozeRoutine(item.id, 30) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("30m")
                                         }
-                                        OutlinedButton(
+                                        IrisSquishyPillButton(
                                             onClick = { onSnoozeRoutine(item.id, 60) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("1h")
                                         }
                                     }
                                 } else {
                                     Text(
-                                        text = "Checked off for today — nice and steady.",
+                                        text = "Checked off for today — nice work!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -633,74 +618,34 @@ fun TodayHomeView(
                             }
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = newRoutineTitle,
-                            onValueChange = { newRoutineTitle = it },
-                            label = { Text("Add medication or check-in") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = {
-                                val clean = newRoutineTitle.trim()
-                                if (clean.isNotEmpty()) {
-                                    onAddRoutine(clean, newRoutineTime, newRoutineKind)
-                                    newRoutineTitle = ""
-                                }
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Text("Add")
-                        }
-                    }
                 }
-            }
-
-            OutlinedButton(
-                onClick = onOpenTalk,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("Open Full Chat")
             }
         }
 
-        // Persistent 56 dp Mic Button at the bottom
+        // Bottom Primary Mic Bar with clear spring squish
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            shape = RoundedCornerShape(16.dp),
+                .padding(vertical = 12.dp),
+            color = androidx.compose.ui.graphics.Color.Transparent,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            IrisSquishyPillButton(
+                onClick = onToggleMic,
+                isPrimary = true,
+                minHeight = 56.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Button(
-                    onClick = onToggleMic,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isListeningMic) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = if (isListeningMic) "Stop listening" else "Speak to Iris",
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(if (isListeningMic) "Stop Listening" else "Tap to Speak to Iris")
-                }
+                Icon(
+                    imageVector = if (isListeningMic) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = if (isListeningMic) "Stop Listening" else "Tap to Speak to Iris",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
