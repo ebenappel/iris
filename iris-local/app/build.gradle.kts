@@ -4,12 +4,19 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.MessageDigest
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val buildGitSha: String = (System.getenv("GITHUB_SHA") ?: "local").take(7)
+val buildTimeUtc: String = OffsetDateTime.now(ZoneOffset.UTC)
+    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) + " UTC"
 
 android {
     namespace = "au.iris.local"
@@ -22,6 +29,8 @@ android {
         versionCode = 10002
         versionName = "1.0.0-beta1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_SHA", "\"$buildGitSha\"")
+        buildConfigField("String", "BUILD_TIME", "\"$buildTimeUtc\"")
         ndk {
             abiFilters += "arm64-v8a"
         }
