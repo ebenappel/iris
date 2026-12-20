@@ -247,6 +247,22 @@ fun colorSchemeFromSpec(spec: IrisThemeSpec): ColorScheme {
     }
 }
 
+/** Cards and panels let about 40% of the scenery show through. Dialogs and sheets stay solid. */
+private const val SEE_THROUGH_ALPHA = 0.60f
+
+private fun seeThroughColors(base: ColorScheme): ColorScheme {
+    val panel = base.surface.copy(alpha = SEE_THROUGH_ALPHA)
+    val variant = base.surfaceVariant.copy(alpha = SEE_THROUGH_ALPHA)
+    return base.copy(
+        background = Color.Transparent,
+        surface = panel,
+        surfaceVariant = variant,
+        surfaceContainerLowest = panel,
+        surfaceContainer = panel,
+        surfaceContainerHighest = variant,
+    )
+}
+
 fun skinShapes(tokens: IrisSkinTokens): Shapes = Shapes(
     extraSmall = RoundedCornerShape(tokens.smallCornerDp.dp),
     small = RoundedCornerShape(tokens.smallCornerDp.dp),
@@ -283,7 +299,7 @@ fun IrisLocalTheme(
     } else {
         resolveColorScheme(themeOption, systemDark, lowEnergyMode)
     }
-    val colors = if (fullSkin) baseColors.copy(background = Color.Transparent) else baseColors
+    val colors = if (fullSkin) seeThroughColors(baseColors) else baseColors
     val shapes = if (tokens != null && fullSkin) skinShapes(tokens) else Shapes()
     val typography = buildIrisTypography(bodyFontSizeSp)
 
