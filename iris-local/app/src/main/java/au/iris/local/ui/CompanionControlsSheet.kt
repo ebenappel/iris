@@ -158,7 +158,7 @@ fun CompanionControlsSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Switch(
+                        au.iris.local.ui.theme.IrisSquishySwitch(
                             checked = prefs.irisPaused,
                             onCheckedChange = { paused -> onSetIrisPaused(paused) },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -191,7 +191,7 @@ fun CompanionControlsSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
+                    au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = prefs.watchQuickActionsEnabled,
                         onCheckedChange = { enabled -> onSetWatchQuickActionsEnabled(enabled) },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -274,7 +274,7 @@ fun CompanionControlsSheet(
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = enabled,
                         onCheckedChange = { checked -> onToggleAlwaysAllow(key, checked) },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),

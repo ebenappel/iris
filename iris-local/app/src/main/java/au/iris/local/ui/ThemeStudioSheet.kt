@@ -315,7 +315,7 @@ fun ThemeStudioDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text("Little Viking: Aurora Night variant", modifier = Modifier.weight(1f))
-                        Switch(
+                        au.iris.local.ui.theme.IrisSquishySwitch(
                             checked = settings.littleVikingAuroraNight,
                             onCheckedChange = { onToggleLittleVikingAurora() },
                         )
@@ -396,7 +396,7 @@ fun ThemeStudioDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("Show 2D Companion", modifier = Modifier.weight(1f))
-                    Switch(
+                    au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = settings.companionVisible,
                         onCheckedChange = { onToggleCompanionVisible() },
                     )
@@ -407,7 +407,7 @@ fun ThemeStudioDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("Silence Companion voice", modifier = Modifier.weight(1f))
-                    Switch(
+                    au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = settings.companionSilenced,
                         onCheckedChange = { onToggleCompanionSilenced() },
                     )
@@ -450,7 +450,7 @@ fun ThemeStudioDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("Enable Experimental 3D Companion", modifier = Modifier.weight(1f))
-                            Switch(
+                            au.iris.local.ui.theme.IrisSquishySwitch(
                                 checked = settings.companion3dConfig.enabled,
                                 onCheckedChange = { onToggleCompanion3dEnabled() },
                             )
@@ -461,7 +461,7 @@ fun ThemeStudioDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("Accept experimental 3D notice", modifier = Modifier.weight(1f))
-                            Switch(
+                            au.iris.local.ui.theme.IrisSquishySwitch(
                                 checked = settings.companion3dConfig.experimentalNoticeAccepted,
                                 onCheckedChange = { onToggleCompanion3dNoticeAccepted() },
                             )
@@ -577,7 +577,7 @@ fun ThemeStudioDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text("Gentle ambient nature sound (off by default)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                    Switch(
+                                    au.iris.local.ui.theme.IrisSquishySwitch(
                                         checked = settings.natureAmbientSoundEnabled,
                                         onCheckedChange = { onToggleNatureAmbientSound() },
                                     )
