@@ -32,13 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import au.iris.local.theme.AnimationLevel
-import au.iris.local.theme.IrisThemeId
 
 /**
- * Tactile pill button designed directly for the full skins.
- * Shrinks by ~8% on touch with spring physics, and has a soft glossy highlight.
- * In CALM or when animations are disabled, it remains steady without squishing.
+ * Tactile pill button with bouncy spring scale animation on press.
+ * Always squishes whenever pressed and enabled, providing immediate physical feedback.
  */
 @Composable
 fun IrisSquishyPillButton(
@@ -50,13 +47,11 @@ fun IrisSquishyPillButton(
     minHeight: Dp = 48.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val tokens = LocalIrisSkin.current
-    val fullSkin = tokens != null && tokens.isFullSkin
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && fullSkin && enabled) 0.92f else 1f,
+        targetValue = if (isPressed && enabled) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
@@ -69,8 +64,7 @@ fun IrisSquishyPillButton(
     val baseBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         isPrimary -> MaterialTheme.colorScheme.primary
-        fullSkin -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     }
 
     val finalContentColor = contentColor ?: when {
@@ -79,7 +73,7 @@ fun IrisSquishyPillButton(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
-    val borderStroke = if (isPrimary || !fullSkin) null else {
+    val borderStroke = if (isPrimary) null else {
         Modifier.border(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
@@ -99,14 +93,14 @@ fun IrisSquishyPillButton(
             .background(baseBg)
             .clickable(
                 interactionSource = interactionSource,
-                indication = null, // Suppress standard ripple so the squish acts as the clear feedback
+                indication = null, // Suppress standard ripple so the spring squish is the sole crisp feedback
                 enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (fullSkin && enabled) {
+        if (enabled) {
             // Subtle top gloss sheen pill
             Box(
                 modifier = Modifier
