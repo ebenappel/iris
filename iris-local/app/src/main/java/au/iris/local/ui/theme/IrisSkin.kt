@@ -77,10 +77,10 @@ fun IrisSkinBackdrop(
                 ),
             ),
     ) {
-        val alpha = (tokens.decorationMaxAlpha * 1.7f).coerceAtMost(0.5f) * detail.decorationAlpha
-        if (alpha > 0f) {
+        val strength = detail.decorationAlpha
+        if (strength > 0f) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                drawSkinScenery(tokens.scenery, Color(tokens.decorationColor).copy(alpha = alpha))
+                drawSkinScenery(tokens.scenery, strength)
             }
         }
         content()
@@ -144,16 +144,38 @@ private fun DrawScope.tree(x: Float, baseY: Float, height: Float, trunk: Color, 
     drawCircle(leaves, height * 0.20f, Offset(x, baseY - height * 0.85f))
 }
 
-private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, color: Color) {
+private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, strength: Float) {
     val w = size.width
     val h = size.height
-    val far = color.scaled(0.55f)
-    val mid = color.scaled(0.8f)
-    val near = color
-    val accent = color.scaled(1.3f)
+    val far: Color
+    val mid: Color
+    val near: Color
+    val accent: Color
     when (scenery) {
         IrisSceneryType.CANDY_PATH -> {
-            drawCircle(far, w * 0.14f, Offset(w * 0.82f, h * 0.09f))
+            far = Color(0xFFFFA8C5).copy(alpha = 0.55f * strength)
+            mid = Color(0xFF6FD3CB).copy(alpha = 0.60f * strength)
+            near = Color(0xFFA98BEA).copy(alpha = 0.75f * strength)
+            accent = Color(0xFFFFC857).copy(alpha = 0.90f * strength)
+        }
+
+        IrisSceneryType.VIKING_FJORDS -> {
+            far = Color(0xFF8FAFD3).copy(alpha = 0.55f * strength)
+            mid = Color(0xFF5F86B3).copy(alpha = 0.60f * strength)
+            near = Color(0xFF6B4A30).copy(alpha = 0.80f * strength)
+            accent = Color(0xFFE5A530).copy(alpha = 0.90f * strength)
+        }
+
+        else -> {
+            far = Color(0xFF63B896).copy(alpha = 0.50f * strength)
+            mid = Color(0xFF3A8A74).copy(alpha = 0.60f * strength)
+            near = Color(0xFF7B5EA7).copy(alpha = 0.75f * strength)
+            accent = Color(0xFFF2B93B).copy(alpha = 0.90f * strength)
+        }
+    }
+    when (scenery) {
+        IrisSceneryType.CANDY_PATH -> {
+            drawCircle(accent, w * 0.14f, Offset(w * 0.82f, h * 0.09f))
             cloud(w * 0.20f, h * 0.07f, w * 0.07f, far)
             cloud(w * 0.70f, h * 0.26f, w * 0.05f, far)
             cloud(w * 0.10f, h * 0.40f, w * 0.045f, far)
@@ -171,8 +193,8 @@ private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, color: Color) {
                 val x = w * (0.12f + 0.22f * i)
                 val y = h * (0.90f + 0.02f * (i % 2))
                 drawRect(near, Offset(x - w * 0.004f, y), Size(w * 0.008f, h * 0.07f))
-                drawCircle(accent, w * 0.03f, Offset(x, y))
-                drawCircle(far, w * 0.016f, Offset(x, y))
+                drawCircle(near, w * 0.03f, Offset(x, y))
+                drawCircle(accent, w * 0.016f, Offset(x, y))
             }
             sparkle(w * 0.30f, h * 0.20f, w * 0.03f, accent)
             sparkle(w * 0.88f, h * 0.45f, w * 0.025f, accent)
@@ -181,7 +203,7 @@ private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, color: Color) {
         }
 
         IrisSceneryType.VIKING_FJORDS -> {
-            drawCircle(far, w * 0.12f, Offset(w * 0.80f, h * 0.10f))
+            drawCircle(accent, w * 0.12f, Offset(w * 0.80f, h * 0.10f))
             mountain(-w * 0.1f, w * 0.60f, h * 0.78f, w * 0.22f, h * 0.50f, far)
             mountain(w * 0.30f, w * 1.10f, h * 0.78f, w * 0.78f, h * 0.44f, far)
             mountain(w * 0.10f, w * 0.80f, h * 0.82f, w * 0.48f, h * 0.60f, mid)
@@ -189,8 +211,8 @@ private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, color: Color) {
             for (i in 0..5) {
                 val y = h * (0.84f + 0.025f * i)
                 val x0 = w * (0.05f + 0.07f * (i % 3))
-                drawLine(accent, Offset(x0, y), Offset(x0 + w * 0.30f, y), h * 0.002f, StrokeCap.Round)
-                drawLine(accent, Offset(w * 0.60f - x0, y + h * 0.01f), Offset(w * 0.92f - x0, y + h * 0.01f), h * 0.002f, StrokeCap.Round)
+                drawLine(far, Offset(x0, y), Offset(x0 + w * 0.30f, y), h * 0.002f, StrokeCap.Round)
+                drawLine(far, Offset(w * 0.60f - x0, y + h * 0.01f), Offset(w * 0.92f - x0, y + h * 0.01f), h * 0.002f, StrokeCap.Round)
             }
             val hull = Path().apply {
                 moveTo(w * 0.52f, h * 0.775f)
@@ -213,19 +235,19 @@ private fun DrawScope.drawSkinScenery(scenery: IrisSceneryType, color: Color) {
         }
 
         IrisSceneryType.ENCHANTED_GLADE -> {
-            drawCircle(far, w * 0.15f, Offset(w * 0.85f, h * 0.09f))
-            drawCircle(mid, w * 0.07f, Offset(w * 0.85f, h * 0.09f))
+            drawCircle(accent.scaled(0.45f), w * 0.15f, Offset(w * 0.85f, h * 0.09f))
+            drawCircle(accent, w * 0.07f, Offset(w * 0.85f, h * 0.09f))
             rollingHill(h * 0.84f, h * 0.03f, 1f, far)
-            tree(w * 0.07f, h * 0.90f, h * 0.30f, mid, far)
-            tree(w * 0.93f, h * 0.88f, h * 0.26f, mid, far)
-            tree(w * 0.20f, h * 0.92f, h * 0.18f, mid, far)
+            tree(w * 0.07f, h * 0.90f, h * 0.30f, near, mid)
+            tree(w * 0.93f, h * 0.88f, h * 0.26f, near, mid)
+            tree(w * 0.20f, h * 0.92f, h * 0.18f, near, mid)
             rollingHill(h * 0.92f, h * 0.02f, -1f, mid)
             for (i in 0..2) {
                 val x = w * (0.40f + 0.12f * i)
                 val y = h * (0.93f + 0.015f * (i % 2))
                 val cap = w * (0.035f + 0.01f * (i % 2))
-                drawRect(near, Offset(x - cap * 0.2f, y), Size(cap * 0.4f, h * 0.035f))
-                drawArc(accent, 180f, 180f, true, Offset(x - cap, y - cap * 0.8f), Size(cap * 2f, cap * 1.6f))
+                drawRect(far, Offset(x - cap * 0.2f, y), Size(cap * 0.4f, h * 0.035f))
+                drawArc(near, 180f, 180f, true, Offset(x - cap, y - cap * 0.8f), Size(cap * 2f, cap * 1.6f))
             }
             val flies = listOf(
                 0.20f to 0.18f, 0.64f to 0.30f, 0.12f to 0.52f, 0.82f to 0.60f,
