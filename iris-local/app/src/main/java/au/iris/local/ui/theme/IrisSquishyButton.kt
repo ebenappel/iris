@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -26,20 +25,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import au.iris.local.theme.IrisThemeId
 import kotlinx.coroutines.launch
 
 /**
  * Direct tactile pill button with immediate pointer-driven squash and spring physics.
  * Compresses to 0.88f on touch-down and springs back to 1.0f on release or tap.
+ * On a full skin it takes its tint from the chosen look (see IrisLooks).
  */
 @Composable
 fun IrisSquishyPillButton(
@@ -49,6 +53,7 @@ fun IrisSquishyPillButton(
     isPrimary: Boolean = false,
     contentColor: Color? = null,
     minHeight: Dp = 48.dp,
+    buttonRole: IrisButtonRole = IrisButtonRole.DEFAULT,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
@@ -56,20 +61,50 @@ fun IrisSquishyPillButton(
 
     val shape = RoundedCornerShape(24.dp)
 
+    val skin = LocalIrisSkin.current
+    val look = if (skin != null && skin.isFullSkin) {
+        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))
+    } else {
+        null
+    }
+    val lookFill: Color? = if (look != null && enabled) Color(look.fillFor(buttonRole, isPrimary)) else null
+    val lookText: Color? = if (look != null && enabled) Color(look.textFor(buttonRole, isPrimary)) else null
+    val studs = look != null && enabled && skin?.id == IrisThemeId.LITTLE_VIKING
+
     val baseBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+        lookFill != null -> lookFill
         isPrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     }
 
+    val fillBrush = if (lookFill != null) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(lookFill, Color.White, 0.22f),
+                lookFill,
+                lerp(lookFill, Color.Black, 0.10f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(listOf(baseBg, baseBg))
+    }
+
     val finalContentColor = contentColor ?: when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        lookText != null -> lookText
         isPrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurface
     }
 
-    val borderStroke = if (isPrimary) null else {
-        Modifier.border(
+    val borderStroke = when {
+        lookFill != null -> Modifier.border(
+            width = 1.5.dp,
+            color = lerp(lookFill, Color.Black, 0.28f),
+            shape = shape,
+        )
+        isPrimary -> null
+        else -> Modifier.border(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
             shape = shape,
@@ -118,14 +153,23 @@ fun IrisSquishyPillButton(
             .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .then(borderStroke ?: Modifier)
             .clip(shape)
-            .background(baseBg)
+            .background(fillBrush)
+            .drawBehind {
+                if (studs) {
+                    val studRadius = 3.dp.toPx()
+                    val centreY = size.height / 2f
+                    val studColor = Color(0xFF8F949A)
+                    drawCircle(studColor, studRadius, Offset(14.dp.toPx(), centreY))
+                    drawCircle(studColor, studRadius, Offset(size.width - 14.dp.toPx(), centreY))
+                }
+            }
             .then(squishPointerModifier)
             .semantics { role = Role.Button }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (enabled) {
-            // Subtle top gloss sheen pill
+            // Subtle top gloss sheen pill that follows the button size
             Box(
                 modifier = Modifier
                     .matchParentSize()

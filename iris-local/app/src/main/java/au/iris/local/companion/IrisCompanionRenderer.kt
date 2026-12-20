@@ -755,12 +755,14 @@ fun CompanionCard(
 
             IrisSquishyPillButton(
                 onClick = onToggleSilenceCompanion,
+                buttonRole = au.iris.local.ui.theme.IrisButtonRole.SILENCE,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (companionSilenced) "Unsilence Companion" else "Silence Companion", maxLines = 1)
             }
             IrisSquishyPillButton(
                 onClick = onHideCompanion,
+                buttonRole = au.iris.local.ui.theme.IrisButtonRole.HIDE,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Hide Companion", maxLines = 1)
