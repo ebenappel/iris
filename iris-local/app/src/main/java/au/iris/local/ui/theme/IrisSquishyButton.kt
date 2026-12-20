@@ -155,7 +155,7 @@ fun IrisSquishyPillButton(
             .clip(shape)
             .background(fillBrush)
             .drawBehind {
-                if (studs) {
+                if (studs && size.width > 160.dp.toPx()) {
                     val studRadius = 3.dp.toPx()
                     val centreY = size.height / 2f
                     val studColor = Color(0xFF8F949A)
