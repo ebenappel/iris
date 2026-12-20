@@ -2256,6 +2256,7 @@ private fun PhotoSourceBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
     ) {
         Column(
             modifier = Modifier
@@ -2668,6 +2669,7 @@ private fun SavedNotesBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
     ) {
         Column(
             modifier = Modifier
@@ -2882,6 +2884,7 @@ private fun SearchBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
     ) {
         Column(
             modifier = Modifier
@@ -3117,6 +3120,7 @@ private fun ChatHistoryBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
     ) {
         Column(
             modifier = Modifier
