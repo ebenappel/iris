@@ -155,7 +155,7 @@ fun IrisSquishyPillButton(
             .clip(shape)
             .background(fillBrush)
             .drawBehind {
-                if (studs && size.width > 160.dp.toPx()) {
+                if (studs) {
                     val studRadius = 3.dp.toPx()
                     val centreY = size.height / 2f
                     val studColor = Color(0xFF8F949A)
@@ -165,7 +165,7 @@ fun IrisSquishyPillButton(
             }
             .then(squishPointerModifier)
             .semantics { role = Role.Button }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = if (studs) 22.dp else 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (enabled) {

@@ -2,7 +2,7 @@ package au.iris.local.ui.theme
 
 import au.iris.local.theme.IrisThemeId
 
-enum class IrisButtonRole { DEFAULT, SILENCE, HIDE, CHANGE, PRIMARY }
+enum class IrisButtonRole { DEFAULT, SILENCE, HIDE, CHANGE, PRIMARY, CHIP }
 
 data class IrisLook(
     val name: String,
@@ -18,6 +18,7 @@ data class IrisLook(
         isPrimary || role == IrisButtonRole.PRIMARY -> primary
         role == IrisButtonRole.SILENCE -> silence
         role == IrisButtonRole.HIDE -> hide
+        role == IrisButtonRole.CHIP -> hide
         else -> change
     }
 
@@ -25,6 +26,7 @@ data class IrisLook(
         isPrimary || role == IrisButtonRole.PRIMARY -> 0xFFFFFFFF
         role == IrisButtonRole.SILENCE -> silenceText
         role == IrisButtonRole.HIDE -> hideText
+        role == IrisButtonRole.CHIP -> hideText
         else -> changeText
     }
 }
