@@ -243,6 +243,7 @@ fun ThemeStudioDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
         title = {
             Text(
                 text = "Themes & Companion",
