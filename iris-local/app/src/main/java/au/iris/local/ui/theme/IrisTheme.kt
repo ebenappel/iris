@@ -1,20 +1,28 @@
 package au.iris.local.ui.theme
 
+import au.iris.local.theme.IrisSkinCatalog
+import au.iris.local.theme.IrisSkinTokens
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class IrisThemeOption(val label: String, val subtitle: String) {
@@ -239,6 +247,14 @@ fun colorSchemeFromSpec(spec: IrisThemeSpec): ColorScheme {
     }
 }
 
+fun skinShapes(tokens: IrisSkinTokens): Shapes = Shapes(
+    extraSmall = RoundedCornerShape(tokens.smallCornerDp.dp),
+    small = RoundedCornerShape(tokens.smallCornerDp.dp),
+    medium = RoundedCornerShape(tokens.mediumCornerDp.dp),
+    large = RoundedCornerShape(tokens.largeCornerDp.dp),
+    extraLarge = RoundedCornerShape(tokens.largeCornerDp.dp),
+)
+
 @Composable
 fun IrisLocalTheme(
     themeOption: IrisThemeOption,
@@ -248,19 +264,44 @@ fun IrisLocalTheme(
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    val colors = if (themeComfortSettings.activeTheme != IrisThemeId.CALM && !lowEnergyMode) {
-        val spec = IrisThemeCatalog.specFor(
+    val context = LocalContext.current
+    remember(context) { IrisSkinState.ensureLoaded(context) }
+
+    val skinSpec = if (themeComfortSettings.activeTheme != IrisThemeId.CALM && !lowEnergyMode) {
+        IrisThemeCatalog.specFor(
             id = themeComfortSettings.activeTheme,
             littleVikingAuroraNight = themeComfortSettings.littleVikingAuroraNight,
         )
-        colorSchemeFromSpec(spec)
+    } else {
+        null
+    }
+    val tokens = skinSpec?.let { IrisSkinCatalog.tokensFor(it) }
+    val fullSkin = tokens != null && tokens.isFullSkin
+
+    val baseColors = if (skinSpec != null) {
+        colorSchemeFromSpec(skinSpec)
     } else {
         resolveColorScheme(themeOption, systemDark, lowEnergyMode)
     }
+    val colors = if (fullSkin) baseColors.copy(background = Color.Transparent) else baseColors
+    val shapes = if (tokens != null && fullSkin) skinShapes(tokens) else Shapes()
     val typography = buildIrisTypography(bodyFontSizeSp)
+
     MaterialTheme(
         colorScheme = colors,
         typography = typography,
-        content = content,
-    )
+        shapes = shapes,
+    ) {
+        CompositionLocalProvider(LocalIrisSkin provides tokens) {
+            if (tokens != null && fullSkin) {
+                IrisSkinBackdrop(
+                    tokens = tokens,
+                    detail = IrisSkinState.backgroundDetail,
+                    content = content,
+                )
+            } else {
+                content()
+            }
+        }
+    }
 }
