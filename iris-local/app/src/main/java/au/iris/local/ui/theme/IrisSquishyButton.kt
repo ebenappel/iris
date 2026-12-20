@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -127,7 +128,8 @@ fun IrisSquishyPillButton(
             // Subtle top gloss sheen pill
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .matchParentSize()
+                    .wrapContentHeight(Alignment.Top)
                     .height(8.dp)
                     .padding(horizontal = 8.dp)
                     .clip(RoundedCornerShape(50))
@@ -136,7 +138,7 @@ fun IrisSquishyPillButton(
                             listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
                         ),
                     )
-                    .align(Alignment.TopCenter),
+                    .clip(RoundedCornerShape(50)),
             )
         }
         Row(
