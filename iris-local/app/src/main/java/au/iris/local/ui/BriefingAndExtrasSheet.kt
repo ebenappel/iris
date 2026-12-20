@@ -143,12 +143,13 @@ fun BriefingAndExtrasSheet(
                     text = "Briefing, Routines & Calm Extras",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Close")
+                    Text("Close", maxLines = 1, softWrap = false)
                 }
             }
 
@@ -157,12 +158,13 @@ fun BriefingAndExtrasSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ExtrasTab.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedTab == tab,
+                    au.iris.local.ui.theme.IrisSquishyPillButton(
                         onClick = { selectedTab = tab },
-                        label = { Text(tab.label) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    )
+                        isPrimary = selectedTab == tab,
+                    ) {
+                        Text(tab.label)
+                    }
                 }
             }
 
@@ -694,12 +696,13 @@ private fun SandboxedUrlSkillsSection(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             UrlSkillTemplate.entries.forEach { template ->
-                FilterChip(
-                    selected = selectedTemplate == template,
+                au.iris.local.ui.theme.IrisSquishyPillButton(
                     onClick = { selectedTemplate = template },
-                    label = { Text(template.label) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                )
+                    isPrimary = selectedTemplate == template,
+                ) {
+                    Text(template.label)
+                }
             }
         }
 
