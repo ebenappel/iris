@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeId
+import au.iris.local.ui.theme.IrisSquishyPillButton
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -710,7 +711,6 @@ fun CompanionCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
             }
 
             if (showMeHowStep != null) {
@@ -737,15 +737,14 @@ fun CompanionCard(
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Button(
+                            IrisSquishyPillButton(
                                 onClick = onAdvanceShowMeHow,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                isPrimary = true,
                             ) {
                                 Text("Done")
                             }
-                            TextButton(
+                            IrisSquishyPillButton(
                                 onClick = onDismissShowMeHow,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Text("Close guide")
                             }
@@ -754,40 +753,35 @@ fun CompanionCard(
                 }
             }
 
-            OutlinedButton(
+            IrisSquishyPillButton(
                 onClick = onToggleSilenceCompanion,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (companionSilenced) "Unsilence Companion" else "Silence Companion", maxLines = 1)
             }
-            OutlinedButton(
+            IrisSquishyPillButton(
                 onClick = onHideCompanion,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Hide Companion", maxLines = 1)
             }
-            OutlinedButton(
+            IrisSquishyPillButton(
                 onClick = { showAvatarPicker = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Change character", maxLines = 1)
             }
-            OutlinedButton(
+            IrisSquishyPillButton(
                 onClick = onOpenThemeStudio,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Open Themes", maxLines = 1)
             }
+
             if (showAvatarPicker) {
-                CompanionAvatarPickerDialog(onDismiss = { showAvatarPicker = false })
+                CompanionAvatarPickerDialog(
+                    onDismiss = { showAvatarPicker = false },
+                )
             }
         }
     }
