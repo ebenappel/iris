@@ -1,0 +1,10 @@
+Theme background pictures (JPEG). Expected files, exactly as named:
+01_pixar_pop_background.jpg
+02_pixar_pop_backgound.jpg
+03_pixar_pop_backgound.jpg
+01_viking_background.jpg
+02_viking_background.jpg
+03_viking_background.jpg
+01_fantasy_creatures_background.jpg
+02_fantasy_creatures_background.jpg
+03_fantasy_creatures_background.jpg
