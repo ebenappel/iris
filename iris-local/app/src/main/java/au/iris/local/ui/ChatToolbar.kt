@@ -1,5 +1,6 @@
 package au.iris.local.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -73,7 +74,11 @@ internal fun ChatToolbar(
                     contentDescription = "More: export, controls, hub, life, briefing",
                 )
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 1f)),
+            ) {
                 DropdownMenuItem(
                     text = { Text("Export chat (.md)") },
                     onClick = { menuOpen = false; onExportMarkdown() },

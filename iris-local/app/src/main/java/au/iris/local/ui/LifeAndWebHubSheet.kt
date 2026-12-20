@@ -156,12 +156,13 @@ fun LifeAndWebHubSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 tabTitles.forEachIndexed { index, title ->
-                    FilterChip(
-                        selected = selectedTab == index,
+                    au.iris.local.ui.theme.IrisSquishyPillButton(
                         onClick = { selectedTab = index },
-                        label = { Text(title) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    )
+                        isPrimary = selectedTab == index,
+                    ) {
+                        Text(title)
+                    }
                 }
             }
 
