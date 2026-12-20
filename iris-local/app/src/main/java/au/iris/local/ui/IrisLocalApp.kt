@@ -4085,14 +4085,14 @@ private fun ModelSetupScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MoonshineVariant.entries.forEach { variant ->
                         au.iris.local.ui.theme.IrisSquishyPillButton(
                                 onClick = { onSelectVoiceVariant(variant) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 enabled = voiceModelStatus !is VoiceModelStatus.Downloading &&
                                     voiceModelStatus !is VoiceModelStatus.Extracting,
                                 isPrimary = selectedVoiceVariant == variant,
