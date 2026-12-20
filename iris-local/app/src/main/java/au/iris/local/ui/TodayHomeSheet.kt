@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import au.iris.local.BuildInfo
 import au.iris.local.companion.CompanionCard
 import au.iris.local.companion.CompanionState
 import au.iris.local.companion.ShowMeHowStep
@@ -283,13 +284,19 @@ fun TodayHomeView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (preferredName.isNotBlank()) "Today for $preferredName" else "Today",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                        )
+                        Text(
+                            text = BuildInfo.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = androidx.compose.ui.graphics.Color(themeSpec.onSurface),
+                        )
+                    }
                     IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
                     ) {
