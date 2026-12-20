@@ -1,11 +1,14 @@
 package au.iris.local.ui.theme
 
+import android.provider.Settings
+import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisSkinCatalog
 import au.iris.local.theme.IrisSkinTokens
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -282,6 +285,9 @@ fun IrisLocalTheme(
     val systemDark = isSystemInDarkTheme()
     val context = LocalContext.current
     remember(context) { IrisSkinState.ensureLoaded(context) }
+    val systemRemoveAnimations = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
 
     val skinSpec = if (themeComfortSettings.activeTheme != IrisThemeId.CALM && !lowEnergyMode) {
         IrisThemeCatalog.specFor(
@@ -303,12 +309,27 @@ fun IrisLocalTheme(
     val shapes = if (tokens != null && fullSkin) skinShapes(tokens) else Shapes()
     val typography = buildIrisTypography(bodyFontSizeSp)
 
+    val squishDepth = if (themeComfortSettings.animationLevel == AnimationLevel.OFF) {
+        0f
+    } else {
+        0.02f + 0.05f * themeComfortSettings.cartoonIntensity.coerceIn(0f, 1f)
+    }
+
     MaterialTheme(
         colorScheme = colors,
         typography = typography,
         shapes = shapes,
     ) {
-        CompositionLocalProvider(LocalIrisSkin provides tokens) {
+        val defaultIndication = LocalIndication.current
+        val indication = if (fullSkin && squishDepth > 0f && !systemRemoveAnimations) {
+            remember(squishDepth) { IrisSquishIndication(squishDepth) }
+        } else {
+            defaultIndication
+        }
+        CompositionLocalProvider(
+            LocalIrisSkin provides tokens,
+            LocalIndication provides indication,
+        ) {
             if (tokens != null && fullSkin) {
                 IrisSkinBackdrop(
                     tokens = tokens,

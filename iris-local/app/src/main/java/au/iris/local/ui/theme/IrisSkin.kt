@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import au.iris.local.theme.BackgroundDetail
 import au.iris.local.theme.IrisBackgroundPictures
@@ -394,14 +396,15 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
                         val buttonModifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Background picture ${i + 1}" }
                         val choose = { IrisSkinState.setBackgroundLook(context, tokens.id.name, i) }
                         if (i == selected) {
                             Button(onClick = choose, modifier = buttonModifier) {
-                                Text("Picture ${i + 1}")
+                                Text("${i + 1}")
                             }
                         } else {
                             OutlinedButton(onClick = choose, modifier = buttonModifier) {
-                                Text("Picture ${i + 1}")
+                                Text("${i + 1}")
                             }
                         }
                     }
