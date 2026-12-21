@@ -176,6 +176,9 @@ import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.theme.IrisLocalTheme
+import au.iris.local.ui.theme.IrisSquishyIconButton
+import au.iris.local.ui.theme.IrisSquishyRadioButton
+import au.iris.local.ui.theme.IrisSquishySlider
 import au.iris.local.ui.theme.IrisThemeOption
 import java.io.File
 import java.time.Instant
@@ -2847,7 +2850,7 @@ private fun SavedNotesBottomSheet(
                                                 contentDescription = "Copy note",
                                             )
                                         }
-                                        IconButton(
+                                        IrisSquishyIconButton(
                                             onClick = { onDeleteNote(note.id) },
                                             modifier = Modifier.size(48.dp),
                                         ) {
@@ -3259,7 +3262,7 @@ private fun ChatHistoryBottomSheet(
                                         Text("Export")
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
-                                    IconButton(
+                                    IrisSquishyIconButton(
                                         onClick = { pendingDeleteChat = summary },
                                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                     ) {
@@ -3392,14 +3395,14 @@ private fun ExportChatDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    RadioButton(selected = !encrypted, onClick = { encrypted = false; errorText = null })
+                    IrisSquishyRadioButton(selected = !encrypted, onClick = { encrypted = false; errorText = null })
                     Text("Plain Markdown (.md)", modifier = Modifier.weight(1f))
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    RadioButton(selected = encrypted, onClick = { encrypted = true; errorText = null })
+                    IrisSquishyRadioButton(selected = encrypted, onClick = { encrypted = true; errorText = null })
                     Text("Password-Protected (.irisbackup)", modifier = Modifier.weight(1f))
                 }
                 if (encrypted) {
@@ -4440,7 +4443,7 @@ private fun SettingsAndEvalScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            RadioButton(
+                            IrisSquishyRadioButton(
                                 selected = selected,
                                 onClick = { onThemeSelected(option) },
                             )
@@ -4472,7 +4475,7 @@ private fun SettingsAndEvalScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Slider(
+                IrisSquishySlider(
                     value = state.prefs.bodyFontSizeSp.toFloat(),
                     onValueChange = { onFontSizeChanged(it.roundToInt()) },
                     valueRange = 16f..22f,
@@ -4904,7 +4907,7 @@ private fun SettingsAndEvalScreen(
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
-                                    IconButton(
+                                    IrisSquishyIconButton(
                                         onClick = { pendingDeleteMemoryItem = item },
                                         modifier = Modifier.size(48.dp),
                                     ) {
@@ -4990,7 +4993,7 @@ private fun SettingsAndEvalScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(
+                                IrisSquishyIconButton(
                                     onClick = { onDeleteQuickPrompt(prompt.id) },
                                     modifier = Modifier.size(48.dp),
                                 ) {
