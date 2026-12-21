@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -377,6 +378,7 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
             },
             valueRange = 0f..(BackgroundDetail.entries.size - 1).toFloat(),
             steps = BackgroundDetail.entries.size - 2,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (tokens != null && tokens.isFullSkin) {
             val files = IrisBackgroundPictures.filesFor(tokens.scenery)
@@ -403,7 +405,7 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
                                 Text("${i + 1}")
                             }
                         } else {
-                            OutlinedButton(onClick = choose, modifier = buttonModifier) {
+                            IrisThemedSecondaryButton(onClick = choose, modifier = buttonModifier) {
                                 Text("${i + 1}")
                             }
                         }

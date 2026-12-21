@@ -620,7 +620,7 @@ private fun NotOkayServiceCard(
                 FilledTonalButton(
                     onClick = onDial,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(if (onSms != null) 1.5f else 1f)
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(
