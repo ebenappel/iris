@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material3.Card
+import au.iris.local.ui.theme.IrisThemedCard as Card
 import androidx.compose.material3.CardDefaults
 import au.iris.local.ui.theme.IrisThemedSecondaryButton as FilledTonalButton
 import androidx.compose.material3.Icon
