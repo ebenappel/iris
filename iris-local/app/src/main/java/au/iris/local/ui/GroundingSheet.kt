@@ -106,7 +106,7 @@ fun GroundingBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
     ) {
         Column(
             modifier = Modifier
@@ -294,7 +294,7 @@ fun GroundingBottomSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            Switch(
+                            au.iris.local.ui.theme.IrisSquishySwitch(
                                 checked = gentleFadeEnabled,
                                 onCheckedChange = { gentleFadeEnabled = it },
                             )

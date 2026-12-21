@@ -262,7 +262,7 @@ fun ThemeStudioDialog(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Revert to Calm Default (1 tap)")
+                        Text("Revert to Calm (1 tap)")
                     }
                 }
 
@@ -359,7 +359,7 @@ fun ThemeStudioDialog(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(level.label, maxLines = 1)
+                                Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
                             }
                         } else {
                             OutlinedButton(
@@ -369,7 +369,7 @@ fun ThemeStudioDialog(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(level.label, maxLines = 1)
+                                Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
                             }
                         }
                     }
@@ -381,6 +381,7 @@ fun ThemeStudioDialog(
                 Slider(
                     value = settings.cartoonIntensity,
                     onValueChange = onSetCartoonIntensity,
+                    modifier = Modifier.padding(horizontal = 8.dp),
                     valueRange = 0f..1f,
                 )
                 BackgroundDetailControl()
@@ -491,7 +492,7 @@ fun ThemeStudioDialog(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Return to 2D Companion", maxLines = 1)
+                                Text("Return to 2D")
                             }
                         }
                         if (companion3dPreviewActive) {
