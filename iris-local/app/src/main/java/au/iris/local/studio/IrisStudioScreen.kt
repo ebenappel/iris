@@ -1542,7 +1542,7 @@ private fun HybridGenerativeStudioCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(
+                au.iris.local.ui.theme.IrisThemedSecondaryButton(
                     onClick = onToggleSettings,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
@@ -1593,7 +1593,8 @@ private fun HybridGenerativeStudioCard(
             OutlinedTextField(
                 value = generativePrompt,
                 onValueChange = onPromptChange,
-                label = { Text("Description or edit instruction") },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            label = { Text("Description or edit instruction") },
                 placeholder = { Text("e.g. \"A quiet eucalyptus forest at sunrise\" or \"add soft golden light\"") },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,

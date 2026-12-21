@@ -401,7 +401,7 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
                             .semantics { contentDescription = "Background picture ${i + 1}" }
                         val choose = { IrisSkinState.setBackgroundLook(context, tokens.id.name, i) }
                         if (i == selected) {
-                            Button(onClick = choose, modifier = buttonModifier) {
+                            IrisThemedButton(onClick = choose, modifier = buttonModifier) {
                                 Text("${i + 1}")
                             }
                         } else {
