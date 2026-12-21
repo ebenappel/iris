@@ -71,7 +71,7 @@ fun IrisThemedCard(
 }
 
 @Composable
-private fun Modifier.irisCardTrim(): Modifier {
+fun Modifier.irisCardTrim(): Modifier {
     val skin = LocalIrisSkin.current
     if (skin == null || !skin.isFullSkin) return this
     val id = skin.id

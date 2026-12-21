@@ -1,4 +1,5 @@
 package au.iris.local.ui
+import au.iris.local.ui.theme.irisCardTrim
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -161,7 +162,7 @@ fun IrisHeaderSceneryBanner(
     val endColor = Color(themeSpec.headerGradientEnd)
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().irisCardTrim(),
         shape = RoundedCornerShape(18.dp),
         color = startColor,
     ) {
