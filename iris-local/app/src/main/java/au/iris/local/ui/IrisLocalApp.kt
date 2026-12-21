@@ -82,7 +82,7 @@ import androidx.compose.material3.AlertDialog
 import au.iris.local.ui.theme.IrisThemedAssistChip as AssistChip
 import au.iris.local.ui.theme.IrisThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import au.iris.local.ui.theme.IrisThemedCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu

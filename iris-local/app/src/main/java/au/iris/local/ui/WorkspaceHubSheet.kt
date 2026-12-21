@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import au.iris.local.ui.theme.IrisThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import au.iris.local.ui.theme.IrisThemedCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import au.iris.local.ui.theme.IrisThemedSecondaryButton as FilledTonalButton
