@@ -198,6 +198,7 @@ fun ComposeLayeredCompanionAvatar(
         val radius = this.size.minDimension * 0.38f
         val glossAlpha = cartoonIntensity.coerceIn(0f, 1f) * 0.45f
 
+        drawCompanionRing(drawingTheme)
         when (drawingTheme) {
             IrisThemeId.CALM -> drawCalmBreathingOrb(
                 center = center,
