@@ -364,12 +364,21 @@ fun CompanionControlsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CompanionSupportCatalog.moodPresets.forEach { preset ->
-                    FilterChip(
-                        selected = selectedMood == preset,
-                        onClick = { selectedMood = preset },
-                        label = { Text(preset) },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    )
+                    if (selectedMood == preset) {
+                        Button(
+                            onClick = { selectedMood = preset },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(preset)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { selectedMood = preset },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(preset)
+                        }
+                    }
                 }
             }
             OutlinedTextField(
