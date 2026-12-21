@@ -176,6 +176,7 @@ import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.theme.IrisLocalTheme
+import au.iris.local.ui.theme.IrisNavIcon
 import au.iris.local.ui.theme.irisCardTrim
 import au.iris.local.ui.theme.IrisSquishyIconButton
 import au.iris.local.ui.theme.IrisSquishyRadioButton
@@ -1054,37 +1055,37 @@ private fun IrisBottomNav(
         NavigationBarItem(
             selected = activeSection == AppSection.TODAY,
             onClick = { onSelectSection(AppSection.TODAY) },
-            icon = { Icon(Icons.Default.Home, contentDescription = "Today") },
+            icon = { IrisNavIcon(Icons.Default.Home, "Today") },
             label = { Text("Today", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.CHAT,
             onClick = { onSelectSection(AppSection.CHAT) },
-            icon = { Icon(Icons.Default.Add, contentDescription = "Talk") },
+            icon = { IrisNavIcon(Icons.Default.Add, "Talk") },
             label = { Text("Talk", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.STUDIO,
             onClick = { onSelectSection(AppSection.STUDIO) },
-            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = "Studio") },
+            icon = { IrisNavIcon(Icons.Default.PhotoLibrary, "Studio") },
             label = { Text("Studio", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.MODEL_SETUP,
             onClick = { onSelectSection(AppSection.MODEL_SETUP) },
-            icon = { Icon(Icons.Default.Info, contentDescription = "Model Setup") },
+            icon = { IrisNavIcon(Icons.Default.Info, "Model Setup") },
             label = { Text("Model", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.SUPPORT,
             onClick = { onSelectSection(AppSection.SUPPORT) },
-            icon = { Icon(Icons.Default.Phone, contentDescription = "Support") },
+            icon = { IrisNavIcon(Icons.Default.Phone, "Support") },
             label = { Text("Support", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
         NavigationBarItem(
             selected = activeSection == AppSection.SETTINGS,
             onClick = { onSelectSection(AppSection.SETTINGS) },
-            icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+            icon = { IrisNavIcon(Icons.Default.Settings, "Settings") },
             label = { Text("Settings", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
         )
     }
