@@ -79,7 +79,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import au.iris.local.ui.theme.IrisThemedAssistChip as AssistChip
 import au.iris.local.ui.theme.IrisThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,7 +89,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import au.iris.local.ui.theme.IrisThemedSecondaryButton as FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import au.iris.local.ui.theme.IrisThemedIconButton as FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -3626,7 +3626,7 @@ private fun ChatMessageCard(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            TextButton(
+                            au.iris.local.ui.theme.IrisThemedSecondaryButton(
                                 onClick = { thoughtExpanded = !thoughtExpanded },
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
