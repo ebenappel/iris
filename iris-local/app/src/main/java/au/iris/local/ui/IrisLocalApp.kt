@@ -1886,14 +1886,14 @@ private fun ChatScreen(
             }
 
             if (state.isGenerating) {
-                OutlinedButton(
+                au.iris.local.ui.theme.IrisThemedSecondaryButton(
                     onClick = onStopGenerating,
                     modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 56.dp),
                 ) {
                     Text("Stop")
                 }
             } else {
-                Button(
+                au.iris.local.ui.theme.IrisThemedButton(
                     onClick = {
                         val toSend = inputText
                         inputText = ""
@@ -4804,7 +4804,7 @@ private fun SettingsAndEvalScreen(
                     ) {
                         Text("Clear key")
                     }
-                    Button(
+                    au.iris.local.ui.theme.IrisThemedButton(
                         onClick = {
                             val toSave = keyDraft
                             keyDraft = ""
