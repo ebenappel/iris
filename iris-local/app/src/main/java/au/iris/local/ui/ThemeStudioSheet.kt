@@ -484,7 +484,7 @@ fun ThemeStudioDialog(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Preview 3D", maxLines = 1)
+                                Text("Preview 3D")
                             }
                             OutlinedButton(
                                 onClick = onReturnTo2dCompanion,
