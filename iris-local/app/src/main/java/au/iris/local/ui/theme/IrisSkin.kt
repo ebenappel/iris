@@ -370,7 +370,7 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
             text = "Background detail: ${detail.label}",
             style = MaterialTheme.typography.bodyMedium,
         )
-        Slider(
+        IrisSquishySlider(
             value = detail.ordinal.toFloat(),
             onValueChange = { value ->
                 val index = value.roundToInt().coerceIn(0, BackgroundDetail.entries.size - 1)
@@ -378,7 +378,6 @@ fun BackgroundDetailControl(modifier: Modifier = Modifier) {
             },
             valueRange = 0f..(BackgroundDetail.entries.size - 1).toFloat(),
             steps = BackgroundDetail.entries.size - 2,
-            modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (tokens != null && tokens.isFullSkin) {
             val files = IrisBackgroundPictures.filesFor(tokens.scenery)

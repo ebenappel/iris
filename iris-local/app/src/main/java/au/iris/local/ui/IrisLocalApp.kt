@@ -176,6 +176,7 @@ import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.theme.IrisLocalTheme
+import au.iris.local.ui.theme.irisBarTrim
 import au.iris.local.ui.theme.IrisNavIcon
 import au.iris.local.ui.theme.irisCardTrim
 import au.iris.local.ui.theme.IrisSquishyIconButton
@@ -1049,7 +1050,7 @@ private fun IrisBottomNav(
     onSelectSection: (AppSection) -> Unit,
 ) {
     NavigationBar(
-        modifier = Modifier.irisCardTrim(),
+        modifier = Modifier.irisBarTrim(),
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         NavigationBarItem(
