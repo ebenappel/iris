@@ -5212,6 +5212,7 @@ private fun SettingsAndEvalScreen(
                     )
                 }
                 DiagnosticsRow(label = "App version", value = BuildConfig.VERSION_NAME)
+                DiagnosticsRow(label = "Build", value = "${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}")
                 DiagnosticsRow(label = "Active LLM backend", value = activeBackendText)
                 DiagnosticsRow(label = "Offline voice model", value = activeVoiceModelText)
                 DiagnosticsRow(label = "Free internal storage", value = freeStorageText)
