@@ -134,7 +134,7 @@ internal fun DrawScope.drawCardTrim(id: IrisThemeId) {
         IrisThemeId.LITTLE_VIKING -> {
             val seam = Color(0xFF5A3A1A).copy(alpha = 0.30f)
             val rows = (h / 64.dp.toPx()).toInt().coerceAtLeast(1)
-            val tick = 22.dp.toPx()
+            val tick = 10.dp.toPx()
             for (i in 1 until rows) {
                 val y = h * i / rows
                 drawLine(seam, Offset(0f, y), Offset(tick, y), 2.dp.toPx())
