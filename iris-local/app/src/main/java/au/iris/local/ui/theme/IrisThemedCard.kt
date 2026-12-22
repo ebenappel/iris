@@ -88,7 +88,7 @@ fun Modifier.irisCardTrim(): Modifier {
     }
 }
 
-private fun DrawScope.drawCardTrim(id: IrisThemeId) {
+internal fun DrawScope.drawCardTrim(id: IrisThemeId) {
     val w = size.width
     val h = size.height
     if (w < 60.dp.toPx() || h < 60.dp.toPx()) return

@@ -379,10 +379,9 @@ fun ThemeStudioDialog(
                     text = "Cartoon Intensity: ${(settings.cartoonIntensity * 100).roundToInt()}% (Effective animations: ${effectiveAnimationLevel.label})",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Slider(
+                au.iris.local.ui.theme.IrisSquishySlider(
                     value = settings.cartoonIntensity,
                     onValueChange = onSetCartoonIntensity,
-                    modifier = Modifier.padding(horizontal = 8.dp),
                     valueRange = 0f..1f,
                 )
                 BackgroundDetailControl()

@@ -53,8 +53,8 @@ internal fun DrawScope.drawCardOrnaments(id: IrisThemeId) {
 
         IrisThemeId.FANTASY_CREATURES -> {
             val vine = Color(0xFF6DBE8C).copy(alpha = 0.75f)
-            val box = 12.dp.toPx()
-            val off = 15.dp.toPx()
+            val box = 9.dp.toPx()
+            val off = 7.dp.toPx()
             val style = Stroke(width = 1.5f.dp.toPx(), cap = StrokeCap.Round)
             listOf(
                 Offset(off, off),
