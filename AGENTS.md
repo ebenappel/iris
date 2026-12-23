@@ -63,7 +63,7 @@ node --check fileworks/v4/fileworks-v4.js
 - **FileWorks built-in self-check**: Open `fileworks/index.html` in a browser → **App status → Run self-check** (`selfCheck()`).
 - **Deployment & CI/CD**: Pushing to `main` deploys directly to GitHub Pages, and three GitHub Actions workflows automate releases and Apps Script deployment:
   - `.github/workflows/release-wattle.yml`: Runs lightweight JS syntax checks, verifies `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` permissions, builds and permanently signs `Iris-4.0.0.apk` and `FileWorks-4.0.0.apk` (recomputing FileWorks SHA-256 CSP hashes), builds Android/Windows ZIPs, publishes to GitHub Releases (default `wattle-2.0.0`), and optionally notifies via `ntfy.sh`.
-  - `.github/workflows/release-iris-local.yml`: Builds, unit-tests (`testDebugUnitTest assembleRelease`), zipaligns, signs, and verifies `Iris-Local-1.0.0-alpha1.apk` whenever `iris-local/**` or the workflow changes on `main`, publishing to the prerelease tag `iris-local-v1.0.0`.
+  - `.github/workflows/release-iris-local.yml`: Builds, unit-tests (`testDebugUnitTest assembleRelease`), zipaligns, signs, and verifies `Iris-Local-1.0.0-beta2.apk` whenever `iris-local/**` or the workflow changes on `main`, publishing to the prerelease tag `iris-local-v1.0.0-beta2`.
   - `.github/workflows/deploy-bridge.yml`: Deploys `bridge/` changes automatically via `@google/clasp` using repository secrets (`CLASPRC_JSON`, `BRIDGE_SCRIPT_ID`, `BRIDGE_DEPLOYMENT_ID`), skipping cleanly if secrets are unset.
 
 ## Storage & External APIs
