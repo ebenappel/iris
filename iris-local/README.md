@@ -41,8 +41,8 @@ Expected size: `2,481,831,936` bytes. Expected SHA-256: `3bbd6af6e175fec302cf1a0
 
 - GitHub Actions builds and tests everything. Do not build locally.
 - Every pull request runs `Unit tests and release build (no publish)` and an identity guard.
-- Every merge to `main` that touches `iris-local/**` runs `.github/workflows/release-iris-local.yml`. It tests, builds and signs the APK, then replaces `Iris-Local-1.0.0-alpha1.apk` on the pre-release `iris-local-v1.0.0`. The file name never changes, so use the in-app commit to tell builds apart.
-- No tag or stable release is made before `1.0.0-beta2`.
+- Every merge to `main` that touches `iris-local/**` runs `.github/workflows/release-iris-local.yml`. It tests, builds and signs the APK, then replaces `Iris-Local-1.0.0-beta2.apk` on the pre-release `iris-local-v1.0.0-beta2`. The file name stays the same between builds of one version, so use the in-app commit to tell builds apart.
+- Beta2 is published as the pre-release `iris-local-v1.0.0-beta2`. No stable release has been made.
 - The Sherpa-ONNX AAR is pinned by SHA-256 in `app/build.gradle.kts`, and the build fails if the download does not match.
 
 ## Project rules
