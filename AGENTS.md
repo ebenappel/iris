@@ -42,7 +42,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
   - `bridge/`: Wattle Google Bridge Apps Script source (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) for Gmail, Calendar, Drive, and Contacts/People API; deployed automatically via `clasp` on push to `main`.
   - `iris-bridge.js`, `sw.js` (`const C='iris-v4.0.1'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
   - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 40000`, `versionName 4.0.0`).
-  - `iris-local/` (Iris Local Android `au.iris.local`, `versionCode 10002`, `versionName 1.0.0-beta1`, standalone Gradle + Kotlin 2.4.0 / Compose / LiteRT-LM `0.20.1` project; see `iris-local/README.md`).
+  - `iris-local/` (Iris Local Android `au.iris.local`, `versionCode 10003`, `versionName 1.0.0-beta2`, standalone Gradle + Kotlin 2.4.0 / Compose / LiteRT-LM `0.20.1` project; see `iris-local/README.md`).
 
 ## Commands
 The root web apps have no install, build, lint, format, or automated test runner. `iris-local/` has JVM unit tests (`testDebugUnitTest`) that GitHub Actions runs on every pull request and merge; never run builds locally.
