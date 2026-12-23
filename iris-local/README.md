@@ -4,7 +4,7 @@
 
 ## Current version
 
-- `versionName = "1.0.0-beta1"`, `versionCode = 10002`
+- `versionName = "1.0.0-beta2"`, `versionCode = 10003`
 - `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35`, Kotlin 2.4.0, Compose BOM `2024.12.01`
 - Every build shows its version, a 7-character commit and the UTC build time under the Today title, and in Settings under App Health & Storage (Build row). Compare that commit with the latest commit on `main` to know whether the installed APK is the newest.
 
