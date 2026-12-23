@@ -6,11 +6,11 @@ on:
       tag:
         description: 'Release tag'
         required: false
-        default: 'iris-local-v1.0.0'
+        default: 'iris-local-v1.0.0-beta2'
       title:
         description: 'Release title'
         required: false
-        default: 'Iris Local 1.0.0-alpha1 (Phase 0 + Phase 1 MVP)'
+        default: 'Iris Local 1.0.0-beta2'
   push:
     branches: [main]
     paths:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    name: Build, Test & Sign Iris Local 1.0.0-alpha1
+    name: Build, Test & Sign Iris Local 1.0.0-beta2
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -87,7 +87,7 @@ jobs:
             echo "KS_ALIAS=wattle" >> "$GITHUB_ENV"
           fi
 
-      - name: Zipalign, sign & verify Iris-Local-1.0.0-alpha1.apk
+      - name: Zipalign, sign & verify Iris-Local-1.0.0-beta2.apk
         env:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
@@ -105,35 +105,35 @@ jobs:
           if [ "$SIGN_MODE" = "release" ]; then
             "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
               --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
-              --out dist/Iris-Local-1.0.0-alpha1.apk build/iris_local_aligned.apk
+              --out dist/Iris-Local-1.0.0-beta2.apk build/iris_local_aligned.apk
           else
             "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
               --ks-pass pass:ci-fallback-pass --key-pass pass:ci-fallback-pass \
-              --out dist/Iris-Local-1.0.0-alpha1.apk build/iris_local_aligned.apk
+              --out dist/Iris-Local-1.0.0-beta2.apk build/iris_local_aligned.apk
           fi
 
-          "$BT/apksigner" verify --verbose dist/Iris-Local-1.0.0-alpha1.apk
-          (cd dist && sha256sum Iris-Local-1.0.0-alpha1.apk > SHA256SUMS.txt)
+          "$BT/apksigner" verify --verbose dist/Iris-Local-1.0.0-beta2.apk
+          (cd dist && sha256sum Iris-Local-1.0.0-beta2.apk > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt
 
-      - name: Publish GitHub prerelease (iris-local-v1.0.0)
+      - name: Publish GitHub prerelease (iris-local-v1.0.0-beta2)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ inputs.tag || 'iris-local-v1.0.0' }}"
-          TITLE="${{ inputs.title || 'Iris Local 1.0.0-alpha1 (Phase 0 + Phase 1 MVP)' }}"
+          TAG="${{ inputs.tag || 'iris-local-v1.0.0-beta2' }}"
+          TITLE="${{ inputs.title || 'Iris Local 1.0.0-beta2' }}"
 
-          NOTES="Automated prerelease build for **${TITLE}** (\`au.iris.local\`).\n\n### Highlights\n- **On-device LLM runtime:** Powered by Google AI Edge LiteRT-LM (\`0.20.1\`) with GPU primary execution and automatic CPU fallback, sized for Galaxy S23 Ultra (8 GB RAM) running **Gemma 4 E2B** (\`gemma-4-E2B-it.litertlm\`, Apache 2.0).\n- **Calm accessible UI (Australian English):** Calm is the plain default, with optional themes including the full skins Pixar Pop, Little Viking and Fantasy Creatures. 48 dp+ touch targets, adjustable body text (16–22 sp), Low-Energy Mode, instant offline Grounding Sheet, offline Australian Support Contacts, optional opt-in Gemini free-tier escalation, reminders, and a built-in \`iris-eval-v1\` Phase 1 Check.\n- **Which build is this?** The file name never changes. Open the Today screen and read the line under the title: it shows the version, a 7-character commit and the build time.\n\n### Model Weights Setup\n- Model weights are **not** bundled inside the APK (~25–50 MB).\n- Inside the app, open **Model Setup & Storage** to download \`gemma-4-E2B-it.litertlm\` over Wi-Fi (with SHA-256 verification) or import a pre-downloaded \`.litertlm\` file from Downloads."
+          NOTES="Automated prerelease build for **${TITLE}** (\`au.iris.local\`).\n\nStatus on 24 December 2026.\n\n### Phone-tested by the owner (Galaxy S23 Ultra)\n- Memory switches: a fact switched off stays out of local replies; switched on, it is included.\n- Reinstalling the same version keeps saved facts and chats.\n- Reminders still work after a phone restart.\n- The nightly encrypted backup runs on schedule, and a restore worked.\n\n### Not yet confirmed\n- Upgrading from 1.0.0-beta1 to this build (the reinstall test used the same version code).\n- The press-and-hold squish animation on a phone recording.\n- Safe Mode is not yet wired into the squish effect.\n\n### Known issues\n- Ask Gemini (online) can wrongly say everything stays on the phone. Online mode sends the typed message to Google.\n- Up to two snippets from earlier chats can reach local replies even when a saved fact is switched off.\n- Reminders can arrive a little late unless exact alarms are allowed.\n\n### Which build is this?\nOpen the Today screen and read the line under the title: it shows the version, a 7-character commit and the build time.\n\n### Model Weights Setup\n- Model weights are **not** bundled inside the APK.\n- Inside the app, open **Model Setup & Storage** to download \`gemma-4-E2B-it.litertlm\` over Wi-Fi (with SHA-256 verification) or import a pre-downloaded \`.litertlm\` file from Downloads."
           if [ "$SIGN_MODE" != "release" ]; then
             NOTES="${NOTES}\n\nNote: This APK was signed with an ephemeral CI keystore because production keystore secrets were not configured."
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/Iris-Local-1.0.0-alpha1.apk dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/Iris-Local-1.0.0-beta2.apk dist/SHA256SUMS.txt --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --prerelease
           else
-            gh release create "$TAG" dist/Iris-Local-1.0.0-alpha1.apk dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/Iris-Local-1.0.0-beta2.apk dist/SHA256SUMS.txt \
               --title "$TITLE" \
               --notes "$(printf '%b' "$NOTES")" \
               --prerelease
