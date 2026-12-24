@@ -26,8 +26,8 @@ android {
         applicationId = "au.iris.local"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10004
-        versionName = "1.0.0-beta3"
+        versionCode = 10005
+        versionName = "1.0.0-beta4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$buildGitSha\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeUtc\"")
