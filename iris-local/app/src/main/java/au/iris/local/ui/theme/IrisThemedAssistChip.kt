@@ -32,6 +32,7 @@ fun IrisThemedAssistChip(
         modifier = modifier,
         enabled = enabled,
         buttonRole = IrisButtonRole.CHANGE,
+        kitAssetName = "chip",
         content = {
             leadingIcon?.invoke()
             label()
