@@ -45,6 +45,12 @@ import androidx.compose.ui.unit.dp
 import au.iris.local.theme.IrisThemeId
 import kotlinx.coroutines.launch
 
+internal fun kitButtonHorizontalPaddingDp(kit: String?): Int = when (kit) {
+    "birch" -> 30
+    "wood", "frost" -> 22
+    else -> 22
+}
+
 /**
  * Direct tactile pill button with immediate pointer-driven squash and spring physics.
  * Compresses to 0.88f on touch-down and springs back to 1.0f on release or tap.
@@ -203,7 +209,7 @@ fun IrisSquishyPillButton(
             .semantics { role = Role.Button }
             .padding(
                 horizontal = when {
-                    usingKitImage -> 22.dp
+                    usingKitImage -> kitButtonHorizontalPaddingDp(kitName).dp
                     studs -> 22.dp
                     else -> 16.dp
                 },

@@ -1,5 +1,6 @@
 package au.iris.local.ui.theme
 
+import androidx.compose.runtime.Composable
 import au.iris.local.theme.IrisThemeId
 
 enum class IrisButtonRole { DEFAULT, SILENCE, HIDE, CHANGE, PRIMARY, CHIP, DANGER }
@@ -63,4 +64,11 @@ object IrisLooks {
         }
         return list.getOrNull(index) ?: list.firstOrNull()
     }
+}
+
+@Composable
+internal fun isKitLookActive(): Boolean {
+    val skin = LocalIrisSkin.current
+    return skin != null && skin.isFullSkin &&
+        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit != null
 }

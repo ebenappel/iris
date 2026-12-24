@@ -42,7 +42,7 @@ Public GitHub Pages repository (`https://ebenappel.github.io/iris/`) hosting two
   - `bridge/`: Wattle Google Bridge Apps Script source (`bridge/Code.js` v1.1.0, `bridge/appsscript.json`, `bridge/README.md`) for Gmail, Calendar, Drive, and Contacts/People API; deployed automatically via `clasp` on push to `main`.
   - `iris-bridge.js`, `sw.js` (`const C='iris-v4.0.1'`), `manifest.json`, `icon-*.png`, `install/`, `licences/`.
   - `platform/` (Iris Android `au.iris.iris`, `versionCode 40000`, full-screen WebView with no native top bar, native app-launch intents, `Listen.java`, `Voice.java`, `Transfer.java`, and Windows launchers `Launch.cs` / `Iris.cs`) & `fileworks/platform/` (FileWorks Android `au.iris.fileworks`, `versionCode 40000`, `versionName 4.0.0`).
-  - `iris-local/` (Iris Local Android `au.iris.local`, `versionCode 10006`, `versionName 1.0.0-beta5`, standalone Gradle + Kotlin 2.4.0 / Compose / LiteRT-LM `0.20.1` project; see `iris-local/README.md`).
+  - `iris-local/` (Iris Local Android `au.iris.local`, `versionCode 10007`, `versionName 1.0.0-beta6`, standalone Gradle + Kotlin 2.4.0 / Compose / LiteRT-LM `0.20.1` project; see `iris-local/README.md`).
 
 ## Commands
 The root web apps have no install, build, lint, format, or automated test runner. `iris-local/` has JVM unit tests (`testDebugUnitTest`) that GitHub Actions runs on every pull request and merge; never run builds locally.
@@ -63,7 +63,7 @@ node --check fileworks/v4/fileworks-v4.js
 - **FileWorks built-in self-check**: Open `fileworks/index.html` in a browser → **App status → Run self-check** (`selfCheck()`).
 - **Deployment & CI/CD**: Pushing to `main` deploys directly to GitHub Pages, and three GitHub Actions workflows automate releases and Apps Script deployment:
   - `.github/workflows/release-wattle.yml`: Runs lightweight JS syntax checks, verifies `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` permissions, builds and permanently signs `Iris-4.0.0.apk` and `FileWorks-4.0.0.apk` (recomputing FileWorks SHA-256 CSP hashes), builds Android/Windows ZIPs, publishes to GitHub Releases (default `wattle-2.0.0`), and optionally notifies via `ntfy.sh`.
-  - `.github/workflows/release-iris-local.yml`: Builds, unit-tests (`testDebugUnitTest assembleRelease`), zipaligns, signs, and verifies `Iris-Local-1.0.0-beta5.apk` whenever `iris-local/**` or the workflow changes on `main`, publishing to the prerelease tag `iris-local-v1.0.0-beta5`.
+  - `.github/workflows/release-iris-local.yml`: Builds, unit-tests (`testDebugUnitTest assembleRelease`), zipaligns, signs, and verifies `Iris-Local-1.0.0-beta6.apk` whenever `iris-local/**` or the workflow changes on `main`, publishing to the prerelease tag `iris-local-v1.0.0-beta6`.
   - `.github/workflows/deploy-bridge.yml`: Deploys `bridge/` changes automatically via `@google/clasp` using repository secrets (`CLASPRC_JSON`, `BRIDGE_SCRIPT_ID`, `BRIDGE_DEPLOYMENT_ID`), skipping cleanly if secrets are unset.
 
 ## Storage & External APIs
