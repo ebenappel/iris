@@ -4,7 +4,7 @@
 
 ## Current version
 
-- `versionName = "1.0.0-beta4"`, `versionCode = 10005`
+- `versionName = "1.0.0-beta5"`, `versionCode = 10006`
 - `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35`, Kotlin 2.4.0, Compose BOM `2024.12.01`
 - Every build shows its version, a 7-character commit and the UTC build time under the Today title, and in Settings under App Health & Storage (Build row). Compare that commit with the latest commit on `main` to know whether the installed APK is the newest.
 
@@ -41,8 +41,8 @@ Expected size: `2,481,831,936` bytes. Expected SHA-256: `3bbd6af6e175fec302cf1a0
 
 - GitHub Actions builds and tests everything. Do not build locally.
 - Every pull request runs `Unit tests and release build (no publish)` and an identity guard.
-- Every merge to `main` that touches `iris-local/**` runs `.github/workflows/release-iris-local.yml`. It tests, builds and signs the APK, then replaces `Iris-Local-1.0.0-beta4.apk` on the pre-release `iris-local-v1.0.0-beta4`. The file name stays the same between builds of one version, so use the in-app commit to tell builds apart.
-- Beta4 is published as the pre-release `iris-local-v1.0.0-beta4`. Beta3 and Beta2 stay as their own pre-releases. Beta2's APK was replaced on 24 December 2026 by a build from `main` that already included the Little Viking 3D kit, so use the in-app commit to tell it apart. No stable release has been made.
+- Every merge to `main` that touches `iris-local/**` runs `.github/workflows/release-iris-local.yml`. It tests, builds and signs the APK, then replaces `Iris-Local-1.0.0-beta5.apk` on the pre-release `iris-local-v1.0.0-beta5`. The file name stays the same between builds of one version, so use the in-app commit to tell builds apart.
+- Beta5 is published as the pre-release `iris-local-v1.0.0-beta5`. Beta4, Beta3 and Beta2 stay as their own pre-releases. Beta2's APK was replaced on 24 December 2026 by a build from `main` that already included the Little Viking 3D kit, so use the in-app commit to tell it apart. No stable release has been made.
 - The Sherpa-ONNX AAR is pinned by SHA-256 in `app/build.gradle.kts`, and the build fails if the download does not match.
 
 ## Project rules
