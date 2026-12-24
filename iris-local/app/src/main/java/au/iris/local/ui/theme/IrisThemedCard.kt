@@ -2,7 +2,10 @@ package au.iris.local.ui.theme
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -36,20 +39,22 @@ fun IrisThemedCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val panelImage = rememberVikingPanelImage()
+    val kit = rememberVikingPanelKit()
+    val panelImage = rememberKitNineImage(kit, "panel")
     val effectiveColors = resolveCardColors(colors, panelImage)
     val effectiveElevation = if (panelImage != null) {
         CardDefaults.cardElevation(defaultElevation = 0.dp)
     } else {
         elevation
     }
+    val insets = if (panelImage != null) kitContentInsets(kit) else null
     Card(
         modifier = modifier.irisCardTrim(panelImage = panelImage, fallbackContainerColor = colors.containerColor),
         shape = shape,
         colors = effectiveColors,
         elevation = effectiveElevation,
         border = border,
-        content = content,
+        content = { KitInsetCardContent(insets = insets, content = content) },
     )
 }
 
@@ -65,13 +70,15 @@ fun IrisThemedCard(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val panelImage = rememberVikingPanelImage()
+    val kit = rememberVikingPanelKit()
+    val panelImage = rememberKitNineImage(kit, "panel")
     val effectiveColors = resolveCardColors(colors, panelImage)
     val effectiveElevation = if (panelImage != null) {
         CardDefaults.cardElevation(defaultElevation = 0.dp)
     } else {
         elevation
     }
+    val insets = if (panelImage != null) kitContentInsets(kit) else null
     Card(
         onClick = onClick,
         modifier = modifier.irisCardTrim(panelImage = panelImage, fallbackContainerColor = colors.containerColor),
@@ -81,20 +88,64 @@ fun IrisThemedCard(
         elevation = effectiveElevation,
         border = border,
         interactionSource = interactionSource,
-        content = content,
+        content = { KitInsetCardContent(insets = insets, content = content) },
     )
 }
 
+internal data class KitContentInsets(
+    val start: Int,
+    val end: Int,
+    val top: Int,
+    val bottom: Int,
+)
+
+internal fun kitContentInsets(kit: String?): KitContentInsets? = when (kit) {
+    "wood" -> KitContentInsets(start = 20, end = 20, top = 20, bottom = 18)
+    "birch" -> KitContentInsets(start = 26, end = 26, top = 28, bottom = 24)
+    "frost" -> KitContentInsets(start = 22, end = 22, top = 22, bottom = 20)
+    else -> null
+}
+
 @Composable
-private fun rememberVikingPanelImage(): KitNineImage? {
+private fun ColumnScope.KitInsetCardContent(
+    insets: KitContentInsets?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (insets == null) {
+        content()
+        return
+    }
+    BoxWithConstraints(propagateMinConstraints = true) {
+        val applyInsets = maxWidth >= 60.dp && maxHeight >= 60.dp
+        Column(
+            modifier = if (applyInsets) {
+                Modifier.padding(
+                    start = insets.start.dp,
+                    top = insets.top.dp,
+                    end = insets.end.dp,
+                    bottom = insets.bottom.dp,
+                )
+            } else {
+                Modifier
+            },
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun rememberVikingPanelKit(): String? {
     val skin = LocalIrisSkin.current
-    val kit = if (skin != null && skin.isFullSkin && skin.id == IrisThemeId.LITTLE_VIKING) {
+    return if (skin != null && skin.isFullSkin && skin.id == IrisThemeId.LITTLE_VIKING) {
         IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit
     } else {
         null
     }
-    return rememberKitNineImage(kit, "panel")
 }
+
+@Composable
+private fun rememberVikingPanelImage(): KitNineImage? =
+    rememberKitNineImage(rememberVikingPanelKit(), "panel")
 
 @Composable
 private fun resolveCardColors(colors: CardColors, panelImage: KitNineImage?): CardColors {

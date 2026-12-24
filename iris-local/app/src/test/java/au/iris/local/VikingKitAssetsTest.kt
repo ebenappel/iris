@@ -1,8 +1,13 @@
 package au.iris.local
 
+import androidx.compose.ui.graphics.Color
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.ui.theme.IrisKitAssets
 import au.iris.local.ui.theme.IrisLooks
+import au.iris.local.ui.theme.contrastRatio
+import au.iris.local.ui.theme.ensureContrast
+import au.iris.local.ui.theme.kitContentInsets
+import au.iris.local.ui.theme.modulateColor
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,5 +74,49 @@ class VikingKitAssetsTest {
         assertEquals(120, segs[0].dstLen)
         assertEquals(112, segs[2].dstLen)
         assertEquals(120, segs[4].dstLen)
+    }
+
+    @Test
+    fun kitContentInsetsReturnsExpectedValuesAndNullForNull() {
+        assertNull(kitContentInsets(null))
+        for (kit in listOf("wood", "birch", "frost")) {
+            val insets = kitContentInsets(kit)
+            assertTrue("$kit insets should not be null", insets != null)
+            assertTrue("$kit start must be > 0", insets!!.start > 0)
+            assertTrue("$kit end must be > 0", insets.end > 0)
+            assertTrue("$kit top must be > 0", insets.top > 0)
+            assertTrue("$kit bottom must be > 0", insets.bottom > 0)
+        }
+    }
+
+    @Test
+    fun modulateColorMultipliesChannelsCorrectly() {
+        val role = Color(0.8f, 0.4f, 0.2f, 1.0f)
+        val whiteResult = modulateColor(role, Color.White)
+        assertEquals(role.red, whiteResult.red, 1e-4f)
+        assertEquals(role.green, whiteResult.green, 1e-4f)
+        assertEquals(role.blue, whiteResult.blue, 1e-4f)
+
+        val midGrey = Color(0.5f, 0.5f, 0.5f, 1.0f)
+        val greyResult = modulateColor(role, midGrey)
+        assertEquals(0.4f, greyResult.red, 0.005f)
+        assertEquals(0.2f, greyResult.green, 0.005f)
+        assertEquals(0.1f, greyResult.blue, 0.005f)
+    }
+
+    @Test
+    fun ensureContrastChoosesReadableTextAndKeepsPassingPreferred() {
+        val darkTeal = Color(0xFF1F5F5B)
+        val midBrown = Color(0xFF6B4423)
+        val darkPreferred = Color(0xFF181410)
+
+        val onTeal = ensureContrast(darkPreferred, darkTeal)
+        assertTrue("Expected >= 4.5 contrast on dark teal", contrastRatio(onTeal, darkTeal) >= 4.5)
+
+        val onBrown = ensureContrast(darkPreferred, midBrown)
+        assertTrue("Expected >= 4.5 contrast on mid brown", contrastRatio(onBrown, midBrown) >= 4.5)
+
+        val kept = ensureContrast(Color.White, darkTeal)
+        assertEquals(Color.White, kept)
     }
 }
