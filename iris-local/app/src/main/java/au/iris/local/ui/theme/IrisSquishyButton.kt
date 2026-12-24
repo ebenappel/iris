@@ -20,15 +20,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,10 +59,12 @@ fun IrisSquishyPillButton(
     contentColor: Color? = null,
     minHeight: Dp = 48.dp,
     buttonRole: IrisButtonRole = IrisButtonRole.DEFAULT,
+    kitAssetName: String = "button",
     content: @Composable RowScope.() -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    var isPressed by remember { mutableStateOf(false) }
 
     val shape = RoundedCornerShape(24.dp)
 
@@ -69,7 +76,19 @@ fun IrisSquishyPillButton(
     }
     val lookFill: Color? = if (look != null && enabled) Color(look.fillFor(buttonRole, isPrimary)) else null
     val lookText: Color? = if (look != null && enabled) Color(look.textFor(buttonRole, isPrimary)) else null
-    val studs = look != null && enabled && skin?.id == IrisThemeId.LITTLE_VIKING
+    val kitName = if (enabled) look?.kit else null
+    val baseKitImage = rememberKitNineImage(kitName, kitAssetName)
+    val pressedKitImage = rememberKitNineImage(
+        if (kitAssetName == "button") kitName else null,
+        "button_pressed",
+    )
+    val activeKitImage = if (kitName != null && lookFill != null) {
+        if (kitAssetName == "button" && isPressed) pressedKitImage ?: baseKitImage else baseKitImage
+    } else {
+        null
+    }
+    val usingKitImage = activeKitImage != null
+    val studs = look != null && enabled && skin?.id == IrisThemeId.LITTLE_VIKING && look.kit == null
 
     val baseBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -93,6 +112,7 @@ fun IrisSquishyPillButton(
 
     val finalContentColor = contentColor ?: when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        usingKitImage && lookText != null && lookFill != null -> ensureContrast(lookText, lookFill)
         lookText != null -> lookText
         buttonRole == IrisButtonRole.DANGER -> MaterialTheme.colorScheme.onErrorContainer
         isPrimary -> MaterialTheme.colorScheme.onPrimary
@@ -100,6 +120,7 @@ fun IrisSquishyPillButton(
     }
 
     val borderStroke = when {
+        usingKitImage -> null
         lookFill != null -> Modifier.border(
             width = 1.5.dp,
             color = lerp(lookFill, Color.Black, 0.28f),
@@ -117,6 +138,7 @@ fun IrisSquishyPillButton(
         Modifier.pointerInput(Unit) {
             detectTapGestures(
                 onPress = {
+                    isPressed = true
                     scope.launch {
                         scale.animateTo(
                             targetValue = 0.88f,
@@ -126,7 +148,8 @@ fun IrisSquishyPillButton(
                             ),
                         )
                     }
-                    val released = tryAwaitRelease()
+                    tryAwaitRelease()
+                    isPressed = false
                     scope.launch {
                         scale.animateTo(
                             targetValue = 1f,
@@ -154,10 +177,14 @@ fun IrisSquishyPillButton(
             }
             .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .then(borderStroke ?: Modifier)
-            .clip(shape)
-            .background(fillBrush)
+            .then(if (usingKitImage) Modifier else Modifier.clip(shape).background(fillBrush))
             .drawBehind {
-                if (studs) {
+                if (activeKitImage != null && lookFill != null) {
+                    drawKitNineImage(
+                        kitImage = activeKitImage,
+                        colorFilter = ColorFilter.tint(lookFill, BlendMode.Modulate),
+                    )
+                } else if (studs) {
                     val studRadius = 3.dp.toPx()
                     val centreY = size.height / 2f
                     val studColor = Color(0xFF8F949A)
@@ -170,7 +197,7 @@ fun IrisSquishyPillButton(
             .padding(horizontal = if (studs) 22.dp else 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (enabled) {
+        if (enabled && !usingKitImage) {
             // Subtle top gloss sheen pill that follows the button size
             Box(
                 modifier = Modifier

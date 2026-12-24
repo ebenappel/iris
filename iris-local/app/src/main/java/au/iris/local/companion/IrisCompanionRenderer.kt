@@ -50,6 +50,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeId
+import au.iris.local.ui.theme.IrisLooks
+import au.iris.local.ui.theme.IrisSkinState
+import au.iris.local.ui.theme.LocalIrisSkin
+import au.iris.local.ui.theme.rememberKitBitmap
 import au.iris.local.ui.theme.IrisSquishyPillButton
 import kotlin.math.PI
 import kotlin.math.abs
@@ -130,6 +134,14 @@ fun ComposeLayeredCompanionAvatar(
 ) {
     val avatarContext = LocalContext.current
     val drawingTheme = CompanionAvatarPrefs.drawingThemeFor(avatarContext, themeId)
+    val skin = LocalIrisSkin.current
+    val vikingKit = if (skin != null && skin.isFullSkin && drawingTheme == IrisThemeId.LITTLE_VIKING) {
+        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit
+    } else {
+        null
+    }
+    val kitAvatarBitmap = rememberKitBitmap(vikingKit, "avatar", maxDimPx = 512)
+        ?: rememberKitBitmap(vikingKit, "badge", maxDimPx = 512)
     val animationsEnabled = effectiveAnimationLevel != AnimationLevel.OFF
     val isFull = effectiveAnimationLevel == AnimationLevel.FULL
 
@@ -198,7 +210,7 @@ fun ComposeLayeredCompanionAvatar(
         val radius = this.size.minDimension * 0.38f
         val glossAlpha = cartoonIntensity.coerceIn(0f, 1f) * 0.45f
 
-        drawCompanionRing(drawingTheme)
+        drawCompanionRing(drawingTheme, vikingKit, kitAvatarBitmap)
         when (drawingTheme) {
             IrisThemeId.CALM -> drawCalmBreathingOrb(
                 center = center,

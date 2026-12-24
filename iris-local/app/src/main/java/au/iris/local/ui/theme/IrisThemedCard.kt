@@ -7,6 +7,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -35,11 +36,18 @@ fun IrisThemedCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val panelImage = rememberVikingPanelImage()
+    val effectiveColors = resolveCardColors(colors, panelImage)
+    val effectiveElevation = if (panelImage != null) {
+        CardDefaults.cardElevation(defaultElevation = 0.dp)
+    } else {
+        elevation
+    }
     Card(
-        modifier = modifier.irisCardTrim(),
+        modifier = modifier.irisCardTrim(panelImage = panelImage, fallbackContainerColor = colors.containerColor),
         shape = shape,
-        colors = colors,
-        elevation = elevation,
+        colors = effectiveColors,
+        elevation = effectiveElevation,
         border = border,
         content = content,
     )
@@ -57,13 +65,20 @@ fun IrisThemedCard(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val panelImage = rememberVikingPanelImage()
+    val effectiveColors = resolveCardColors(colors, panelImage)
+    val effectiveElevation = if (panelImage != null) {
+        CardDefaults.cardElevation(defaultElevation = 0.dp)
+    } else {
+        elevation
+    }
     Card(
         onClick = onClick,
-        modifier = modifier.irisCardTrim(),
+        modifier = modifier.irisCardTrim(panelImage = panelImage, fallbackContainerColor = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = colors,
-        elevation = elevation,
+        colors = effectiveColors,
+        elevation = effectiveElevation,
         border = border,
         interactionSource = interactionSource,
         content = content,
@@ -71,14 +86,78 @@ fun IrisThemedCard(
 }
 
 @Composable
-fun Modifier.irisCardTrim(): Modifier {
+private fun rememberVikingPanelImage(): KitNineImage? {
+    val skin = LocalIrisSkin.current
+    val kit = if (skin != null && skin.isFullSkin && skin.id == IrisThemeId.LITTLE_VIKING) {
+        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit
+    } else {
+        null
+    }
+    return rememberKitNineImage(kit, "panel")
+}
+
+@Composable
+private fun resolveCardColors(colors: CardColors, panelImage: KitNineImage?): CardColors {
+    if (panelImage == null) return colors
+    val bg = panelImage.centerColor ?: return colors.copy(
+        containerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+    )
+    val baseContent = if (colors.contentColor != Color.Unspecified) {
+        colors.contentColor
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val safeContent = ensureContrast(baseContent, bg)
+    return colors.copy(
+        containerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        contentColor = safeContent,
+        disabledContentColor = safeContent.copy(alpha = 0.6f),
+    )
+}
+
+@Composable
+fun Modifier.irisCardTrim(): Modifier = irisCardTrim(
+    panelImage = rememberVikingPanelImage(),
+    fallbackContainerColor = Color.Unspecified,
+)
+
+@Composable
+private fun Modifier.irisCardTrim(
+    panelImage: KitNineImage?,
+    fallbackContainerColor: Color,
+): Modifier {
     val skin = LocalIrisSkin.current
     if (skin == null || !skin.isFullSkin) return this
     val id = skin.id
     return when (id) {
+        IrisThemeId.LITTLE_VIKING -> if (panelImage != null) {
+            this.drawWithContent {
+                val w = size.width
+                val h = size.height
+                if (w < 60.dp.toPx() || h < 60.dp.toPx()) {
+                    if (fallbackContainerColor != Color.Unspecified) {
+                        drawRoundRect(
+                            color = fallbackContainerColor,
+                            cornerRadius = CornerRadius(12.dp.toPx()),
+                        )
+                    }
+                    drawContent()
+                } else {
+                    drawKitNineImage(panelImage)
+                    drawContent()
+                }
+            }
+        } else {
+            this.drawWithContent {
+                drawContent()
+                drawCardTrim(id)
+            }
+        }
+
         IrisThemeId.PIXAR_POP,
         IrisThemeId.FANTASY_CREATURES,
-        IrisThemeId.LITTLE_VIKING,
         -> this.drawWithContent {
             drawContent()
             drawCardTrim(id)

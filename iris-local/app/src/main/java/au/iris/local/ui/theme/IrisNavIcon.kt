@@ -1,5 +1,6 @@
 package au.iris.local.ui.theme
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import au.iris.local.theme.IrisThemeId
 
@@ -26,6 +28,26 @@ import au.iris.local.theme.IrisThemeId
 fun IrisNavIcon(icon: ImageVector, contentDescription: String) {
     val skin = LocalIrisSkin.current
     val id: IrisThemeId? = if (skin != null && skin.isFullSkin) skin.id else null
+    val kit = if (id == IrisThemeId.LITTLE_VIKING) {
+        IrisLooks.lookFor(id, IrisSkinState.backgroundLook(id.name))?.kit
+    } else {
+        null
+    }
+    val kitIconName = kitNavIconName(contentDescription)
+    val kitBitmap = if (kit != null && kitIconName != null) {
+        rememberKitBitmap(kit, kitIconName, maxDimPx = 512)
+    } else {
+        null
+    }
+    if (kitBitmap != null) {
+        Image(
+            bitmap = kitBitmap,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(30.dp),
+            contentScale = ContentScale.Fit,
+        )
+        return
+    }
     when (id) {
         IrisThemeId.PIXAR_POP,
         IrisThemeId.FANTASY_CREATURES,
@@ -84,4 +106,15 @@ private fun DrawScope.drawNavBadge(id: IrisThemeId?) {
 
         else -> Unit
     }
+}
+
+private fun kitNavIconName(contentDescription: String): String? = when {
+    contentDescription.equals("Today", ignoreCase = true) -> "icon_today"
+    contentDescription.equals("Talk", ignoreCase = true) -> "icon_talk"
+    contentDescription.equals("Studio", ignoreCase = true) -> "icon_studio"
+    contentDescription.equals("Model", ignoreCase = true) ||
+        contentDescription.startsWith("Model", ignoreCase = true) -> "icon_model"
+    contentDescription.equals("Support", ignoreCase = true) -> "icon_support"
+    contentDescription.equals("Settings", ignoreCase = true) -> "icon_settings"
+    else -> null
 }

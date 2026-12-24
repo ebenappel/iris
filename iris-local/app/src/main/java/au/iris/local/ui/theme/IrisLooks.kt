@@ -13,6 +13,7 @@ data class IrisLook(
     val change: Long,
     val changeText: Long,
     val primary: Long,
+    val kit: String? = null,
 ) {
     fun fillFor(role: IrisButtonRole, isPrimary: Boolean): Long = when {
         isPrimary || role == IrisButtonRole.PRIMARY -> primary
@@ -42,9 +43,9 @@ object IrisLooks {
     )
 
     private val littleViking = listOf(
-        IrisLook("Nordic Cabin", 0xFF95C7BC, 0xFF1F4F4A, 0xFFE99C73, 0xFF7A2E18, 0xFFDAB07C, 0xFF5A3A1A, 0xFF2A6865),
-        IrisLook("Northern Lights", 0xFF399192, 0xFFFFFFFF, 0xFF4B547D, 0xFFFFFFFF, 0xFF9DE8C4, 0xFF1E5A45, 0xFF248F80),
-        IrisLook("Snowy Village", 0xFFB77948, 0xFFFFFFFF, 0xFFEEB287, 0xFF6B3217, 0xFFF6ECDA, 0xFF5A3A1A, 0xFFA75D30),
+        IrisLook("Nordic Cabin", 0xFF95C7BC, 0xFF1F4F4A, 0xFFE99C73, 0xFF7A2E18, 0xFFDAB07C, 0xFF5A3A1A, 0xFF2A6865, kit = "wood"),
+        IrisLook("Northern Lights", 0xFF399192, 0xFFFFFFFF, 0xFF4B547D, 0xFFFFFFFF, 0xFF9DE8C4, 0xFF1E5A45, 0xFF248F80, kit = "frost"),
+        IrisLook("Snowy Village", 0xFFB77948, 0xFFFFFFFF, 0xFFEEB287, 0xFF6B3217, 0xFFF6ECDA, 0xFF5A3A1A, 0xFFA75D30, kit = "birch"),
     )
 
     private val fantasyCreatures = listOf(
