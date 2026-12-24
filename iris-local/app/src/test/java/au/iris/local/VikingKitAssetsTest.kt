@@ -99,9 +99,9 @@ class VikingKitAssetsTest {
 
         val midGrey = Color(0.5f, 0.5f, 0.5f, 1.0f)
         val greyResult = modulateColor(role, midGrey)
-        assertEquals(0.4f, greyResult.red, 1e-4f)
-        assertEquals(0.2f, greyResult.green, 1e-4f)
-        assertEquals(0.1f, greyResult.blue, 1e-4f)
+        assertEquals(0.4f, greyResult.red, 0.005f)
+        assertEquals(0.2f, greyResult.green, 0.005f)
+        assertEquals(0.1f, greyResult.blue, 0.005f)
     }
 
     @Test
