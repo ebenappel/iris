@@ -63,9 +63,7 @@ import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
 import au.iris.local.theme.ThemePackLabels
-import au.iris.local.ui.theme.IrisLooks
-import au.iris.local.ui.theme.IrisSkinState
-import au.iris.local.ui.theme.LocalIrisSkin
+import au.iris.local.ui.theme.isKitLookActive
 import au.iris.local.ui.theme.BackgroundDetailControl
 import kotlin.math.roundToInt
 
@@ -245,9 +243,7 @@ fun ThemeStudioDialog(
     onLaunchShowMeHow: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val skin = LocalIrisSkin.current
-    val isKitLookActive = skin != null && skin.isFullSkin &&
-        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit != null
+    val isKitLookActive = isKitLookActive()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),

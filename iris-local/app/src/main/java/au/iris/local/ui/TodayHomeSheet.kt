@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import au.iris.local.BuildInfo
 import au.iris.local.companion.CompanionCard
@@ -61,6 +60,7 @@ import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.ui.theme.IrisSquishyPillButton
 import au.iris.local.ui.theme.IrisButtonRole
+import au.iris.local.ui.theme.isKitLookActive
 
 enum class PrimaryTodayActionKind {
     APPOINTMENT,
@@ -509,32 +509,51 @@ fun TodayHomeView(
                         text = "Snap or pick an appointment card or letter. Iris frees Gemma RAM first, extracts the date and clinic, and asks you to confirm before saving.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IrisSquishyPillButton(
-                            onClick = onOpenPhotoToReminderCamera,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null)
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(
-                                text = "Take Photo",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    if (isKitLookActive()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IrisSquishyPillButton(
+                                onClick = onOpenPhotoToReminderCamera,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null)
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = "Take Photo",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            IrisSquishyPillButton(
+                                onClick = onOpenPhotoToReminderGallery,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = "Gallery",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
-                        IrisSquishyPillButton(
-                            onClick = onOpenPhotoToReminderGallery,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(
-                                text = "Gallery",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IrisSquishyPillButton(
+                                onClick = onOpenPhotoToReminderCamera,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null)
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Take Photo")
+                            }
+                            IrisSquishyPillButton(
+                                onClick = onOpenPhotoToReminderGallery,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Gallery")
+                            }
                         }
                     }
                     if (pendingAppointmentDraft != null) {
