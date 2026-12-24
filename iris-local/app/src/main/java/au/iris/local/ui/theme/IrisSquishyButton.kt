@@ -110,9 +110,16 @@ fun IrisSquishyPillButton(
         Brush.verticalGradient(listOf(baseBg, baseBg))
     }
 
+    val drawnColor = if (activeKitImage != null && lookFill != null) {
+        val sample = activeKitImage.middleAvgColor ?: activeKitImage.centerColor
+        if (sample != null) modulateColor(lookFill, sample) else lookFill
+    } else {
+        lookFill
+    }
+
     val finalContentColor = contentColor ?: when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        usingKitImage && lookText != null && lookFill != null -> ensureContrast(lookText, lookFill)
+        usingKitImage && lookText != null && drawnColor != null -> ensureContrast(lookText, drawnColor)
         lookText != null -> lookText
         buttonRole == IrisButtonRole.DANGER -> MaterialTheme.colorScheme.onErrorContainer
         isPrimary -> MaterialTheme.colorScheme.onPrimary
@@ -194,7 +201,14 @@ fun IrisSquishyPillButton(
             }
             .then(squishPointerModifier)
             .semantics { role = Role.Button }
-            .padding(horizontal = if (studs) 22.dp else 16.dp, vertical = 10.dp),
+            .padding(
+                horizontal = when {
+                    usingKitImage -> 30.dp
+                    studs -> 22.dp
+                    else -> 16.dp
+                },
+                vertical = 10.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (enabled && !usingKitImage) {

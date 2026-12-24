@@ -37,6 +37,7 @@ internal data class KitNineImage(
     val bitmap: ImageBitmap,
     val margins: KitNineMargins?,
     val centerColor: Color?,
+    val middleAvgColor: Color? = null,
 )
 
 internal data class Segment1D(
@@ -55,6 +56,7 @@ internal object IrisKitAssets {
     private var marginsCache: Map<String, KitNineMargins>? = null
     private val bitmapCache = ConcurrentHashMap<String, ImageBitmap>()
     private val centerColorCache = ConcurrentHashMap<String, Color>()
+    private val middleAvgColorCache = ConcurrentHashMap<String, Color>()
     private val failedKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun parseMarginsJson(jsonText: String): Map<String, KitNineMargins> {
@@ -114,7 +116,7 @@ internal object IrisKitAssets {
         val key = "$kit/$name"
         val bmp = bitmapCache[key] ?: return null
         val margins = getMargins(context)[key]
-        return KitNineImage(bmp, margins, centerColorCache[key])
+        return KitNineImage(bmp, margins, centerColorCache[key], middleAvgColorCache[key])
     }
 
     suspend fun loadBitmap(
@@ -146,6 +148,23 @@ internal object IrisKitAssets {
                 runCatching {
                     val pm = loaded.toPixelMap()
                     centerColorCache[key] = pm[pm.width / 2, pm.height / 2]
+                    val y = pm.height / 2
+                    val xStart = (pm.width * 0.30f).roundToInt().coerceIn(0, pm.width - 1)
+                    val xEnd = (pm.width * 0.70f).roundToInt().coerceIn(xStart, pm.width - 1)
+                    var rSum = 0f
+                    var gSum = 0f
+                    var bSum = 0f
+                    var count = 0
+                    for (x in xStart..xEnd) {
+                        val c = pm[x, y]
+                        rSum += c.red
+                        gSum += c.green
+                        bSum += c.blue
+                        count++
+                    }
+                    if (count > 0) {
+                        middleAvgColorCache[key] = Color(rSum / count, gSum / count, bSum / count, 1f)
+                    }
                 }
             } else {
                 failedKeys.add(key)
@@ -163,7 +182,7 @@ internal object IrisKitAssets {
         val bmp = loadBitmap(context, kit, name, maxDimPx) ?: return null
         val key = "$kit/$name"
         val margins = getMargins(context)[key]
-        return KitNineImage(bmp, margins, centerColorCache[key])
+        return KitNineImage(bmp, margins, centerColorCache[key], middleAvgColorCache[key])
     }
 
     /**
@@ -332,6 +351,14 @@ internal fun DrawScope.drawKitNineImage(
         }
     }
 }
+
+/** Multiplies [roleColor] channel-by-channel by [imageColor] (matching BlendMode.Modulate). */
+internal fun modulateColor(roleColor: Color, imageColor: Color): Color = Color(
+    red = (roleColor.red * imageColor.red).coerceIn(0f, 1f),
+    green = (roleColor.green * imageColor.green).coerceIn(0f, 1f),
+    blue = (roleColor.blue * imageColor.blue).coerceIn(0f, 1f),
+    alpha = (roleColor.alpha * imageColor.alpha).coerceIn(0f, 1f),
+)
 
 /** WCAG 2.1 contrast ratio between two opaque/composited colours. */
 internal fun contrastRatio(a: Color, b: Color): Double {
