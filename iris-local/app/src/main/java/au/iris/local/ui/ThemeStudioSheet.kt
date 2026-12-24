@@ -63,6 +63,9 @@ import au.iris.local.theme.IrisThemeComfortSettings
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
 import au.iris.local.theme.ThemePackLabels
+import au.iris.local.ui.theme.IrisLooks
+import au.iris.local.ui.theme.IrisSkinState
+import au.iris.local.ui.theme.LocalIrisSkin
 import au.iris.local.ui.theme.BackgroundDetailControl
 import kotlin.math.roundToInt
 
@@ -242,6 +245,9 @@ fun ThemeStudioDialog(
     onLaunchShowMeHow: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val skin = LocalIrisSkin.current
+    val isKitLookActive = skin != null && skin.isFullSkin &&
+        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit != null
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
@@ -284,25 +290,47 @@ fun ThemeStudioDialog(
                             },
                         ),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        if (isKitLookActive) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(spec.displayName, fontWeight = FontWeight.SemiBold)
                                 Text(spec.description, style = MaterialTheme.typography.bodySmall)
+                                if (selected) {
+                                    Text("Active", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onSelectTheme(id) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Use")
+                                    }
+                                }
                             }
-                            if (selected) {
-                                Text("Active", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            } else {
-                                OutlinedButton(
-                                    onClick = { onSelectTheme(id) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text("Use")
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(spec.displayName, fontWeight = FontWeight.SemiBold)
+                                    Text(spec.description, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (selected) {
+                                    Text("Active", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onSelectTheme(id) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Use")
+                                    }
                                 }
                             }
                         }
@@ -474,25 +502,49 @@ fun ThemeStudioDialog(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = onPreviewCompanion3d,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        if (isKitLookActive) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Preview 3D")
+                                Button(
+                                    onClick = onPreviewCompanion3d,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Preview 3D")
+                                }
+                                OutlinedButton(
+                                    onClick = onReturnTo2dCompanion,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Return to 2D")
+                                }
                             }
-                            OutlinedButton(
-                                onClick = onReturnTo2dCompanion,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Return to 2D")
+                                Button(
+                                    onClick = onPreviewCompanion3d,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Preview 3D")
+                                }
+                                OutlinedButton(
+                                    onClick = onReturnTo2dCompanion,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Return to 2D")
+                                }
                             }
                         }
                         if (companion3dPreviewActive) {

@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import au.iris.local.BuildInfo
 import au.iris.local.companion.CompanionCard
@@ -515,7 +516,12 @@ fun TodayHomeView(
                         ) {
                             Icon(Icons.Default.CameraAlt, contentDescription = null)
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("Take Photo")
+                            Text(
+                                text = "Take Photo",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         IrisSquishyPillButton(
                             onClick = onOpenPhotoToReminderGallery,
@@ -523,7 +529,12 @@ fun TodayHomeView(
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("Gallery")
+                            Text(
+                                text = "Gallery",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (pendingAppointmentDraft != null) {

@@ -87,6 +87,9 @@ class VikingKitAssetsTest {
             assertTrue("$kit top must be > 0", insets.top > 0)
             assertTrue("$kit bottom must be > 0", insets.bottom > 0)
         }
+        val birch = kitContentInsets("birch")!!
+        assertTrue("birch start must be >= 36", birch.start >= 36)
+        assertTrue("birch end must be >= 36", birch.end >= 36)
     }
 
     @Test

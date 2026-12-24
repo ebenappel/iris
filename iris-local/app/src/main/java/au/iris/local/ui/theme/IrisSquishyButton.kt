@@ -203,7 +203,7 @@ fun IrisSquishyPillButton(
             .semantics { role = Role.Button }
             .padding(
                 horizontal = when {
-                    usingKitImage -> 30.dp
+                    usingKitImage -> 22.dp
                     studs -> 22.dp
                     else -> 16.dp
                 },

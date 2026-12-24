@@ -101,7 +101,7 @@ internal data class KitContentInsets(
 
 internal fun kitContentInsets(kit: String?): KitContentInsets? = when (kit) {
     "wood" -> KitContentInsets(start = 20, end = 20, top = 20, bottom = 18)
-    "birch" -> KitContentInsets(start = 26, end = 26, top = 28, bottom = 24)
+    "birch" -> KitContentInsets(start = 38, end = 38, top = 34, bottom = 28)
     "frost" -> KitContentInsets(start = 22, end = 22, top = 22, bottom = 20)
     else -> null
 }
