@@ -176,9 +176,12 @@ import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.SearchResultKind
 import au.iris.local.ui.theme.IrisLocalTheme
+import au.iris.local.ui.theme.IrisScrim
+import au.iris.local.ui.theme.LocalIrisSkin
 import au.iris.local.ui.theme.irisBarTrim
 import au.iris.local.ui.theme.IrisNavIcon
 import au.iris.local.ui.theme.irisCardTrim
+import au.iris.local.ui.theme.isKitLookActive
 import au.iris.local.ui.theme.IrisSquishyIconButton
 import au.iris.local.ui.theme.IrisSquishyRadioButton
 import au.iris.local.ui.theme.IrisSquishySlider
@@ -1018,6 +1021,7 @@ private fun IrisTopBar(
             if (lowEnergyMode) {
                 Button(
                     onClick = onToggleLowEnergy,
+                    isTopBar = true,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
@@ -1026,6 +1030,7 @@ private fun IrisTopBar(
             } else {
                 OutlinedButton(
                     onClick = onToggleLowEnergy,
+                    isTopBar = true,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
@@ -1035,6 +1040,7 @@ private fun IrisTopBar(
 
             FilledTonalButton(
                 onClick = onOpenGrounding,
+                isTopBar = true,
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
             ) {
@@ -2554,25 +2560,49 @@ private fun PendingVoiceMacroCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
+            if (isKitLookActive()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Run routine")
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Run routine", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Cancel", maxLines = 1, softWrap = false)
+                    }
                 }
-                OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Cancel")
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Run routine")
+                    }
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Cancel")
+                    }
                 }
             }
         }
@@ -2616,37 +2646,73 @@ private fun PendingToolActionCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
+            if (isKitLookActive()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Confirm")
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Confirm", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cancel", maxLines = 1, softWrap = false)
+                    }
                 }
-                OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel")
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Confirm")
+                    }
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cancel")
+                    }
                 }
             }
         }
@@ -2772,28 +2838,53 @@ private fun SavedNotesBottomSheet(
                                             MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                         },
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (!reminder.isDone) {
-                                            FilledTonalButton(
-                                                onClick = { onMarkReminderDone(reminder.id) },
+                                    if (isKitLookActive()) {
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (!reminder.isDone) {
+                                                FilledTonalButton(
+                                                    onClick = { onMarkReminderDone(reminder.id) },
+                                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                                ) {
+                                                    Text("Done", maxLines = 1, softWrap = false)
+                                                }
+                                            }
+                                            ReminderEditButton(reminder = reminder, onSave = onUpdateReminder)
+                                            OutlinedButton(
+                                                onClick = { onDeleteReminder(reminder.id) },
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                            ) {
+                                                Text("Delete", maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (!reminder.isDone) {
+                                                FilledTonalButton(
+                                                    onClick = { onMarkReminderDone(reminder.id) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 48.dp),
+                                                ) {
+                                                    Text("Done")
+                                                }
+                                            }
+                                            ReminderEditButton(reminder = reminder, onSave = onUpdateReminder, modifier = Modifier.weight(1f))
+                                            OutlinedButton(
+                                                onClick = { onDeleteReminder(reminder.id) },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp),
                                             ) {
-                                                Text("Done")
+                                                Text("Delete")
                                             }
-                                        }
-                                        ReminderEditButton(reminder = reminder, onSave = onUpdateReminder, modifier = Modifier.weight(1f))
-                                        OutlinedButton(
-                                            onClick = { onDeleteReminder(reminder.id) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Delete")
                                         }
                                     }
                                 }
@@ -3743,15 +3834,27 @@ private fun ModelSetupScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "Model Setup & Storage",
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Text(
-            text = "Weights stay out of the APK and live privately in internal app storage (files/models).",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val fullSkinHeading = LocalIrisSkin.current?.isFullSkin == true
+        IrisScrim(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = if (fullSkinHeading) {
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Model Setup & Storage",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = "Weights stay out of the APK and live privately in internal app storage (files/models).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -3843,25 +3946,49 @@ private fun ModelSetupScreen(
                             progress = { fraction.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancel,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        if (isKitLookActive()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Cancel")
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Cancel", maxLines = 1, softWrap = false)
+                                }
+                                FilledTonalButton(
+                                    onClick = onPause,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Pause", maxLines = 1, softWrap = false)
+                                }
                             }
-                            FilledTonalButton(
-                                onClick = onPause,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text("Pause")
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Cancel")
+                                }
+                                FilledTonalButton(
+                                    onClick = onPause,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Pause")
+                                }
                             }
                         }
                     }
@@ -3880,25 +4007,49 @@ private fun ModelSetupScreen(
                             progress = { fraction.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancel,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        if (isKitLookActive()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Cancel")
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Cancel", maxLines = 1, softWrap = false)
+                                }
+                                Button(
+                                    onClick = onStartOrResume,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Resume", maxLines = 1, softWrap = false)
+                                }
                             }
-                            Button(
-                                onClick = onStartOrResume,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text("Resume")
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Cancel")
+                                }
+                                Button(
+                                    onClick = onStartOrResume,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Resume")
+                                }
                             }
                         }
                     }
@@ -3956,25 +4107,49 @@ private fun ModelSetupScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onRejectMismatch,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        if (isKitLookActive()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Discard")
+                                OutlinedButton(
+                                    onClick = onRejectMismatch,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Discard", maxLines = 1, softWrap = false)
+                                }
+                                Button(
+                                    onClick = onConfirmMismatch,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Use this file", maxLines = 1, softWrap = false)
+                                }
                             }
-                            Button(
-                                onClick = onConfirmMismatch,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text("Use this file")
+                                OutlinedButton(
+                                    onClick = onRejectMismatch,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Discard")
+                                }
+                                Button(
+                                    onClick = onConfirmMismatch,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Use this file")
+                                }
                             }
                         }
                     }
@@ -4011,28 +4186,55 @@ private fun ModelSetupScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = { confirmDelete = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                        buttonRole = IrisButtonRole.DANGER,
+                        if (isKitLookActive()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Remove")
+                                OutlinedButton(
+                                    onClick = { confirmDelete = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    buttonRole = IrisButtonRole.DANGER,
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Remove", maxLines = 1, softWrap = false)
+                                }
+                                Button(
+                                    onClick = { onLoadEngine(modelStatus.modelPath) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Load engine", maxLines = 1, softWrap = false)
+                                }
                             }
-                            Button(
-                                onClick = { onLoadEngine(modelStatus.modelPath) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text("Load engine")
+                                OutlinedButton(
+                                    onClick = { confirmDelete = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    buttonRole = IrisButtonRole.DANGER,
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Remove")
+                                }
+                                Button(
+                                    onClick = { onLoadEngine(modelStatus.modelPath) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Load engine")
+                                }
                             }
                         }
                     }
@@ -4250,10 +4452,18 @@ private fun SupportScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "Support & Calm Grounding",
-            style = MaterialTheme.typography.titleLarge,
-        )
+        val fullSkinHeading = LocalIrisSkin.current?.isFullSkin == true
+        IrisScrim(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Support & Calm Grounding",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = if (fullSkinHeading) {
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                },
+            )
+        }
         FilledTonalButton(
             onClick = onOpenGrounding,
             modifier = Modifier
@@ -4339,10 +4549,18 @@ private fun SettingsAndEvalScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "Accessibility, Privacy & Checks",
-            style = MaterialTheme.typography.titleLarge,
-        )
+        val fullSkinHeading = LocalIrisSkin.current?.isFullSkin == true
+        IrisScrim(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Accessibility, Privacy & Checks",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = if (fullSkinHeading) {
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                },
+            )
+        }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -4366,25 +4584,49 @@ private fun SettingsAndEvalScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenCompanionControls,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Companion & Controls")
+                        FilledTonalButton(
+                            onClick = onOpenCompanionControls,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Companion & Controls", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenNotOkaySupport,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("I'm not okay", maxLines = 1, softWrap = false)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onOpenNotOkaySupport,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("I'm not okay")
+                        FilledTonalButton(
+                            onClick = onOpenCompanionControls,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Companion & Controls")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenNotOkaySupport,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("I'm not okay")
+                        }
                     }
                 }
                 OutlinedButton(
@@ -4485,27 +4727,53 @@ private fun SettingsAndEvalScreen(
                     valueRange = 16f..22f,
                     steps = 5,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp - 1) },
-                        enabled = state.prefs.bodyFontSizeSp > 16,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Smaller")
+                        OutlinedButton(
+                            onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp - 1) },
+                            enabled = state.prefs.bodyFontSizeSp > 16,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Smaller", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp + 1) },
+                            enabled = state.prefs.bodyFontSizeSp < 22,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Larger", maxLines = 1, softWrap = false)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp + 1) },
-                        enabled = state.prefs.bodyFontSizeSp < 22,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Larger")
+                        OutlinedButton(
+                            onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp - 1) },
+                            enabled = state.prefs.bodyFontSizeSp > 16,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Smaller")
+                        }
+                        OutlinedButton(
+                            onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp + 1) },
+                            enabled = state.prefs.bodyFontSizeSp < 22,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Larger")
+                        }
                     }
                 }
                 Text(
@@ -4628,28 +4896,55 @@ private fun SettingsAndEvalScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { onSaveEmbeddingModelPath(embeddingModelPathDraft) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Save Path")
+                        Button(
+                            onClick = { onSaveEmbeddingModelPath(embeddingModelPathDraft) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save Path", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                embeddingModelPathDraft = ""
+                                onSaveEmbeddingModelPath("")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Use Built-In", maxLines = 1, softWrap = false)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            embeddingModelPathDraft = ""
-                            onSaveEmbeddingModelPath("")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Use Built-In")
+                        Button(
+                            onClick = { onSaveEmbeddingModelPath(embeddingModelPathDraft) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save Path")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                embeddingModelPathDraft = ""
+                                onSaveEmbeddingModelPath("")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Use Built-In")
+                        }
                     }
                 }
                 val reindexLabel = if (state.reindexStatus.lastTimestampMs > 0L) {
@@ -4795,34 +5090,67 @@ private fun SettingsAndEvalScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            keyDraft = ""
-                            onSaveGeminiKey("")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                        buttonRole = IrisButtonRole.DANGER,
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Clear key")
+                        OutlinedButton(
+                            onClick = {
+                                keyDraft = ""
+                                onSaveGeminiKey("")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                            buttonRole = IrisButtonRole.DANGER,
+                        ) {
+                            Text("Clear key", maxLines = 1, softWrap = false)
+                        }
+                        au.iris.local.ui.theme.IrisThemedButton(
+                            onClick = {
+                                val toSave = keyDraft
+                                keyDraft = ""
+                                onSaveGeminiKey(toSave)
+                            },
+                            enabled = keyDraft.isNotBlank(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save key", maxLines = 1, softWrap = false)
+                        }
                     }
-                    au.iris.local.ui.theme.IrisThemedButton(
-                        onClick = {
-                            val toSave = keyDraft
-                            keyDraft = ""
-                            onSaveGeminiKey(toSave)
-                        },
-                        enabled = keyDraft.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Save key")
+                        OutlinedButton(
+                            onClick = {
+                                keyDraft = ""
+                                onSaveGeminiKey("")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                            buttonRole = IrisButtonRole.DANGER,
+                        ) {
+                            Text("Clear key")
+                        }
+                        au.iris.local.ui.theme.IrisThemedButton(
+                            onClick = {
+                                val toSave = keyDraft
+                                keyDraft = ""
+                                onSaveGeminiKey(toSave)
+                            },
+                            enabled = keyDraft.isNotBlank(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save key")
+                        }
                     }
                 }
             }
@@ -5064,40 +5392,79 @@ private fun SettingsAndEvalScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            bridgeUrlDraft = ""
-                            bridgeTokenDraft = ""
-                            onSaveWattleBridgeUrl("")
-                            onSaveBridgeToken("")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Clear")
-                    }
-                    Button(
-                        onClick = {
-                            if (bridgeUrlDraft.trim() != state.prefs.wattleBridgeUrl) {
-                                onSaveWattleBridgeUrl(bridgeUrlDraft)
-                            }
-                            if (bridgeTokenDraft.isNotBlank()) {
-                                val toSave = bridgeTokenDraft
+                        OutlinedButton(
+                            onClick = {
+                                bridgeUrlDraft = ""
                                 bridgeTokenDraft = ""
-                                onSaveBridgeToken(toSave)
-                            }
-                        },
-                        enabled = bridgeUrlDraft.isNotBlank() || bridgeTokenDraft.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                                onSaveWattleBridgeUrl("")
+                                onSaveBridgeToken("")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Clear", maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = {
+                                if (bridgeUrlDraft.trim() != state.prefs.wattleBridgeUrl) {
+                                    onSaveWattleBridgeUrl(bridgeUrlDraft)
+                                }
+                                if (bridgeTokenDraft.isNotBlank()) {
+                                    val toSave = bridgeTokenDraft
+                                    bridgeTokenDraft = ""
+                                    onSaveBridgeToken(toSave)
+                                }
+                            },
+                            enabled = bridgeUrlDraft.isNotBlank() || bridgeTokenDraft.isNotBlank(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save", maxLines = 1, softWrap = false)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Save")
+                        OutlinedButton(
+                            onClick = {
+                                bridgeUrlDraft = ""
+                                bridgeTokenDraft = ""
+                                onSaveWattleBridgeUrl("")
+                                onSaveBridgeToken("")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Clear")
+                        }
+                        Button(
+                            onClick = {
+                                if (bridgeUrlDraft.trim() != state.prefs.wattleBridgeUrl) {
+                                    onSaveWattleBridgeUrl(bridgeUrlDraft)
+                                }
+                                if (bridgeTokenDraft.isNotBlank()) {
+                                    val toSave = bridgeTokenDraft
+                                    bridgeTokenDraft = ""
+                                    onSaveBridgeToken(toSave)
+                                }
+                            },
+                            enabled = bridgeUrlDraft.isNotBlank() || bridgeTokenDraft.isNotBlank(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save")
+                        }
                     }
                 }
                 Row(
@@ -5229,40 +5596,73 @@ private fun SettingsAndEvalScreen(
                 ) {
                     Text("Clear temporary cache")
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenGuidedSetup,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Guided Setup")
+                        OutlinedButton(
+                            onClick = onOpenGuidedSetup,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Guided Setup", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenRecoveryGuide,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Recovery Guide", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Check Updates", maxLines = 1, softWrap = false)
+                        }
+                        HelpMeButton(screenId = HelpScreenId.SETTINGS)
                     }
-                    OutlinedButton(
-                        onClick = onOpenRecoveryGuide,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Recovery Guide")
+                        OutlinedButton(
+                            onClick = onOpenGuidedSetup,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Guided Setup")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenRecoveryGuide,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Recovery Guide")
+                        }
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onCheckForUpdates,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Check Updates")
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Check Updates")
+                        }
+                        HelpMeButton(screenId = HelpScreenId.SETTINGS)
                     }
-                    HelpMeButton(screenId = HelpScreenId.SETTINGS)
                 }
             }
         }

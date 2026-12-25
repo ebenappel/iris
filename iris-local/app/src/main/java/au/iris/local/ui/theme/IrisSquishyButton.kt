@@ -45,9 +45,15 @@ import androidx.compose.ui.unit.dp
 import au.iris.local.theme.IrisThemeId
 import kotlinx.coroutines.launch
 
-internal fun kitButtonHorizontalPaddingDp(kit: String?): Int = when (kit) {
-    "birch" -> 30
-    "wood", "frost" -> 22
+internal fun kitButtonHorizontalPaddingDp(
+    kit: String?,
+    isIconOnly: Boolean = false,
+    isTopBar: Boolean = false,
+): Int = when {
+    isIconOnly -> 8
+    isTopBar -> 22
+    kit == "birch" -> 30
+    kit == "wood" || kit == "frost" -> 22
     else -> 22
 }
 
@@ -66,6 +72,8 @@ fun IrisSquishyPillButton(
     minHeight: Dp = 48.dp,
     buttonRole: IrisButtonRole = IrisButtonRole.DEFAULT,
     kitAssetName: String = "button",
+    isIconOnly: Boolean = false,
+    isTopBar: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
@@ -209,7 +217,12 @@ fun IrisSquishyPillButton(
             .semantics { role = Role.Button }
             .padding(
                 horizontal = when {
-                    usingKitImage -> kitButtonHorizontalPaddingDp(kitName).dp
+                    isIconOnly -> 8.dp
+                    usingKitImage -> kitButtonHorizontalPaddingDp(
+                        kit = kitName,
+                        isIconOnly = false,
+                        isTopBar = isTopBar,
+                    ).dp
                     studs -> 22.dp
                     else -> 16.dp
                 },

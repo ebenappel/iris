@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import au.iris.local.safety.AustralianSupport
 import au.iris.local.safety.SupportContact
+import au.iris.local.ui.theme.isKitLookActive
+import au.iris.local.ui.theme.shouldStackKitButtonRow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -77,32 +79,64 @@ fun AustralianSupportCard(
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Last verified: $lastVerifiedLabel",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        if (checkDue) {
+                if (shouldStackKitButtonRow(isKitLookActive())) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "Quarterly check due — confirm these numbers still work on your phone.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "Last verified: $lastVerifiedLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
                             )
+                            if (checkDue) {
+                                Text(
+                                    text = "Quarterly check due — confirm these numbers still work on your phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { lastCheckedMs = AustralianSupport.markVerifiedNow(context) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Mark Verified", maxLines = 1, softWrap = false)
                         }
                     }
-                    OutlinedButton(
-                        onClick = { lastCheckedMs = AustralianSupport.markVerifiedNow(context) },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Mark Verified")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Last verified: $lastVerifiedLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (checkDue) {
+                                Text(
+                                    text = "Quarterly check due — confirm these numbers still work on your phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { lastCheckedMs = AustralianSupport.markVerifiedNow(context) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Mark Verified")
+                        }
                     }
                 }
             }
@@ -127,41 +161,82 @@ private fun SupportContactRow(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = contact.name,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = "${contact.numberDisplay} · ${contact.availability}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = contact.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            FilledTonalButton(
-                onClick = onDial,
-                modifier = Modifier.defaultMinSize(minWidth = 104.dp, minHeight = 48.dp),
+        if (shouldStackKitButtonRow(isKitLookActive())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Phone,
-                    contentDescription = "Dial ${contact.name}",
-                )
-                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                Text("Call now")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = contact.name,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "${contact.numberDisplay} · ${contact.availability}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = contact.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onDial,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = "Dial ${contact.name}",
+                    )
+                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("Call now", maxLines = 1, softWrap = false)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = contact.name,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "${contact.numberDisplay} · ${contact.availability}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = contact.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onDial,
+                    modifier = Modifier.defaultMinSize(minWidth = 104.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = "Dial ${contact.name}",
+                    )
+                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("Call now")
+                }
             }
         }
     }

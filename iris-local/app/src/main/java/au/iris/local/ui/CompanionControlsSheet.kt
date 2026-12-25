@@ -622,31 +622,62 @@ private fun NotOkayServiceCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onDial,
-                    modifier = Modifier
-                        .weight(if (onSms != null) 1.5f else 1f)
-                        .defaultMinSize(minHeight = 48.dp),
+            if (au.iris.local.ui.theme.isKitLookActive()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Phone,
-                        contentDescription = "Dial ${service.name}",
-                    )
-                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                    Text("Call ${service.numberDisplay}")
-                }
-                if (onSms != null) {
-                    OutlinedButton(
-                        onClick = onSms,
+                    FilledTonalButton(
+                        onClick = onDial,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Text Lifeline")
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = "Dial ${service.name}",
+                        )
+                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                        Text("Call ${service.numberDisplay}", maxLines = 1, softWrap = false)
+                    }
+                    if (onSms != null) {
+                        OutlinedButton(
+                            onClick = onSms,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Text Lifeline", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onDial,
+                        modifier = Modifier
+                            .weight(if (onSms != null) 1.5f else 1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = "Dial ${service.name}",
+                        )
+                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                        Text("Call ${service.numberDisplay}")
+                    }
+                    if (onSms != null) {
+                        OutlinedButton(
+                            onClick = onSms,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Text Lifeline")
+                        }
                     }
                 }
             }

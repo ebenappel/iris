@@ -28,6 +28,7 @@ fun IrisThemedButton(
     contentPadding: PaddingValues? = null,
     interactionSource: MutableInteractionSource? = null,
     buttonRole: IrisButtonRole = IrisButtonRole.DEFAULT,
+    isTopBar: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     IrisSquishyPillButton(
@@ -36,6 +37,7 @@ fun IrisThemedButton(
         enabled = enabled,
         isPrimary = buttonRole == IrisButtonRole.DEFAULT,
         buttonRole = buttonRole,
+        isTopBar = isTopBar,
         content = content,
     )
 }
@@ -53,6 +55,7 @@ fun IrisThemedSecondaryButton(
     contentPadding: PaddingValues? = null,
     interactionSource: MutableInteractionSource? = null,
     buttonRole: IrisButtonRole = IrisButtonRole.CHANGE,
+    isTopBar: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     IrisSquishyPillButton(
@@ -60,6 +63,7 @@ fun IrisThemedSecondaryButton(
         modifier = modifier,
         enabled = enabled,
         buttonRole = buttonRole,
+        isTopBar = isTopBar,
         content = content,
     )
 }
