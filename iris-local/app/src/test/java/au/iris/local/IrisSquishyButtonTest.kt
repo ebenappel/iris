@@ -37,8 +37,8 @@ class IrisSquishyButtonTest {
     }
 
     @Test
-    fun topBarReturns22AcrossAllKits() {
-        assertEquals(22, kitButtonHorizontalPaddingDp("birch", isTopBar = true))
+    fun topBarReturns26ForBirchAnd22ForWoodAndFrost() {
+        assertEquals(26, kitButtonHorizontalPaddingDp("birch", isTopBar = true))
         assertEquals(22, kitButtonHorizontalPaddingDp("wood", isTopBar = true))
         assertEquals(22, kitButtonHorizontalPaddingDp("frost", isTopBar = true))
     }

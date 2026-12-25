@@ -638,7 +638,7 @@ private fun NotOkayServiceCard(
                             contentDescription = "Dial ${service.name}",
                         )
                         Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                        Text("Call ${service.numberDisplay}", maxLines = 1, softWrap = false)
+                        Text("Call ${service.numberDisplay}", maxLines = 2)
                     }
                     if (onSms != null) {
                         OutlinedButton(
@@ -647,7 +647,7 @@ private fun NotOkayServiceCard(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Text Lifeline", maxLines = 1, softWrap = false)
+                            Text("Text Lifeline", maxLines = 2)
                         }
                     }
                 }

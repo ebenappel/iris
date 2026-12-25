@@ -383,14 +383,14 @@ fun ThemeStudioDialog(
                                     onClick = { onSetAnimationLevel(level) },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text(level.label, maxLines = 1, softWrap = false)
+                                    Text(level.label, maxLines = 2)
                                 }
                             } else {
                                 OutlinedButton(
                                     onClick = { onSetAnimationLevel(level) },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text(level.label, maxLines = 1, softWrap = false)
+                                    Text(level.label, maxLines = 2)
                                 }
                             }
                         }

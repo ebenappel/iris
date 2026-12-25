@@ -519,8 +519,7 @@ fun TodayHomeView(
                                 Spacer(modifier = Modifier.size(6.dp))
                                 Text(
                                     text = "Take Photo",
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    maxLines = 2,
                                 )
                             }
                             IrisSquishyPillButton(
@@ -531,8 +530,7 @@ fun TodayHomeView(
                                 Spacer(modifier = Modifier.size(6.dp))
                                 Text(
                                     text = "Gallery",
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    maxLines = 2,
                                 )
                             }
                         }

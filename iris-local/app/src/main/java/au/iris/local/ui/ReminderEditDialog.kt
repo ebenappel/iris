@@ -108,7 +108,7 @@ private fun ReminderEditDialog(
                                 onClick = { triggerAt = ReminderEditing.shift(triggerAt, step) },
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(ReminderEditing.stepLabel(step), maxLines = 1, softWrap = false)
+                                Text(ReminderEditing.stepLabel(step), maxLines = 2)
                             }
                         }
                     }
