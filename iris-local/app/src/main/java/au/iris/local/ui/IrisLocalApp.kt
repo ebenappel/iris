@@ -3637,32 +3637,12 @@ private fun ChatMessageCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
+                    Text(
+                        text = if (isUser) "You" else "Iris Local",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = if (isUser) "You" else "Iris Local",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        message.backendBadge?.let { badge ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(8.dp),
-                            ) {
-                                Text(
-                                    text = badge,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -3726,6 +3706,20 @@ private fun ChatMessageCard(
                                 )
                             }
                         }
+                    }
+                }
+
+                message.backendBadge?.takeIf { it.isNotBlank() }?.let { badge ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
                     }
                 }
 
