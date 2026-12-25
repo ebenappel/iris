@@ -158,7 +158,7 @@ fun IrisStudioSlideshowCard(
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text(if (isPlaying) "Pause" else "Play", maxLines = 1, softWrap = false)
+                        Text(if (isPlaying) "Pause" else "Play", maxLines = 2)
                     }
                     FilledTonalButton(
                         onClick = {
@@ -167,7 +167,7 @@ fun IrisStudioSlideshowCard(
                         enabled = slides.size > 1,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Next", maxLines = 1, softWrap = false)
+                        Text("Next", maxLines = 2)
                     }
                     OutlinedButton(
                         onClick = {
@@ -176,7 +176,7 @@ fun IrisStudioSlideshowCard(
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Close", maxLines = 1, softWrap = false)
+                        Text("Close", maxLines = 2)
                     }
                 }
             } else {

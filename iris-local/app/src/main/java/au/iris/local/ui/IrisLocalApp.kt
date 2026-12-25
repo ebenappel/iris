@@ -1018,33 +1018,38 @@ private fun IrisTopBar(
                 modifier = Modifier.weight(1f),
             )
 
-            if (lowEnergyMode) {
-                Button(
-                    onClick = onToggleLowEnergy,
-                    isTopBar = true,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                ) {
-                    Text("Low-Energy: On", maxLines = 1)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onToggleLowEnergy,
-                    isTopBar = true,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                ) {
-                    Text("Low-Energy", maxLines = 1)
-                }
-            }
-
-            FilledTonalButton(
-                onClick = onOpenGrounding,
-                isTopBar = true,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("Grounding", maxLines = 1)
+                if (lowEnergyMode) {
+                    Button(
+                        onClick = onToggleLowEnergy,
+                        isTopBar = true,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Text("Low-Energy: On", maxLines = 1)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onToggleLowEnergy,
+                        isTopBar = true,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Text("Low-Energy", maxLines = 1)
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenGrounding,
+                    isTopBar = true,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text("Grounding", maxLines = 1)
+                }
             }
         }
     }
@@ -2571,7 +2576,7 @@ private fun PendingVoiceMacroCard(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Run routine", maxLines = 1, softWrap = false)
+                        Text("Run routine", maxLines = 2)
                     }
                     OutlinedButton(
                         onClick = onCancel,
@@ -2579,7 +2584,7 @@ private fun PendingVoiceMacroCard(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Cancel", maxLines = 1, softWrap = false)
+                        Text("Cancel", maxLines = 2)
                     }
                 }
             } else {
@@ -2663,7 +2668,7 @@ private fun PendingToolActionCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Confirm", maxLines = 1, softWrap = false)
+                        Text("Confirm", maxLines = 2)
                     }
                     OutlinedButton(
                         onClick = onCancel,
@@ -2677,7 +2682,7 @@ private fun PendingToolActionCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cancel", maxLines = 1, softWrap = false)
+                        Text("Cancel", maxLines = 2)
                     }
                 }
             } else {
@@ -2850,7 +2855,7 @@ private fun SavedNotesBottomSheet(
                                                     onClick = { onMarkReminderDone(reminder.id) },
                                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                                 ) {
-                                                    Text("Done", maxLines = 1, softWrap = false)
+                                                    Text("Done", maxLines = 2)
                                                 }
                                             }
                                             ReminderEditButton(reminder = reminder, onSave = onUpdateReminder)
@@ -2858,7 +2863,7 @@ private fun SavedNotesBottomSheet(
                                                 onClick = { onDeleteReminder(reminder.id) },
                                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                             ) {
-                                                Text("Delete", maxLines = 1, softWrap = false)
+                                                Text("Delete", maxLines = 2)
                                             }
                                         }
                                     } else {
@@ -3632,15 +3637,16 @@ private fun ChatMessageCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (isUser) "You" else "Iris Local",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Text(
+                            text = if (isUser) "You" else "Iris Local",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         message.backendBadge?.let { badge ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
@@ -3650,10 +3656,17 @@ private fun ChatMessageCard(
                                     text = badge,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
                         }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         if (message.text.isNotBlank() && !message.isStreaming) {
                             if (!isUser && message.role == ChatRole.ASSISTANT) {
                                 IconButton(
@@ -3957,7 +3970,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Cancel", maxLines = 1, softWrap = false)
+                                    Text("Cancel", maxLines = 2)
                                 }
                                 FilledTonalButton(
                                     onClick = onPause,
@@ -3965,7 +3978,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Pause", maxLines = 1, softWrap = false)
+                                    Text("Pause", maxLines = 2)
                                 }
                             }
                         } else {
@@ -4018,7 +4031,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Cancel", maxLines = 1, softWrap = false)
+                                    Text("Cancel", maxLines = 2)
                                 }
                                 Button(
                                     onClick = onStartOrResume,
@@ -4026,7 +4039,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Resume", maxLines = 1, softWrap = false)
+                                    Text("Resume", maxLines = 2)
                                 }
                             }
                         } else {
@@ -4118,7 +4131,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Discard", maxLines = 1, softWrap = false)
+                                    Text("Discard", maxLines = 2)
                                 }
                                 Button(
                                     onClick = onConfirmMismatch,
@@ -4126,7 +4139,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Use this file", maxLines = 1, softWrap = false)
+                                    Text("Use this file", maxLines = 2)
                                 }
                             }
                         } else {
@@ -4200,7 +4213,7 @@ private fun ModelSetupScreen(
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Remove", maxLines = 1, softWrap = false)
+                                    Text("Remove", maxLines = 2)
                                 }
                                 Button(
                                     onClick = { onLoadEngine(modelStatus.modelPath) },
@@ -4208,7 +4221,7 @@ private fun ModelSetupScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Load engine", maxLines = 1, softWrap = false)
+                                    Text("Load engine", maxLines = 2)
                                 }
                             }
                         } else {
@@ -4595,7 +4608,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Companion & Controls", maxLines = 1, softWrap = false)
+                            Text("Companion & Controls", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = onOpenNotOkaySupport,
@@ -4603,7 +4616,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("I'm not okay", maxLines = 1, softWrap = false)
+                            Text("I'm not okay", maxLines = 2)
                         }
                     }
                 } else {
@@ -4739,7 +4752,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Smaller", maxLines = 1, softWrap = false)
+                            Text("Smaller", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = { onFontSizeChanged(state.prefs.bodyFontSizeSp + 1) },
@@ -4748,7 +4761,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Larger", maxLines = 1, softWrap = false)
+                            Text("Larger", maxLines = 2)
                         }
                     }
                 } else {
@@ -4907,7 +4920,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Save Path", maxLines = 1, softWrap = false)
+                            Text("Save Path", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = {
@@ -4918,7 +4931,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Use Built-In", maxLines = 1, softWrap = false)
+                            Text("Use Built-In", maxLines = 2)
                         }
                     }
                 } else {
@@ -5105,7 +5118,7 @@ private fun SettingsAndEvalScreen(
                                 .defaultMinSize(minHeight = 48.dp),
                             buttonRole = IrisButtonRole.DANGER,
                         ) {
-                            Text("Clear key", maxLines = 1, softWrap = false)
+                            Text("Clear key", maxLines = 2)
                         }
                         au.iris.local.ui.theme.IrisThemedButton(
                             onClick = {
@@ -5118,7 +5131,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Save key", maxLines = 1, softWrap = false)
+                            Text("Save key", maxLines = 2)
                         }
                     }
                 } else {
@@ -5211,43 +5224,93 @@ private fun SettingsAndEvalScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                au.iris.local.ui.theme.IrisSquishySwitch(
-                                    checked = item.enabled,
-                                    onCheckedChange = { onToggleMemoryFact(item.id, it) },
-                                )
-                                Text(
-                                    text = item.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                            if (isKitLookActive()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    IconButton(
-                                        onClick = { editingMemoryItem = item },
-                                        modifier = Modifier.size(48.dp),
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit memory",
-                                            modifier = Modifier.size(20.dp),
+                                        au.iris.local.ui.theme.IrisSquishySwitch(
+                                            checked = item.enabled,
+                                            onCheckedChange = { onToggleMemoryFact(item.id, it) },
                                         )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            IconButton(
+                                                onClick = { editingMemoryItem = item },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = "Edit memory",
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                            IrisSquishyIconButton(
+                                                onClick = { pendingDeleteMemoryItem = item },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Delete memory",
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
                                     }
-                                    IrisSquishyIconButton(
-                                        onClick = { pendingDeleteMemoryItem = item },
-                                        modifier = Modifier.size(48.dp),
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    au.iris.local.ui.theme.IrisSquishySwitch(
+                                        checked = item.enabled,
+                                        onCheckedChange = { onToggleMemoryFact(item.id, it) },
+                                    )
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete memory",
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                        IconButton(
+                                            onClick = { editingMemoryItem = item },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit memory",
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        IrisSquishyIconButton(
+                                            onClick = { pendingDeleteMemoryItem = item },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete memory",
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -5408,7 +5471,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Clear", maxLines = 1, softWrap = false)
+                            Text("Clear", maxLines = 2)
                         }
                         Button(
                             onClick = {
@@ -5426,7 +5489,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Save", maxLines = 1, softWrap = false)
+                            Text("Save", maxLines = 2)
                         }
                     }
                 } else {
@@ -5607,7 +5670,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Guided Setup", maxLines = 1, softWrap = false)
+                            Text("Guided Setup", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = onOpenRecoveryGuide,
@@ -5615,7 +5678,7 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Recovery Guide", maxLines = 1, softWrap = false)
+                            Text("Recovery Guide", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = onCheckForUpdates,
@@ -5623,9 +5686,12 @@ private fun SettingsAndEvalScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Check Updates", maxLines = 1, softWrap = false)
+                            Text("Check Updates", maxLines = 2)
                         }
-                        HelpMeButton(screenId = HelpScreenId.SETTINGS)
+                        HelpMeButton(
+                            screenId = HelpScreenId.SETTINGS,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 } else {
                     Row(
@@ -5780,21 +5846,39 @@ private fun DiagnosticsRow(
     label: String,
     value: String,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
+    if (isKitLookActive()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 

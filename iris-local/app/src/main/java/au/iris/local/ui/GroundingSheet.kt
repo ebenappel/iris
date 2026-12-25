@@ -142,7 +142,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("5-4-3-2-1 Anchor", maxLines = 1, softWrap = false)
+                            Text("5-4-3-2-1 Anchor", maxLines = 2)
                         }
                     } else {
                         OutlinedButton(
@@ -151,7 +151,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("5-4-3-2-1 Anchor", maxLines = 1, softWrap = false)
+                            Text("5-4-3-2-1 Anchor", maxLines = 2)
                         }
                     }
                     if (breathingSelected) {
@@ -161,7 +161,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Slow Breathing", maxLines = 1, softWrap = false)
+                            Text("Slow Breathing", maxLines = 2)
                         }
                     } else {
                         OutlinedButton(
@@ -170,7 +170,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Slow Breathing", maxLines = 1, softWrap = false)
+                            Text("Slow Breathing", maxLines = 2)
                         }
                     }
                 }
@@ -280,7 +280,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Start again", maxLines = 1, softWrap = false)
+                            Text("Start again", maxLines = 2)
                         }
                         if (!finished) {
                             Button(
@@ -289,7 +289,7 @@ fun GroundingBottomSheet(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Next step", maxLines = 1, softWrap = false)
+                                Text("Next step", maxLines = 2)
                             }
                         } else {
                             FilledTonalButton(
@@ -298,7 +298,7 @@ fun GroundingBottomSheet(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Close guide", maxLines = 1, softWrap = false)
+                                Text("Close guide", maxLines = 2)
                             }
                         }
                     }
@@ -396,7 +396,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Close", maxLines = 1, softWrap = false)
+                            Text("Close", maxLines = 2)
                         }
                         Button(
                             onClick = { breathIndex = (breathIndex + 1) % BREATH_CUES.size },
@@ -404,7 +404,7 @@ fun GroundingBottomSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Next cue", maxLines = 1, softWrap = false)
+                            Text("Next cue", maxLines = 2)
                         }
                     }
                 } else {

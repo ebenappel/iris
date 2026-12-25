@@ -106,7 +106,7 @@ fun AustralianSupportCard(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Mark Verified", maxLines = 1, softWrap = false)
+                            Text("Mark Verified", maxLines = 2)
                         }
                     }
                 } else {
@@ -197,7 +197,7 @@ private fun SupportContactRow(
                         contentDescription = "Dial ${contact.name}",
                     )
                     Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                    Text("Call now", maxLines = 1, softWrap = false)
+                    Text("Call now", maxLines = 2)
                 }
             }
         } else {

@@ -51,6 +51,7 @@ internal fun kitButtonHorizontalPaddingDp(
     isTopBar: Boolean = false,
 ): Int = when {
     isIconOnly -> 8
+    isTopBar && kit == "birch" -> 26
     isTopBar -> 22
     kit == "birch" -> 30
     kit == "wood" || kit == "frost" -> 22

@@ -6,11 +6,11 @@ on:
       tag:
         description: 'Release tag'
         required: false
-        default: 'iris-local-v1.0.0-beta7'
+        default: 'iris-local-v1.0.0-beta8'
       title:
         description: 'Release title'
         required: false
-        default: 'Iris Local 1.0.0-beta7'
+        default: 'Iris Local 1.0.0-beta8'
   push:
     branches: [main]
     paths:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    name: Build, Test & Sign Iris Local 1.0.0-beta7
+    name: Build, Test & Sign Iris Local 1.0.0-beta8
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -87,7 +87,7 @@ jobs:
             echo "KS_ALIAS=wattle" >> "$GITHUB_ENV"
           fi
 
-      - name: Zipalign, sign & verify Iris-Local-1.0.0-beta7.apk
+      - name: Zipalign, sign & verify Iris-Local-1.0.0-beta8.apk
         env:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
@@ -105,35 +105,35 @@ jobs:
           if [ "$SIGN_MODE" = "release" ]; then
             "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
               --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
-              --out dist/Iris-Local-1.0.0-beta7.apk build/iris_local_aligned.apk
+              --out dist/Iris-Local-1.0.0-beta8.apk build/iris_local_aligned.apk
           else
             "$BT/apksigner" sign --ks "$KS_PATH" --ks-key-alias "$KS_ALIAS" \
               --ks-pass pass:ci-fallback-pass --key-pass pass:ci-fallback-pass \
-              --out dist/Iris-Local-1.0.0-beta7.apk build/iris_local_aligned.apk
+              --out dist/Iris-Local-1.0.0-beta8.apk build/iris_local_aligned.apk
           fi
 
-          "$BT/apksigner" verify --verbose dist/Iris-Local-1.0.0-beta7.apk
-          (cd dist && sha256sum Iris-Local-1.0.0-beta7.apk > SHA256SUMS.txt)
+          "$BT/apksigner" verify --verbose dist/Iris-Local-1.0.0-beta8.apk
+          (cd dist && sha256sum Iris-Local-1.0.0-beta8.apk > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt
 
-      - name: Publish GitHub prerelease (iris-local-v1.0.0-beta7)
+      - name: Publish GitHub prerelease (iris-local-v1.0.0-beta8)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ inputs.tag || 'iris-local-v1.0.0-beta7' }}"
-          TITLE="${{ inputs.title || 'Iris Local 1.0.0-beta7' }}"
+          TAG="${{ inputs.tag || 'iris-local-v1.0.0-beta8' }}"
+          TITLE="${{ inputs.title || 'Iris Local 1.0.0-beta8' }}"
 
-          NOTES="Automated prerelease build for **${TITLE}** (\`au.iris.local\`).\n\nStatus on 25 December 2026.\n\n### What is new in beta7\n- Little Viking (Support): emergency and support contact cards now stack name and details full width above a full-width Call now button, so words never break mid-word.\n- Little Viking (two-up and multi-button rows): squeezed button rows across Studio, Settings, Model, Grounding, Reminders and Themes (Comfort row) now stack full width or wrap cleanly in a FlowRow without weight squeezing.\n- Little Viking (Talk mic & icon-only buttons): icon-only kit buttons now use 8 dp side padding while keeping the 56 dp touch target, so the Talk microphone icon renders at full size.\n- Little Viking (Northern Lights): page headings that sit directly on the backdrop (Support & Calm Grounding, Accessibility, Privacy & Checks, Model Setup & Storage) now sit on a calm readable scrim panel.\n- Little Viking (Snowy Village top bar): top-bar pills use 22 dp side padding on all looks so the \"Iris Local\" title shows in full.\n- Today, Talk cards, the Themes dialog, beta6 stacked photo buttons, and the bottom navigation strip are unchanged.\n\n### Seen on the phone (appearance only, on beta6)\n- Beta6 fixed Today (stacked photo buttons, pill ends) and the Themes dialog, and exposed the squeezed Support cards, two-up button rows, Talk mic icon, Northern Lights headings and Snowy Village top-bar title addressed in this build.\n\n### Not yet phone-tested\n- The beta7 changes are NOT yet phone-tested, on any of the three Little Viking looks.\n- Cards that set their own colour (for example warnings) show the Little Viking panel image.\n\n### Phone-tested by the owner on beta2 (not repeated on beta7)\n- Memory switches: a fact switched off stays out of local replies; switched on, it is included.\n- Reinstalling the same version keeps saved facts and chats.\n- Reminders still work after a phone restart.\n- The nightly encrypted backup runs on schedule, and a restore worked.\n\n### Not yet confirmed\n- Upgrading from 1.0.0-beta1 or 1.0.0-beta2 to this build.\n- The press-and-hold squish animation on a phone recording.\n- Safe Mode is not yet wired into the squish effect.\n\n### Known issues\n- Ask Gemini (online) can wrongly say everything stays on the phone. Online mode sends the typed message to Google.\n- Up to two snippets from earlier chats can reach local replies even when a saved fact is switched off.\n- Reminders can arrive a little late unless exact alarms are allowed.\n\n### Which build is this?\nOpen the Today screen and read the line under the title: it shows the version, a 7-character commit and the build time.\n\n### Model Weights Setup\n- Model weights are **not** bundled inside the APK.\n- Inside the app, open **Model Setup & Storage** to download \`gemma-4-E2B-it.litertlm\` over Wi-Fi (with SHA-256 verification) or import a pre-downloaded \`.litertlm\` file from Downloads."
+          NOTES="Automated prerelease build for **${TITLE}** (\`au.iris.local\`).\n\nStatus on 25 December 2026.\n\n### What is new in beta8\n- Little Viking (button wrapping): removed \`softWrap = false\` and allowed up to 2 lines (\`maxLines = 2\`) on stacked and FlowRow kit buttons across Studio, Settings, Model, Support, Grounding, Reminders, Companion Controls and Themes, so long labels like \"Scan Document / Receipt\" wrap cleanly instead of clipping.\n- Little Viking (Snowy Village top bar): top-bar pills on Snowy Village (birch) now use 26 dp horizontal padding with a 4 dp gap between the two pills so labels have breathing room while keeping \"Iris Local\" in full; Nordic Cabin and Northern Lights stay at 22 dp.\n- Little Viking (Personal Memory & App Health): Personal Memory facts now span full width above a row with the switch, edit and delete icons, and App Health & Storage rows stack each label above its value.\n- Little Viking (Settings Help & Talk copy icon): the Settings App Health Help button now spans full width in Little Viking looks, and the Talk chat card header keeps the Copy icon at the same size as its neighbours on Nordic Cabin.\n\n### Confirmed fixed on the phone (on beta7)\n- Support cards, Studio buttons, Settings and Model buttons, microphone icon, Northern Lights page headings, Today, Themes dialog, and the full \"Iris Local\" title.\n\n### Not yet phone-tested\n- The beta8 changes are NOT yet phone-tested, on any of the three Little Viking looks.\n- Cards that set their own colour (for example warnings) show the Little Viking panel image.\n\n### Phone-tested by the owner on beta2 (not repeated on beta8)\n- Memory switches: a fact switched off stays out of local replies; switched on, it is included.\n- Reinstalling the same version keeps saved facts and chats.\n- Reminders still work after a phone restart.\n- The nightly encrypted backup runs on schedule, and a restore worked.\n\n### Not yet confirmed\n- Upgrading from 1.0.0-beta1 or 1.0.0-beta2 to this build.\n- The press-and-hold squish animation on a phone recording.\n- Safe Mode is not yet wired into the squish effect.\n\n### Known issues\n- Ask Gemini (online) can wrongly say everything stays on the phone. Online mode sends the typed message to Google.\n- Up to two snippets from earlier chats can reach local replies even when a saved fact is switched off.\n- Reminders can arrive a little late unless exact alarms are allowed.\n\n### Which build is this?\nOpen the Today screen and read the line under the title: it shows the version, a 7-character commit and the build time.\n\n### Model Weights Setup\n- Model weights are **not** bundled inside the APK.\n- Inside the app, open **Model Setup & Storage** to download \`gemma-4-E2B-it.litertlm\` over Wi-Fi (with SHA-256 verification) or import a pre-downloaded \`.litertlm\` file from Downloads."
           if [ "$SIGN_MODE" != "release" ]; then
             NOTES="${NOTES}\n\nNote: This APK was signed with an ephemeral CI keystore because production keystore secrets were not configured."
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/Iris-Local-1.0.0-beta7.apk dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/Iris-Local-1.0.0-beta8.apk dist/SHA256SUMS.txt --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --prerelease
           else
-            gh release create "$TAG" dist/Iris-Local-1.0.0-beta7.apk dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/Iris-Local-1.0.0-beta8.apk dist/SHA256SUMS.txt \
               --title "$TITLE" \
               --notes "$(printf '%b' "$NOTES")" \
               --prerelease

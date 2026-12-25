@@ -434,7 +434,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Pick Photo", maxLines = 1, softWrap = false)
+                                Text("Pick Photo", maxLines = 2)
                             }
                             FilledTonalButton(
                                 onClick = launchDocumentScanner,
@@ -442,7 +442,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Scan Document / Receipt", maxLines = 1, softWrap = false)
+                                Text("Scan Document / Receipt", maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -454,7 +454,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("2-Photo Collage", maxLines = 1, softWrap = false)
+                                Text("2-Photo Collage", maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -466,7 +466,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("2×2 Collage", maxLines = 1, softWrap = false)
+                                Text("2×2 Collage", maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -478,7 +478,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Album Clean-Up", maxLines = 1, softWrap = false)
+                                Text("Album Clean-Up", maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -490,7 +490,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Memory Slideshow", maxLines = 1, softWrap = false)
+                                Text("Memory Slideshow", maxLines = 2)
                             }
                         }
                     } else {
@@ -800,19 +800,19 @@ fun IrisStudioScreen(
                                     onClick = onKeepEdit,
                                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Text("Keep", maxLines = 1, softWrap = false)
+                                    Text("Keep", maxLines = 2)
                                 }
                                 OutlinedButton(
                                     onClick = onTryAgain,
                                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Text("Try again", maxLines = 1, softWrap = false)
+                                    Text("Try again", maxLines = 2)
                                 }
                                 FilledTonalButton(
                                     onClick = { showFilmLooks = true },
                                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Text("Different style", maxLines = 1, softWrap = false)
+                                    Text("Different style", maxLines = 2)
                                 }
                             }
                         } else {
@@ -867,21 +867,21 @@ fun IrisStudioScreen(
                     enabled = canUndo && !isProcessing,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text("Undo", maxLines = 1, softWrap = false)
+                    Text("Undo", maxLines = 2)
                 }
                 OutlinedButton(
                     onClick = onRedo,
                     enabled = canRedo && !isProcessing,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text("Redo", maxLines = 1, softWrap = false)
+                    Text("Redo", maxLines = 2)
                 }
                 OutlinedButton(
                     onClick = onResetToOriginal,
                     enabled = canUndo && !isProcessing,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text("Back to original", maxLines = 1, softWrap = false)
+                    Text("Back to original", maxLines = 2)
                 }
             }
         } else {
@@ -1202,7 +1202,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("2-Photo Collage", maxLines = 1, softWrap = false)
+                                Text("2-Photo Collage", maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1215,7 +1215,7 @@ fun IrisStudioScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("2×2 Collage", maxLines = 1, softWrap = false)
+                                Text("2×2 Collage", maxLines = 2)
                             }
                         }
                     } else {
@@ -1303,7 +1303,7 @@ fun IrisStudioScreen(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Smart Suggestion", maxLines = 1, softWrap = false)
+                    Text("Smart Suggestion", maxLines = 2)
                 }
                 FilledTonalButton(
                     onClick = onDescribeAloud,
@@ -1312,7 +1312,7 @@ fun IrisStudioScreen(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Describe Aloud", maxLines = 1, softWrap = false)
+                    Text("Describe Aloud", maxLines = 2)
                 }
             }
         } else {
@@ -1651,7 +1651,7 @@ fun IrisStudioScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Save to Iris Studio", maxLines = 1, softWrap = false)
+                            Text("Save to Iris Studio", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = {
@@ -1669,7 +1669,7 @@ fun IrisStudioScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Share", maxLines = 1, softWrap = false)
+                            Text("Share", maxLines = 2)
                         }
                     }
                 } else {
@@ -1818,7 +1818,7 @@ private fun HybridGenerativeStudioCard(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Save settings", maxLines = 1, softWrap = false)
+                            Text("Save settings", maxLines = 2)
                         }
                         if (hasPollinationsKey) {
                             OutlinedButton(
@@ -1827,7 +1827,7 @@ private fun HybridGenerativeStudioCard(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("Remove key", maxLines = 1, softWrap = false)
+                                Text("Remove key", maxLines = 2)
                             }
                         }
                     }
@@ -1873,7 +1873,7 @@ private fun HybridGenerativeStudioCard(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Create from description", maxLines = 1, softWrap = false)
+                        Text("Create from description", maxLines = 2)
                     }
                     if (hasCurrentBitmap) {
                         FilledTonalButton(
@@ -1883,7 +1883,7 @@ private fun HybridGenerativeStudioCard(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Edit by instruction", maxLines = 1, softWrap = false)
+                            Text("Edit by instruction", maxLines = 2)
                         }
                     }
                 }
