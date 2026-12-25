@@ -26,6 +26,7 @@ fun IrisThemedIconButton(
         modifier = modifier,
         enabled = enabled,
         buttonRole = IrisButtonRole.CHANGE,
+        isIconOnly = true,
         content = { content() },
     )
 }

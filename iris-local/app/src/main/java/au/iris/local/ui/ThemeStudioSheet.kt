@@ -370,31 +370,58 @@ fun ThemeStudioDialog(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AnimationLevel.entries.forEach { level ->
-                        val active = settings.animationLevel == level
-                        if (active) {
-                            Button(
-                                onClick = { onSetAnimationLevel(level) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+                if (isKitLookActive) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnimationLevel.entries.forEach { level ->
+                            val active = settings.animationLevel == level
+                            if (active) {
+                                Button(
+                                    onClick = { onSetAnimationLevel(level) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(level.label, maxLines = 1, softWrap = false)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSetAnimationLevel(level) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(level.label, maxLines = 1, softWrap = false)
+                                }
                             }
-                        } else {
-                            OutlinedButton(
-                                onClick = { onSetAnimationLevel(level) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnimationLevel.entries.forEach { level ->
+                            val active = settings.animationLevel == level
+                            if (active) {
+                                Button(
+                                    onClick = { onSetAnimationLevel(level) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSetAnimationLevel(level) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(level.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+                                }
                             }
                         }
                     }

@@ -19,8 +19,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import au.iris.local.ui.theme.isKitLookActive
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
@@ -257,6 +260,8 @@ fun IrisStudioScreen(
         }
     }
 
+    val stackKitButtons = isKitLookActive()
+
     if (pendingGenerativeConsent != null) {
         val serviceName = pendingGenerativeConsent.route.displayName
         val actionLabel = if (pendingGenerativeConsent.isEdit) "photo and instruction" else "text description"
@@ -414,72 +419,148 @@ fun IrisStudioScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                pickPhotoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    if (stackKitButtons) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Pick Photo")
+                            Button(
+                                onClick = {
+                                    pickPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Pick Photo", maxLines = 1, softWrap = false)
+                            }
+                            FilledTonalButton(
+                                onClick = launchDocumentScanner,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Scan Document / Receipt", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    collageTwoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("2-Photo Collage", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    collageFourLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("2×2 Collage", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    albumCleanLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Album Clean-Up", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    slideshowLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Memory Slideshow", maxLines = 1, softWrap = false)
+                            }
                         }
-                        FilledTonalButton(
-                            onClick = launchDocumentScanner,
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Scan Document / Receipt")
+                            Button(
+                                onClick = {
+                                    pickPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("Pick Photo")
+                            }
+                            FilledTonalButton(
+                                onClick = launchDocumentScanner,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("Scan Document / Receipt")
+                            }
                         }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                collageTwoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("2-Photo Collage")
+                            OutlinedButton(
+                                onClick = {
+                                    collageTwoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("2-Photo Collage")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    collageFourLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("2×2 Collage")
+                            }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                collageFourLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("2×2 Collage")
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                albumCleanLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Text("Album Clean-Up")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                slideshowLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Text("Memory Slideshow")
+                            OutlinedButton(
+                                onClick = {
+                                    albumCleanLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("Album Clean-Up")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    slideshowLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("Memory Slideshow")
+                            }
                         }
                     }
                 }
@@ -708,36 +789,64 @@ fun IrisStudioScreen(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     if (showKeepReview) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = onKeepEdit,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        if (stackKitButtons) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Keep", maxLines = 1)
+                                Button(
+                                    onClick = onKeepEdit,
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Text("Keep", maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = onTryAgain,
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Text("Try again", maxLines = 1, softWrap = false)
+                                }
+                                FilledTonalButton(
+                                    onClick = { showFilmLooks = true },
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Text("Different style", maxLines = 1, softWrap = false)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = onTryAgain,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Try again", maxLines = 1)
-                            }
-                            FilledTonalButton(
-                                onClick = { showFilmLooks = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            ) {
-                                Text("Different style", maxLines = 1)
+                                Button(
+                                    onClick = onKeepEdit,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                ) {
+                                    Text("Keep", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onTryAgain,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                ) {
+                                    Text("Try again", maxLines = 1)
+                                }
+                                FilledTonalButton(
+                                    onClick = { showFilmLooks = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                ) {
+                                    Text("Different style", maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -746,36 +855,67 @@ fun IrisStudioScreen(
         }
 
         // Undo / Redo / Back to original
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = onUndo,
-                enabled = canUndo && !isProcessing,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        if (stackKitButtons) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Undo", maxLines = 1)
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = canUndo && !isProcessing,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Undo", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onRedo,
+                    enabled = canRedo && !isProcessing,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Redo", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onResetToOriginal,
+                    enabled = canUndo && !isProcessing,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Back to original", maxLines = 1, softWrap = false)
+                }
             }
-            OutlinedButton(
-                onClick = onRedo,
-                enabled = canRedo && !isProcessing,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Redo", maxLines = 1)
-            }
-            OutlinedButton(
-                onClick = onResetToOriginal,
-                enabled = canUndo && !isProcessing,
-                modifier = Modifier
-                    .weight(1.2f)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-            ) {
-                Text("Back to original", maxLines = 1)
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = canUndo && !isProcessing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Undo", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onRedo,
+                    enabled = canRedo && !isProcessing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Redo", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onResetToOriginal,
+                    enabled = canUndo && !isProcessing,
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Back to original", maxLines = 1)
+                }
             }
         }
 
@@ -1046,32 +1186,66 @@ fun IrisStudioScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                collageTwoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            enabled = !isProcessing,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    if (stackKitButtons) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("2-Photo Collage")
+                            OutlinedButton(
+                                onClick = {
+                                    collageTwoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !isProcessing,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("2-Photo Collage", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    collageFourLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !isProcessing,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("2×2 Collage", maxLines = 1, softWrap = false)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                collageFourLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            enabled = !isProcessing,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Text("2×2 Collage")
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    collageTwoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !isProcessing,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("2-Photo Collage")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    collageFourLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !isProcessing,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("2×2 Collage")
+                            }
                         }
                     }
                     Row(
@@ -1117,27 +1291,53 @@ fun IrisStudioScreen(
         }
 
         // Offline Gemma 4 smart helpers
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilledTonalButton(
-                onClick = onSmartSuggestion,
-                enabled = !isProcessing,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        if (stackKitButtons) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Smart Suggestion", maxLines = 1)
+                FilledTonalButton(
+                    onClick = onSmartSuggestion,
+                    enabled = !isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Smart Suggestion", maxLines = 1, softWrap = false)
+                }
+                FilledTonalButton(
+                    onClick = onDescribeAloud,
+                    enabled = !isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Describe Aloud", maxLines = 1, softWrap = false)
+                }
             }
-            FilledTonalButton(
-                onClick = onDescribeAloud,
-                enabled = !isProcessing,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Describe Aloud", maxLines = 1)
+                FilledTonalButton(
+                    onClick = onSmartSuggestion,
+                    enabled = !isProcessing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Smart Suggestion", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onDescribeAloud,
+                    enabled = !isProcessing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text("Describe Aloud", maxLines = 1)
+                }
             }
         }
 
@@ -1439,34 +1639,69 @@ fun IrisStudioScreen(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = onSaveToStudio,
-                        enabled = !isProcessing,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                if (stackKitButtons) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Save to Iris Studio")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onSharePhoto { uri, mime ->
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = mime
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        Button(
+                            onClick = onSaveToStudio,
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save to Iris Studio", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onSharePhoto { uri, mime ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = mime
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Iris Studio photo"))
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Share Iris Studio photo"))
-                            }
-                        },
-                        enabled = !isProcessing,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Share", maxLines = 1, softWrap = false)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Share")
+                        Button(
+                            onClick = onSaveToStudio,
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Save to Iris Studio")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onSharePhoto { uri, mime ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = mime
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Iris Studio photo"))
+                                }
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Share")
+                        }
                     }
                 }
             }
@@ -1572,19 +1807,45 @@ private fun HybridGenerativeStudioCard(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onSaveSettings,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                if (isKitLookActive()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Save settings")
+                        Button(
+                            onClick = onSaveSettings,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Save settings", maxLines = 1, softWrap = false)
+                        }
+                        if (hasPollinationsKey) {
+                            OutlinedButton(
+                                onClick = onClearPollinationsKey,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Remove key", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
-                    if (hasPollinationsKey) {
-                        OutlinedButton(
-                            onClick = onClearPollinationsKey,
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onSaveSettings,
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Text("Remove key")
+                            Text("Save settings")
+                        }
+                        if (hasPollinationsKey) {
+                            OutlinedButton(
+                                onClick = onClearPollinationsKey,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Text("Remove key")
+                            }
                         }
                     }
                 }
@@ -1600,28 +1861,56 @@ private fun HybridGenerativeStudioCard(
                 minLines = 2,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { onRequestGenerative(generativePrompt, false) },
-                    enabled = generativePrompt.isNotBlank() && !isProcessing,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            if (isKitLookActive()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Create from description", maxLines = 1)
+                    Button(
+                        onClick = { onRequestGenerative(generativePrompt, false) },
+                        enabled = generativePrompt.isNotBlank() && !isProcessing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Create from description", maxLines = 1, softWrap = false)
+                    }
+                    if (hasCurrentBitmap) {
+                        FilledTonalButton(
+                            onClick = { onRequestGenerative(generativePrompt, true) },
+                            enabled = generativePrompt.isNotBlank() && !isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Edit by instruction", maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
-                if (hasCurrentBitmap) {
-                    FilledTonalButton(
-                        onClick = { onRequestGenerative(generativePrompt, true) },
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { onRequestGenerative(generativePrompt, false) },
                         enabled = generativePrompt.isNotBlank() && !isProcessing,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
-                        Text("Edit by instruction", maxLines = 1)
+                        Text("Create from description", maxLines = 1)
+                    }
+                    if (hasCurrentBitmap) {
+                        FilledTonalButton(
+                            onClick = { onRequestGenerative(generativePrompt, true) },
+                            enabled = generativePrompt.isNotBlank() && !isProcessing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text("Edit by instruction", maxLines = 1)
+                        }
                     }
                 }
             }

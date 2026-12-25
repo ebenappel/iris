@@ -2,6 +2,8 @@ package au.iris.local.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,19 +96,37 @@ private fun ReminderEditDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                ReminderEditing.SHIFT_STEPS_MINUTES.chunked(2).forEach { pair ->
-                    Row(
+                if (au.iris.local.ui.theme.isKitLookActive()) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        pair.forEach { step ->
+                        ReminderEditing.SHIFT_STEPS_MINUTES.forEach { step ->
                             OutlinedButton(
                                 onClick = { triggerAt = ReminderEditing.shift(triggerAt, step) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(ReminderEditing.stepLabel(step), maxLines = 2)
+                                Text(ReminderEditing.stepLabel(step), maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                } else {
+                    ReminderEditing.SHIFT_STEPS_MINUTES.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { step ->
+                                OutlinedButton(
+                                    onClick = { triggerAt = ReminderEditing.shift(triggerAt, step) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(ReminderEditing.stepLabel(step), maxLines = 2)
+                                }
                             }
                         }
                     }

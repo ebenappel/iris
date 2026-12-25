@@ -66,9 +66,14 @@ object IrisLooks {
     }
 }
 
+internal fun isKitLook(themeId: IrisThemeId, lookIndex: Int): Boolean =
+    IrisLooks.lookFor(themeId, lookIndex)?.kit != null
+
+internal fun shouldStackKitButtonRow(kitLookActive: Boolean): Boolean = kitLookActive
+
 @Composable
 internal fun isKitLookActive(): Boolean {
     val skin = LocalIrisSkin.current
     return skin != null && skin.isFullSkin &&
-        IrisLooks.lookFor(skin.id, IrisSkinState.backgroundLook(skin.id.name))?.kit != null
+        isKitLook(skin.id, IrisSkinState.backgroundLook(skin.id.name))
 }

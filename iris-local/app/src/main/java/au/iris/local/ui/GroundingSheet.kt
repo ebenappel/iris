@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import au.iris.local.ui.theme.isKitLookActive
 import kotlinx.coroutines.delay
 
 enum class GroundingActivity {
@@ -126,49 +127,96 @@ fun GroundingBottomSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val sensorySelected = activity == GroundingActivity.SENSORY_54321
-                if (sensorySelected) {
-                    Button(
-                        onClick = { activity = GroundingActivity.SENSORY_54321 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("5-4-3-2-1 Anchor")
+            val stackButtons = isKitLookActive()
+            val sensorySelected = activity == GroundingActivity.SENSORY_54321
+            val breathingSelected = activity == GroundingActivity.SLOW_BREATHING
+            if (stackButtons) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (sensorySelected) {
+                        Button(
+                            onClick = { activity = GroundingActivity.SENSORY_54321 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("5-4-3-2-1 Anchor", maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { activity = GroundingActivity.SENSORY_54321 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("5-4-3-2-1 Anchor", maxLines = 1, softWrap = false)
+                        }
                     }
-                } else {
-                    OutlinedButton(
-                        onClick = { activity = GroundingActivity.SENSORY_54321 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("5-4-3-2-1 Anchor")
+                    if (breathingSelected) {
+                        Button(
+                            onClick = { activity = GroundingActivity.SLOW_BREATHING },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Slow Breathing", maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { activity = GroundingActivity.SLOW_BREATHING },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Slow Breathing", maxLines = 1, softWrap = false)
+                        }
                     }
                 }
-
-                val breathingSelected = activity == GroundingActivity.SLOW_BREATHING
-                if (breathingSelected) {
-                    Button(
-                        onClick = { activity = GroundingActivity.SLOW_BREATHING },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Slow Breathing")
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (sensorySelected) {
+                        Button(
+                            onClick = { activity = GroundingActivity.SENSORY_54321 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("5-4-3-2-1 Anchor")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { activity = GroundingActivity.SENSORY_54321 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("5-4-3-2-1 Anchor")
+                        }
                     }
-                } else {
-                    OutlinedButton(
-                        onClick = { activity = GroundingActivity.SLOW_BREATHING },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Slow Breathing")
+
+                    if (breathingSelected) {
+                        Button(
+                            onClick = { activity = GroundingActivity.SLOW_BREATHING },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Slow Breathing")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { activity = GroundingActivity.SLOW_BREATHING },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Slow Breathing")
+                        }
                     }
                 }
             }
@@ -221,35 +269,70 @@ fun GroundingBottomSheet(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { sensoryIndex = 0 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (stackButtons) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Start again")
-                    }
-                    if (!finished) {
-                        Button(
-                            onClick = { sensoryIndex += 1 },
+                        OutlinedButton(
+                            onClick = { sensoryIndex = 0 },
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Next step")
+                            Text("Start again", maxLines = 1, softWrap = false)
                         }
-                    } else {
-                        FilledTonalButton(
-                            onClick = onDismiss,
+                        if (!finished) {
+                            Button(
+                                onClick = { sensoryIndex += 1 },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Next step", maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Close guide", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { sensoryIndex = 0 },
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("Close guide")
+                            Text("Start again")
+                        }
+                        if (!finished) {
+                            Button(
+                                onClick = { sensoryIndex += 1 },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Next step")
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Close guide")
+                            }
                         }
                     }
                 }
@@ -302,25 +385,49 @@ fun GroundingBottomSheet(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                if (stackButtons) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Close")
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Close", maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = { breathIndex = (breathIndex + 1) % BREATH_CUES.size },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Next cue", maxLines = 1, softWrap = false)
+                        }
                     }
-                    Button(
-                        onClick = { breathIndex = (breathIndex + 1) % BREATH_CUES.size },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Next cue")
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Close")
+                        }
+                        Button(
+                            onClick = { breathIndex = (breathIndex + 1) % BREATH_CUES.size },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Next cue")
+                        }
                     }
                 }
             }

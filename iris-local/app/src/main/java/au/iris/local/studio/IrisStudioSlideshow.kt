@@ -9,7 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import au.iris.local.ui.theme.isKitLookActive
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,44 +142,83 @@ fun IrisStudioSlideshowCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        isPlaying = !isPlaying
-                        if (!isPlaying) {
+            if (isKitLookActive()) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            isPlaying = !isPlaying
+                            if (!isPlaying) {
+                                onStopSpeaking()
+                            }
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(if (isPlaying) "Pause" else "Play", maxLines = 1, softWrap = false)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            currentIndex = (safeIndex + 1) % slides.size
+                        },
+                        enabled = slides.size > 1,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Next", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
                             onStopSpeaking()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Text(if (isPlaying) "Pause" else "Play")
+                            onClose()
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Close", maxLines = 1, softWrap = false)
+                    }
                 }
-                FilledTonalButton(
-                    onClick = {
-                        currentIndex = (safeIndex + 1) % slides.size
-                    },
-                    enabled = slides.size > 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Next")
-                }
-                OutlinedButton(
-                    onClick = {
-                        onStopSpeaking()
-                        onClose()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Text("Close")
+                    Button(
+                        onClick = {
+                            isPlaying = !isPlaying
+                            if (!isPlaying) {
+                                onStopSpeaking()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text(if (isPlaying) "Pause" else "Play")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            currentIndex = (safeIndex + 1) % slides.size
+                        },
+                        enabled = slides.size > 1,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Next")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onStopSpeaking()
+                            onClose()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text("Close")
+                    }
                 }
             }
         }
