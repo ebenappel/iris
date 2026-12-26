@@ -61,9 +61,6 @@ sealed interface SpikeGlbSource {
     data class LocalFile(val path: String) : SpikeGlbSource
 }
 
-/**
- * Clamps touch/pointer gaze offsets to comfortable, non-startling bounds.
- */
 fun clampSpikeGaze(yawDeg: Float, pitchDeg: Float): SpikeGaze {
     val safeYaw = if (yawDeg.isFinite()) yawDeg else 0f
     val safePitch = if (pitchDeg.isFinite()) pitchDeg else 0f
@@ -73,24 +70,17 @@ fun clampSpikeGaze(yawDeg: Float, pitchDeg: Float): SpikeGaze {
     )
 }
 
-/**
- * Scheduled eye blink weight (0f = open, 1f = closed).
- * During SLEEPY state, eyes stay fully closed (1f).
- */
 fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean, isSleepy: Boolean): Float {
     if (!animationsEnabled) return 0f
     if (isSleepy) return 1f
     if (!elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
     val cycle = elapsedSeconds % 4.2f
     if (cycle < 3.95f) return 0f
-    val phase = (cycle - 3.95f) / 0.25f // 0..1
+    val phase = (cycle - 3.95f) / 0.25f
     val tri = 1f - abs(phase * 2f - 1f)
     return tri.coerceIn(0f, 1f)
 }
 
-/**
- * Periodic speech simulation curve active during TALKING state.
- */
 fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean, isSpeaking: Boolean): Float {
     if (!animationsEnabled || !elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
     if (!isSpeaking) return 0f
@@ -139,11 +129,6 @@ private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer?
     return buf
 }
 
-/**
- * Native Filament TextureView companion view with expressive multi-clip animations (VB02).
- * Drives skeletal animations, distinct procedural posture offsets per state,
- * eyelid blinks (closed when sleepy), speech jawOpen, and interactive touch gaze.
- */
 @Composable
 fun FilamentCompanionSpikeHost(
     customGlbPackPath: String?,
@@ -272,6 +257,18 @@ private class FilamentSpikeController(
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
     private var rootRestMatrix: FloatArray? = null
+
+    // Skeletal arm bone entities for prominent expressive arm gestures
+    private var rightArmEntity: Int = 0
+    private var rightArmRestMatrix: FloatArray? = null
+    private var rightForeArmEntity: Int = 0
+    private var rightForeArmRestMatrix: FloatArray? = null
+
+    private var leftArmEntity: Int = 0
+    private var leftArmRestMatrix: FloatArray? = null
+    private var leftForeArmEntity: Int = 0
+    private var leftForeArmRestMatrix: FloatArray? = null
+
     private val morphBindings = mutableListOf<MorphTargetBinding>()
     private val animationNameToIndex = mutableMapOf<String, Int>()
 
@@ -294,7 +291,6 @@ private class FilamentSpikeController(
     fun setCompanionState(state: CompanionState, speaking: Boolean) {
         if (currentCompanionState != state) {
             currentCompanionState = state
-            // Reset state-local timer for crisp clip entry
             val nowSec = if (startTimeNs > 0L) (System.nanoTime() - startTimeNs) / 1_000_000_000f else 0f
             stateStartTimeSec = nowSec
         }
@@ -365,23 +361,43 @@ private class FilamentSpikeController(
                 animationNameToIndex[name.lowercase()] = i
             }
 
-            // Save root transform
             val tm = eng.transformManager
             val rootInst = tm.getInstance(loaded.root)
             if (rootInst != 0) {
                 rootRestMatrix = FloatArray(16).also { tm.getTransform(rootInst, it) }
             }
 
-            // Discover Head node and facial morph targets
+            // Discover Head, Arm, and ForeArm bones across various naming conventions
             for (entity in loaded.entities) {
-                val name = loaded.getName(entity)
-                if (name == "Head" && headEntity == 0) {
+                val rawName = loaded.getName(entity).orEmpty()
+                val name = rawName.lowercase()
+                val inst = tm.getInstance(entity)
+
+                if ((name == "head" || name.endsWith(":head") || name.endsWith("_head")) && headEntity == 0) {
                     headEntity = entity
-                    val inst = tm.getInstance(entity)
-                    if (inst != 0) {
-                        headRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
-                    }
+                    if (inst != 0) headRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
                 }
+
+                if ((name.contains("rightarm") || name.contains("arm_r") || name.contains("arm.r") || name.endsWith("upperarm_r") || name.endsWith("shoulder_r")) && !name.contains("fore") && rightArmEntity == 0) {
+                    rightArmEntity = entity
+                    if (inst != 0) rightArmRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
+                }
+
+                if ((name.contains("rightforearm") || name.contains("forearm_r") || name.contains("forearm.r") || name.contains("elbow_r")) && rightForeArmEntity == 0) {
+                    rightForeArmEntity = entity
+                    if (inst != 0) rightForeArmRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
+                }
+
+                if ((name.contains("leftarm") || name.contains("arm_l") || name.contains("arm.l") || name.endsWith("upperarm_l") || name.endsWith("shoulder_l")) && !name.contains("fore") && leftArmEntity == 0) {
+                    leftArmEntity = entity
+                    if (inst != 0) leftArmRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
+                }
+
+                if ((name.contains("leftforearm") || name.contains("forearm_l") || name.contains("forearm.l") || name.contains("elbow_l")) && leftForeArmEntity == 0) {
+                    leftForeArmEntity = entity
+                    if (inst != 0) leftForeArmRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
+                }
+
                 val names = loaded.getMorphTargetNames(entity)
                 val count = names.size
                 if (count > 0) {
@@ -494,7 +510,7 @@ private class FilamentSpikeController(
                 animator.applyAnimation(animIndex, stateTimeSec % dur)
             }
 
-            // Expressive procedural whole-body posture and cadence
+            // Whole-body posture & bounce
             val rootInst = tm.getInstance(loaded.root)
             val baseRoot = rootRestMatrix
             if (rootInst != 0 && baseRoot != null) {
@@ -503,33 +519,27 @@ private class FilamentSpikeController(
                 Matrix.setIdentityM(bodyMod, 0)
                 when (currentCompanionState) {
                     CompanionState.CELEBRATING -> {
-                        // Joyful rhythmic celebratory hop/bounce
                         val hop = abs(sin(stateTimeSec * 4.8f)) * 0.045f
                         val sway = sin(stateTimeSec * 2.4f) * 4f
                         Matrix.translateM(bodyMod, 0, 0f, hop, 0f)
                         Matrix.rotateM(bodyMod, 0, sway, 0f, 0f, 1f)
                     }
                     CompanionState.LISTENING -> {
-                        // Attentive forward posture lean towards user
                         Matrix.rotateM(bodyMod, 0, 4.5f, 1f, 0f, 0f)
                     }
                     CompanionState.THINKING -> {
-                        // Contemplative slight weight shift
                         val sway = sin(stateTimeSec * 1.5f) * 2.5f
                         Matrix.rotateM(bodyMod, 0, sway, 0f, 1f, 0f)
                     }
                     CompanionState.SLEEPY -> {
-                        // Deep relaxed breathing sag
                         val breath = sin(stateTimeSec * 1.8f) * 0.015f
                         Matrix.translateM(bodyMod, 0, 0f, breath - 0.01f, 0f)
                     }
                     CompanionState.TALKING -> {
-                        // Conversational torso accent
                         val bob = sin(stateTimeSec * 6.5f) * 0.012f
                         Matrix.translateM(bodyMod, 0, 0f, bob, 0f)
                     }
                     CompanionState.IDLE -> {
-                        // Gentle resting breath
                         val breath = sin(stateTimeSec * 2.0f) * 0.008f
                         Matrix.translateM(bodyMod, 0, 0f, breath, 0f)
                     }
@@ -538,7 +548,7 @@ private class FilamentSpikeController(
                 tm.setTransform(rootInst, bodyOut)
             }
 
-            // Expressive procedural head tilt and nod offsets combined with touch gaze
+            // Procedural Head Gestures
             if (headEntity != 0) {
                 val inst = tm.getInstance(headEntity)
                 if (inst != 0) {
@@ -547,51 +557,39 @@ private class FilamentSpikeController(
                         tm.getTransform(inst, basePose)
                     } else {
                         val rest = headRestMatrix
-                        if (rest != null) {
-                            System.arraycopy(rest, 0, basePose, 0, 16)
-                        } else {
-                            tm.getTransform(inst, basePose)
-                        }
+                        if (rest != null) System.arraycopy(rest, 0, basePose, 0, 16) else tm.getTransform(inst, basePose)
                     }
 
-                    // Compute distinct procedural head angles per state
                     var statePitch = 0f
                     var stateYaw = 0f
                     var stateRoll = 0f
 
                     when (currentCompanionState) {
                         CompanionState.LISTENING -> {
-                            // Clear attentive ear-cock and chin forward tilt
-                            statePitch = 12f
-                            stateYaw = 7f
-                            stateRoll = 9f
+                            // Head sideways listening attentively to user
+                            statePitch = 10f
+                            stateYaw = -16f
+                            stateRoll = 14f
                         }
                         CompanionState.THINKING -> {
-                            // Clear gaze upward and to the side
-                            statePitch = -15f
-                            stateYaw = -14f
-                            stateRoll = -6f
+                            // Head tilted thinking with hand on chin
+                            statePitch = -12f
+                            stateYaw = 10f
+                            stateRoll = -8f
                         }
                         CompanionState.SLEEPY -> {
-                            // Head drooped heavily forward fast asleep
                             statePitch = 24f
                             stateRoll = 8f
                         }
                         CompanionState.TALKING -> {
-                            // Conversational speech nodding
                             statePitch = sin(stateTimeSec * 7.0f) * 6.0f
                             stateYaw = cos(stateTimeSec * 3.5f) * 4.0f
                         }
                         CompanionState.CELEBRATING -> {
-                            // Excited head nod
                             statePitch = sin(stateTimeSec * 9.0f) * 7.0f
                             stateRoll = sin(stateTimeSec * 4.5f) * 5.0f
                         }
-                        CompanionState.IDLE -> {
-                            statePitch = 0f
-                            stateYaw = 0f
-                            stateRoll = 0f
-                        }
+                        CompanionState.IDLE -> Unit
                     }
 
                     val rot = FloatArray(16)
@@ -605,7 +603,56 @@ private class FilamentSpikeController(
                 }
             }
 
-            if (hasAnim || headEntity != 0) {
+            // PROMINENT ARM GESTURES
+            // 1. LISTENING: Hand cupped to ear
+            // 2. THINKING: Hand to chin
+            // 3. CELEBRATING: Both arms straight into the air!
+            fun applyBoneRotation(entity: Int, restMatrix: FloatArray?, pitchDeg: Float, yawDeg: Float, rollDeg: Float) {
+                if (entity == 0) return
+                val inst = tm.getInstance(entity)
+                if (inst != 0) {
+                    val base = FloatArray(16)
+                    if (hasAnim) {
+                        tm.getTransform(inst, base)
+                    } else {
+                        val rest = restMatrix
+                        if (rest != null) System.arraycopy(rest, 0, base, 0, 16) else tm.getTransform(inst, base)
+                    }
+                    val rot = FloatArray(16)
+                    val out = FloatArray(16)
+                    Matrix.setIdentityM(rot, 0)
+                    Matrix.rotateM(rot, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(rot, 0, pitchDeg, 1f, 0f, 0f)
+                    Matrix.rotateM(rot, 0, rollDeg, 0f, 0f, 1f)
+                    Matrix.multiplyMM(out, 0, base, 0, rot, 0)
+                    tm.setTransform(inst, out)
+                }
+            }
+
+            when (currentCompanionState) {
+                CompanionState.LISTENING -> {
+                    // Right hand raised up to right ear
+                    applyBoneRotation(rightArmEntity, rightArmRestMatrix, pitchDeg = -65f, yawDeg = 25f, rollDeg = 70f)
+                    applyBoneRotation(rightForeArmEntity, rightForeArmRestMatrix, pitchDeg = -85f, yawDeg = 10f, rollDeg = 20f)
+                }
+                CompanionState.THINKING -> {
+                    // Right hand raised under chin / beard
+                    applyBoneRotation(rightArmEntity, rightArmRestMatrix, pitchDeg = -45f, yawDeg = -20f, rollDeg = 40f)
+                    applyBoneRotation(rightForeArmEntity, rightForeArmRestMatrix, pitchDeg = -80f, yawDeg = -15f, rollDeg = 30f)
+                }
+                CompanionState.CELEBRATING -> {
+                    // Both arms straight into the air cheering!
+                    val cheerPulse = sin(stateTimeSec * 7.5f) * 8f
+                    applyBoneRotation(rightArmEntity, rightArmRestMatrix, pitchDeg = -125f + cheerPulse, yawDeg = 15f, rollDeg = 60f)
+                    applyBoneRotation(rightForeArmEntity, rightForeArmRestMatrix, pitchDeg = -15f, yawDeg = 0f, rollDeg = 0f)
+
+                    applyBoneRotation(leftArmEntity, leftArmRestMatrix, pitchDeg = -125f + cheerPulse, yawDeg = -15f, rollDeg = -60f)
+                    applyBoneRotation(leftForeArmEntity, leftForeArmRestMatrix, pitchDeg = -15f, yawDeg = 0f, rollDeg = 0f)
+                }
+                else -> Unit
+            }
+
+            if (hasAnim || headEntity != 0 || rightArmEntity != 0 || leftArmEntity != 0) {
                 animator.updateBoneMatrices()
             }
 
