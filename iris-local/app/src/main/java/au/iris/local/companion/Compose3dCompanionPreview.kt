@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -298,6 +299,9 @@ fun Compose3dCompanionPreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val spec = IrisThemeCatalog.specFor(themeId, littleVikingAuroraNight)
+    var useFilamentSpike by remember { mutableStateOf(false) }
+    var filamentFallbackReason by remember { mutableStateOf<String?>(null) }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -323,23 +327,47 @@ fun Compose3dCompanionPreviewCard(
                 )
             }
 
-            Compose3dCompanionOrb(
-                themeSpec = spec,
-                companionState = companionState,
-                effectiveAnimationLevel = effectiveAnimationLevel,
-                isSpeaking = isSpeaking,
-                cartoonIntensity = cartoonIntensity,
-                size = 156.dp,
-            )
+            if (useFilamentSpike && filamentFallbackReason == null && effectiveAnimationLevel != AnimationLevel.OFF) {
+                FilamentCompanionSpikeHost(
+                    customGlbPackPath = config.customGlbPackPath,
+                    effectiveAnimationLevel = effectiveAnimationLevel,
+                    size = 156.dp,
+                    onFallbackTo2d = { reason ->
+                        filamentFallbackReason = reason
+                        useFilamentSpike = false
+                    },
+                )
+            } else {
+                Compose3dCompanionOrb(
+                    themeSpec = spec,
+                    companionState = companionState,
+                    effectiveAnimationLevel = effectiveAnimationLevel,
+                    isSpeaking = isSpeaking,
+                    cartoonIntensity = cartoonIntensity,
+                    size = 156.dp,
+                )
+            }
 
             Text(
-                text = "Drag to orbit · Tinted to ${spec.displayName}",
+                text = if (useFilamentSpike && filamentFallbackReason == null) {
+                    "Native Filament TextureView spike (idle clip + blink morph + gaze)"
+                } else {
+                    "Drag to orbit · Tinted to ${spec.displayName}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            filamentFallbackReason?.let { reason ->
+                Text(
+                    text = "Filament fallback to 2D: $reason",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             val glbNote = if (config.customGlbPackPath.isNullOrBlank()) {
-                "Slot for future .glb model pack (none loaded — using lightweight Compose 3D orb)"
+                "Slot for future .glb model pack (using bundled $DEFAULT_SPIKE_ASSET_PATH when Filament spike is active)"
             } else {
                 "Slot for future .glb model pack: ${config.customGlbPackPath}"
             }
@@ -348,6 +376,20 @@ fun Compose3dCompanionPreviewCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            OutlinedButton(
+                onClick = {
+                    filamentFallbackReason = null
+                    useFilamentSpike = !useFilamentSpike
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(
+                    if (useFilamentSpike) "Use Lightweight Compose Orb" else "Test Native Filament Spike (VA06)",
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

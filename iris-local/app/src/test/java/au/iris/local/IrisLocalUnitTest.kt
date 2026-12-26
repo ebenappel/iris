@@ -103,6 +103,13 @@ import au.iris.local.tools.LocalToolParser
 import au.iris.local.tools.MarkdownExporter
 import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.companion.Companion3dConfig
+import au.iris.local.companion.DEFAULT_SPIKE_ASSET_PATH
+import au.iris.local.companion.MAX_SPIKE_GAZE_PITCH_DEG
+import au.iris.local.companion.MAX_SPIKE_GAZE_YAW_DEG
+import au.iris.local.companion.SpikeGlbSource
+import au.iris.local.companion.clampSpikeGaze
+import au.iris.local.companion.computeSpikeBlinkWeight
+import au.iris.local.companion.resolveSpikeGlbSource
 import au.iris.local.companion.ShowMeHowGuide
 import au.iris.local.companion.canActivateCompanion3d
 import au.iris.local.companion.computeLipSyncOpenness
@@ -2271,5 +2278,33 @@ class IrisLocalUnitTest {
         assertTrue(decoded.companion3dConfig.experimentalNoticeAccepted)
         assertEquals("packs/companion/custom.glb", decoded.companion3dConfig.customGlbPackPath)
         assertEquals(220L, decoded.companion3dConfig.estimatedActiveRamMb)
+    }
+
+    @Test
+    fun filamentSpikeHelpersClampGazeBlinkAndResolveGlbSafely() {
+        val clamped = clampSpikeGaze(yawDeg = 99f, pitchDeg = -50f)
+        assertEquals(MAX_SPIKE_GAZE_YAW_DEG, clamped.yawDeg)
+        assertEquals(-MAX_SPIKE_GAZE_PITCH_DEG, clamped.pitchDeg)
+
+        val nonFinite = clampSpikeGaze(yawDeg = Float.NaN, pitchDeg = Float.POSITIVE_INFINITY)
+        assertEquals(0f, nonFinite.yawDeg)
+        assertEquals(0f, nonFinite.pitchDeg)
+
+        assertEquals(0f, computeSpikeBlinkWeight(4.05f, animationsEnabled = false))
+        assertEquals(0f, computeSpikeBlinkWeight(1.0f, animationsEnabled = true))
+        assertTrue(computeSpikeBlinkWeight(4.075f, animationsEnabled = true) > 0.8f)
+
+        assertEquals(
+            SpikeGlbSource.BundledAsset(DEFAULT_SPIKE_ASSET_PATH),
+            resolveSpikeGlbSource(null),
+        )
+        assertEquals(
+            SpikeGlbSource.BundledAsset(DEFAULT_SPIKE_ASSET_PATH),
+            resolveSpikeGlbSource("not-a-glb.txt"),
+        )
+        assertEquals(
+            SpikeGlbSource.LocalFile("/sdcard/viking.glb"),
+            resolveSpikeGlbSource(" /sdcard/viking.glb "),
+        )
     }
 }
