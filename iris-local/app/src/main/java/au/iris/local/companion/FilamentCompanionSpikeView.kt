@@ -42,9 +42,11 @@ import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
-const val DEFAULT_SPIKE_ASSET_PATH = "companion_spike_test.glb"
+const val DEFAULT_SPIKE_ASSET_PATH = "viking_companion.glb"
 const val MAX_SPIKE_GAZE_YAW_DEG = 18f
 const val MAX_SPIKE_GAZE_PITCH_DEG = 12f
 
@@ -81,6 +83,22 @@ fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean): 
     val phase = (cycle - 3.95f) / 0.25f // 0..1
     val tri = 1f - abs(phase * 2f - 1f)
     return tri.coerceIn(0f, 1f)
+}
+
+/**
+ * Deterministic periodic speech simulation curve (0f = closed, ~0.45f = open)
+ * so jawOpen articulates gently during VB01 verification.
+ * Returns 0f when animations are disabled.
+ */
+fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean): Float {
+    if (!animationsEnabled || !elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
+    val cycle = elapsedSeconds % 6.0f
+    if (cycle < 1.2f || cycle > 3.6f) return 0f
+    val phase = cycle - 1.2f // 0..2.4s active speech window
+    val syllable = sin(phase * 9.0f) * 0.5f + 0.5f
+    val syllable2 = sin(phase * 5.3f + 0.8f) * 0.5f + 0.5f
+    val envelope = sin((phase / 2.4f) * PI.toFloat()).coerceIn(0f, 1f)
+    return (0.45f * envelope * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
 }
 
 /**
@@ -245,10 +263,17 @@ private class FilamentSpikeController(
     private var resourceLoader: ResourceLoader? = null
     private var asset: FilamentAsset? = null
 
+    private data class MorphTargetBinding(
+        val entity: Int,
+        val count: Int,
+        val blinkLeftIndex: Int,
+        val blinkRightIndex: Int,
+        val jawOpenIndex: Int,
+    )
+
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
-    private var blinkMorphIndex: Int = -1
-    private var morphCount: Int = 0
+    private val morphBindings = mutableListOf<MorphTargetBinding>()
 
     private var animationsEnabled: Boolean = true
     private var running: Boolean = false
@@ -332,9 +357,21 @@ private class FilamentSpikeController(
                 }
                 val names = loaded.getMorphTargetNames(entity)
                 val count = names.size
-                if (count > 0 && morphCount == 0) {
-                    morphCount = count
-                    blinkMorphIndex = names.indexOfFirst { it == "eyeBlinkLeft" }
+                if (count > 0) {
+                    val blinkLeft = names.indexOfFirst { it == "eyeBlinkLeft" }
+                    val blinkRight = names.indexOfFirst { it == "eyeBlinkRight" }
+                    val jawOpen = names.indexOfFirst { it == "jawOpen" }
+                    if (blinkLeft >= 0 || blinkRight >= 0 || jawOpen >= 0) {
+                        morphBindings.add(
+                            MorphTargetBinding(
+                                entity = entity,
+                                count = count,
+                                blinkLeftIndex = blinkLeft,
+                                blinkRightIndex = blinkRight,
+                                jawOpenIndex = jawOpen,
+                            )
+                        )
+                    }
                 }
             }
 
@@ -444,16 +481,24 @@ private class FilamentSpikeController(
                 animator.updateBoneMatrices()
             }
 
-            if (morphCount > 0 && blinkMorphIndex in 0 until morphCount) {
-                val weights = FloatArray(morphCount)
-                weights[blinkMorphIndex] = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
+            if (morphBindings.isNotEmpty()) {
+                val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
+                val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled)
                 val rm = eng.renderableManager
-                for (entity in loaded.entities) {
-                    if (loaded.getMorphTargetNames(entity).size == morphCount) {
-                        val rInst = rm.getInstance(entity)
-                        if (rInst != 0) {
-                            rm.setMorphWeights(rInst, weights, 0)
+                for (binding in morphBindings) {
+                    val rInst = rm.getInstance(binding.entity)
+                    if (rInst != 0) {
+                        val weights = FloatArray(binding.count)
+                        if (binding.blinkLeftIndex in 0 until binding.count) {
+                            weights[binding.blinkLeftIndex] = blinkWeight
                         }
+                        if (binding.blinkRightIndex in 0 until binding.count) {
+                            weights[binding.blinkRightIndex] = blinkWeight
+                        }
+                        if (binding.jawOpenIndex in 0 until binding.count) {
+                            weights[binding.jawOpenIndex] = jawOpenWeight
+                        }
+                        rm.setMorphWeights(rInst, weights, 0)
                     }
                 }
             }
@@ -469,6 +514,7 @@ private class FilamentSpikeController(
         if (destroyed) return
         destroyed = true
         pause()
+        morphBindings.clear()
         uiHelper?.detach()
         uiHelper = null
 
