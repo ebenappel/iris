@@ -37,6 +37,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".spike"
+            versionNameSuffix = "-spike"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
