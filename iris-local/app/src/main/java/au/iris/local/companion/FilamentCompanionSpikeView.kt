@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -145,8 +146,14 @@ fun FilamentCompanionSpikeHost(
     var gazePitchDeg by remember { mutableFloatStateOf(0f) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(loadError) {
+        val err = loadError
+        if (err != null) {
+            onFallbackTo2d(err)
+        }
+    }
+
     if (loadError != null) {
-        onFallbackTo2d(loadError ?: "Filament unavailable")
         return
     }
 
@@ -186,6 +193,7 @@ fun FilamentCompanionSpikeHost(
                     isOpaque = false
                     setOnTouchListener { v, event ->
                         when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> true
                             MotionEvent.ACTION_MOVE -> {
                                 val nx = ((event.x / v.width.coerceAtLeast(1)) - 0.5f) * 2f
                                 val ny = ((event.y / v.height.coerceAtLeast(1)) - 0.5f) * 2f
@@ -195,9 +203,15 @@ fun FilamentCompanionSpikeHost(
                                 )
                                 gazeYawDeg = clamped.yawDeg
                                 gazePitchDeg = clamped.pitchDeg
-                                true
+                                false
                             }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            MotionEvent.ACTION_UP -> {
+                                gazeYawDeg = 0f
+                                gazePitchDeg = 0f
+                                v.performClick()
+                                false
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
                                 gazeYawDeg = 0f
                                 gazePitchDeg = 0f
                                 false
@@ -341,7 +355,7 @@ private class FilamentSpikeController(
                     override fun onNativeWindowChanged(surface: Surface) {
                         val e = engine ?: return
                         swapChain?.let { e.destroySwapChain(it) }
-                        swapChain = e.createSwapChain(surface)
+                        swapChain = e.createSwapChain(surface, this@apply.swapChainFlags)
                     }
 
                     override fun onDetachedFromSurface() {
@@ -395,24 +409,39 @@ private class FilamentSpikeController(
 
         asset?.let { loaded ->
             val animator = loaded.instance.animator
-            if (animationsEnabled && animator.animationCount > 0) {
+            val hasAnim = animationsEnabled && animator.animationCount > 0
+            if (hasAnim) {
                 val dur = animator.getAnimationDuration(0).coerceAtLeast(0.1f)
                 animator.applyAnimation(0, elapsedSec % dur)
-                animator.updateBoneMatrices()
             }
 
-            if (headEntity != 0 && headRestMatrix != null) {
+            if (headEntity != 0) {
                 val tm = eng.transformManager
                 val inst = tm.getInstance(headEntity)
                 if (inst != 0) {
+                    val basePose = FloatArray(16)
+                    if (hasAnim) {
+                        tm.getTransform(inst, basePose)
+                    } else {
+                        val rest = headRestMatrix
+                        if (rest != null) {
+                            System.arraycopy(rest, 0, basePose, 0, 16)
+                        } else {
+                            tm.getTransform(inst, basePose)
+                        }
+                    }
                     val rot = FloatArray(16)
                     val out = FloatArray(16)
                     Matrix.setIdentityM(rot, 0)
                     Matrix.rotateM(rot, 0, gazeYawDeg, 0f, 1f, 0f)
                     Matrix.rotateM(rot, 0, gazePitchDeg, 1f, 0f, 0f)
-                    Matrix.multiplyMM(out, 0, headRestMatrix, 0, rot, 0)
+                    Matrix.multiplyMM(out, 0, basePose, 0, rot, 0)
                     tm.setTransform(inst, out)
                 }
+            }
+
+            if (hasAnim || headEntity != 0) {
+                animator.updateBoneMatrices()
             }
 
             if (morphCount > 0 && blinkMorphIndex in 0 until morphCount) {
