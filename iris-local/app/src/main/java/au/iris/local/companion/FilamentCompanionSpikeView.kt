@@ -87,18 +87,15 @@ fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean): 
 
 /**
  * Deterministic periodic speech simulation curve (0f = closed, ~0.45f = open)
- * so jawOpen articulates gently during VB01 verification.
+ * active during TALKING state or simulation.
  * Returns 0f when animations are disabled.
  */
-fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean): Float {
+fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean, isSpeaking: Boolean): Float {
     if (!animationsEnabled || !elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
-    val cycle = elapsedSeconds % 6.0f
-    if (cycle < 1.2f || cycle > 3.6f) return 0f
-    val phase = cycle - 1.2f // 0..2.4s active speech window
-    val syllable = sin(phase * 9.0f) * 0.5f + 0.5f
-    val syllable2 = sin(phase * 5.3f + 0.8f) * 0.5f + 0.5f
-    val envelope = sin((phase / 2.4f) * PI.toFloat()).coerceIn(0f, 1f)
-    return (0.45f * envelope * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
+    if (!isSpeaking) return 0f
+    val syllable = sin(elapsedSeconds * 9.0f) * 0.5f + 0.5f
+    val syllable2 = sin(elapsedSeconds * 5.3f + 0.8f) * 0.5f + 0.5f
+    return (0.45f * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
 }
 
 /**
@@ -145,14 +142,15 @@ private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer?
 }
 
 /**
- * VA06 native Filament TextureView spike behind CompanionRenderer:
- * proves transparent Compose overlay, skeletal clip, blink morph, bounded gaze,
- * lifecycle pause/resume, clean resource disposal, and 2D fallback on error.
+ * Native Filament TextureView companion view with multi-clip animation support (VB02).
+ * Drives skeletal animations mapped to CompanionState, eye blinks, speech jawOpen, and touch gaze.
  */
 @Composable
 fun FilamentCompanionSpikeHost(
     customGlbPackPath: String?,
     effectiveAnimationLevel: AnimationLevel,
+    companionState: CompanionState = CompanionState.IDLE,
+    isSpeaking: Boolean = false,
     size: Dp,
     onFallbackTo2d: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -201,6 +199,7 @@ fun FilamentCompanionSpikeHost(
         }
     }
 
+    controller.setCompanionState(companionState, isSpeaking)
     controller.setGaze(gazeYawDeg, gazePitchDeg)
 
     Box(modifier = modifier.size(size)) {
@@ -274,7 +273,10 @@ private class FilamentSpikeController(
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
     private val morphBindings = mutableListOf<MorphTargetBinding>()
+    private val animationNameToIndex = mutableMapOf<String, Int>()
 
+    private var currentCompanionState: CompanionState = CompanionState.IDLE
+    private var isSpeakingActive: Boolean = false
     private var animationsEnabled: Boolean = true
     private var running: Boolean = false
     private var destroyed: Boolean = false
@@ -286,6 +288,11 @@ private class FilamentSpikeController(
 
     fun setAnimationsEnabled(enabled: Boolean) {
         animationsEnabled = enabled
+    }
+
+    fun setCompanionState(state: CompanionState, speaking: Boolean) {
+        currentCompanionState = state
+        isSpeakingActive = speaking || state == CompanionState.TALKING
     }
 
     fun setGaze(yawDeg: Float, pitchDeg: Float) {
@@ -344,7 +351,15 @@ private class FilamentSpikeController(
                 0.0, 1.0, 0.0,
             )
 
-            // Discover Head node and eyeBlinkLeft morph target
+            // Discover animation clips by name
+            val animator = loaded.instance.animator
+            animationNameToIndex.clear()
+            for (i in 0 until animator.animationCount) {
+                val name = animator.getAnimationName(i)
+                animationNameToIndex[name.lowercase()] = i
+            }
+
+            // Discover Head node and facial morph targets
             val tm = eng.transformManager
             for (entity in loaded.entities) {
                 val name = loaded.getName(entity)
@@ -430,6 +445,18 @@ private class FilamentSpikeController(
         choreographer.removeFrameCallback(this)
     }
 
+    private fun resolveAnimationIndex(state: CompanionState): Int {
+        val preferredName = when (state) {
+            CompanionState.IDLE -> "idle"
+            CompanionState.LISTENING -> "listen"
+            CompanionState.THINKING -> "think"
+            CompanionState.TALKING -> "talk"
+            CompanionState.CELEBRATING -> "celebrate"
+            CompanionState.SLEEPY -> "sleep"
+        }
+        return animationNameToIndex[preferredName] ?: animationNameToIndex["idle"] ?: 0
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
         if (!running || destroyed) return
         choreographer.postFrameCallback(this)
@@ -448,8 +475,9 @@ private class FilamentSpikeController(
             val animator = loaded.instance.animator
             val hasAnim = animationsEnabled && animator.animationCount > 0
             if (hasAnim) {
-                val dur = animator.getAnimationDuration(0).coerceAtLeast(0.1f)
-                animator.applyAnimation(0, elapsedSec % dur)
+                val animIndex = resolveAnimationIndex(currentCompanionState).coerceIn(0, animator.animationCount - 1)
+                val dur = animator.getAnimationDuration(animIndex).coerceAtLeast(0.1f)
+                animator.applyAnimation(animIndex, elapsedSec % dur)
             }
 
             if (headEntity != 0) {
@@ -483,7 +511,7 @@ private class FilamentSpikeController(
 
             if (morphBindings.isNotEmpty()) {
                 val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
-                val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled)
+                val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
                 val rm = eng.renderableManager
                 for (binding in morphBindings) {
                     val rInst = rm.getInstance(binding.entity)

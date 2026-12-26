@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import au.iris.local.ui.theme.IrisThemedSecondaryButton as OutlinedButton
 import androidx.compose.material3.Surface
@@ -286,6 +290,7 @@ fun Compose3dCompanionOrb(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Compose3dCompanionPreviewCard(
     themeId: IrisThemeId,
@@ -301,6 +306,7 @@ fun Compose3dCompanionPreviewCard(
     val spec = IrisThemeCatalog.specFor(themeId, littleVikingAuroraNight)
     var useFilamentSpike by remember { mutableStateOf(false) }
     var filamentFallbackReason by remember { mutableStateOf<String?>(null) }
+    var previewState by remember { mutableStateOf(companionState) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -331,6 +337,8 @@ fun Compose3dCompanionPreviewCard(
                 FilamentCompanionSpikeHost(
                     customGlbPackPath = config.customGlbPackPath,
                     effectiveAnimationLevel = effectiveAnimationLevel,
+                    companionState = previewState,
+                    isSpeaking = isSpeaking || previewState == CompanionState.TALKING,
                     size = 156.dp,
                     onFallbackTo2d = { reason ->
                         filamentFallbackReason = reason
@@ -340,9 +348,9 @@ fun Compose3dCompanionPreviewCard(
             } else {
                 Compose3dCompanionOrb(
                     themeSpec = spec,
-                    companionState = companionState,
+                    companionState = previewState,
                     effectiveAnimationLevel = effectiveAnimationLevel,
-                    isSpeaking = isSpeaking,
+                    isSpeaking = isSpeaking || previewState == CompanionState.TALKING,
                     cartoonIntensity = cartoonIntensity,
                     size = 156.dp,
                 )
@@ -350,13 +358,34 @@ fun Compose3dCompanionPreviewCard(
 
             Text(
                 text = if (useFilamentSpike && filamentFallbackReason == null) {
-                    "Native Filament TextureView spike (idle clip + blink morph + gaze)"
+                    "Native Filament (${previewState.name.lowercase()} clip + blink + gaze)"
                 } else {
                     "Drag to orbit · Tinted to ${spec.displayName}"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            // State selector chips for testing VB02 animations
+            if (useFilamentSpike && filamentFallbackReason == null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CompanionState.entries.forEach { state ->
+                        FilterChip(
+                            selected = previewState == state,
+                            onClick = { previewState = state },
+                            label = { Text(state.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        )
+                    }
+                }
+            }
 
             filamentFallbackReason?.let { reason ->
                 Text(
