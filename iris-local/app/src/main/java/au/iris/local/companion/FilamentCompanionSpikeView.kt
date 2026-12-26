@@ -44,6 +44,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 const val DEFAULT_SPIKE_ASSET_PATH = "viking_companion.glb"
@@ -73,11 +74,13 @@ fun clampSpikeGaze(yawDeg: Float, pitchDeg: Float): SpikeGaze {
 }
 
 /**
- * Deterministic scheduled blink curve (0f = open, 1f = closed) for VA06 morph verification.
- * Returns 0f when animations are disabled.
+ * Scheduled eye blink weight (0f = open, 1f = closed).
+ * During SLEEPY state, eyes stay fully closed (1f).
  */
-fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean): Float {
-    if (!animationsEnabled || !elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
+fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean, isSleepy: Boolean): Float {
+    if (!animationsEnabled) return 0f
+    if (isSleepy) return 1f
+    if (!elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
     val cycle = elapsedSeconds % 4.2f
     if (cycle < 3.95f) return 0f
     val phase = (cycle - 3.95f) / 0.25f // 0..1
@@ -86,9 +89,7 @@ fun computeSpikeBlinkWeight(elapsedSeconds: Float, animationsEnabled: Boolean): 
 }
 
 /**
- * Deterministic periodic speech simulation curve (0f = closed, ~0.45f = open)
- * active during TALKING state or simulation.
- * Returns 0f when animations are disabled.
+ * Periodic speech simulation curve active during TALKING state.
  */
 fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean, isSpeaking: Boolean): Float {
     if (!animationsEnabled || !elapsedSeconds.isFinite() || elapsedSeconds < 0f) return 0f
@@ -98,9 +99,6 @@ fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean,
     return (0.45f * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
 }
 
-/**
- * Resolves either a validated local .glb file path or the bundled redistributable test asset.
- */
 fun resolveSpikeGlbSource(customGlbPackPath: String?): SpikeGlbSource {
     val trimmed = customGlbPackPath?.trim().orEmpty()
     if (trimmed.isNotEmpty() && trimmed.endsWith(".glb", ignoreCase = true)) {
@@ -142,8 +140,9 @@ private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer?
 }
 
 /**
- * Native Filament TextureView companion view with multi-clip animation support (VB02).
- * Drives skeletal animations mapped to CompanionState, eye blinks, speech jawOpen, and touch gaze.
+ * Native Filament TextureView companion view with expressive multi-clip animations (VB02).
+ * Drives skeletal animations, distinct procedural posture offsets per state,
+ * eyelid blinks (closed when sleepy), speech jawOpen, and interactive touch gaze.
  */
 @Composable
 fun FilamentCompanionSpikeHost(
@@ -272,11 +271,13 @@ private class FilamentSpikeController(
 
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
+    private var rootRestMatrix: FloatArray? = null
     private val morphBindings = mutableListOf<MorphTargetBinding>()
     private val animationNameToIndex = mutableMapOf<String, Int>()
 
     private var currentCompanionState: CompanionState = CompanionState.IDLE
     private var isSpeakingActive: Boolean = false
+    private var stateStartTimeSec: Float = 0f
     private var animationsEnabled: Boolean = true
     private var running: Boolean = false
     private var destroyed: Boolean = false
@@ -291,7 +292,12 @@ private class FilamentSpikeController(
     }
 
     fun setCompanionState(state: CompanionState, speaking: Boolean) {
-        currentCompanionState = state
+        if (currentCompanionState != state) {
+            currentCompanionState = state
+            // Reset state-local timer for crisp clip entry
+            val nowSec = if (startTimeNs > 0L) (System.nanoTime() - startTimeNs) / 1_000_000_000f else 0f
+            stateStartTimeSec = nowSec
+        }
         isSpeakingActive = speaking || state == CompanionState.TALKING
     }
 
@@ -359,8 +365,14 @@ private class FilamentSpikeController(
                 animationNameToIndex[name.lowercase()] = i
             }
 
-            // Discover Head node and facial morph targets
+            // Save root transform
             val tm = eng.transformManager
+            val rootInst = tm.getInstance(loaded.root)
+            if (rootInst != 0) {
+                rootRestMatrix = FloatArray(16).also { tm.getTransform(rootInst, it) }
+            }
+
+            // Discover Head node and facial morph targets
             for (entity in loaded.entities) {
                 val name = loaded.getName(entity)
                 if (name == "Head" && headEntity == 0) {
@@ -470,18 +482,64 @@ private class FilamentSpikeController(
 
         if (startTimeNs == 0L) startTimeNs = frameTimeNanos
         val elapsedSec = ((frameTimeNanos - startTimeNs) / 1_000_000_000.0).toFloat()
+        val stateTimeSec = (elapsedSec - stateStartTimeSec).coerceAtLeast(0f)
 
         asset?.let { loaded ->
             val animator = loaded.instance.animator
+            val tm = eng.transformManager
             val hasAnim = animationsEnabled && animator.animationCount > 0
             if (hasAnim) {
                 val animIndex = resolveAnimationIndex(currentCompanionState).coerceIn(0, animator.animationCount - 1)
                 val dur = animator.getAnimationDuration(animIndex).coerceAtLeast(0.1f)
-                animator.applyAnimation(animIndex, elapsedSec % dur)
+                animator.applyAnimation(animIndex, stateTimeSec % dur)
             }
 
+            // Expressive procedural whole-body posture and cadence
+            val rootInst = tm.getInstance(loaded.root)
+            val baseRoot = rootRestMatrix
+            if (rootInst != 0 && baseRoot != null) {
+                val bodyOut = FloatArray(16)
+                val bodyMod = FloatArray(16)
+                Matrix.setIdentityM(bodyMod, 0)
+                when (currentCompanionState) {
+                    CompanionState.CELEBRATING -> {
+                        // Joyful rhythmic celebratory hop/bounce
+                        val hop = abs(sin(stateTimeSec * 4.8f)) * 0.045f
+                        val sway = sin(stateTimeSec * 2.4f) * 4f
+                        Matrix.translateM(bodyMod, 0, 0f, hop, 0f)
+                        Matrix.rotateM(bodyMod, 0, sway, 0f, 0f, 1f)
+                    }
+                    CompanionState.LISTENING -> {
+                        // Attentive forward posture lean towards user
+                        Matrix.rotateM(bodyMod, 0, 4.5f, 1f, 0f, 0f)
+                    }
+                    CompanionState.THINKING -> {
+                        // Contemplative slight weight shift
+                        val sway = sin(stateTimeSec * 1.5f) * 2.5f
+                        Matrix.rotateM(bodyMod, 0, sway, 0f, 1f, 0f)
+                    }
+                    CompanionState.SLEEPY -> {
+                        // Deep relaxed breathing sag
+                        val breath = sin(stateTimeSec * 1.8f) * 0.015f
+                        Matrix.translateM(bodyMod, 0, 0f, breath - 0.01f, 0f)
+                    }
+                    CompanionState.TALKING -> {
+                        // Conversational torso accent
+                        val bob = sin(stateTimeSec * 6.5f) * 0.012f
+                        Matrix.translateM(bodyMod, 0, 0f, bob, 0f)
+                    }
+                    CompanionState.IDLE -> {
+                        // Gentle resting breath
+                        val breath = sin(stateTimeSec * 2.0f) * 0.008f
+                        Matrix.translateM(bodyMod, 0, 0f, breath, 0f)
+                    }
+                }
+                Matrix.multiplyMM(bodyOut, 0, baseRoot, 0, bodyMod, 0)
+                tm.setTransform(rootInst, bodyOut)
+            }
+
+            // Expressive procedural head tilt and nod offsets combined with touch gaze
             if (headEntity != 0) {
-                val tm = eng.transformManager
                 val inst = tm.getInstance(headEntity)
                 if (inst != 0) {
                     val basePose = FloatArray(16)
@@ -495,11 +553,53 @@ private class FilamentSpikeController(
                             tm.getTransform(inst, basePose)
                         }
                     }
+
+                    // Compute distinct procedural head angles per state
+                    var statePitch = 0f
+                    var stateYaw = 0f
+                    var stateRoll = 0f
+
+                    when (currentCompanionState) {
+                        CompanionState.LISTENING -> {
+                            // Clear attentive ear-cock and chin forward tilt
+                            statePitch = 12f
+                            stateYaw = 7f
+                            stateRoll = 9f
+                        }
+                        CompanionState.THINKING -> {
+                            // Clear gaze upward and to the side
+                            statePitch = -15f
+                            stateYaw = -14f
+                            stateRoll = -6f
+                        }
+                        CompanionState.SLEEPY -> {
+                            // Head drooped heavily forward fast asleep
+                            statePitch = 24f
+                            stateRoll = 8f
+                        }
+                        CompanionState.TALKING -> {
+                            // Conversational speech nodding
+                            statePitch = sin(stateTimeSec * 7.0f) * 6.0f
+                            stateYaw = cos(stateTimeSec * 3.5f) * 4.0f
+                        }
+                        CompanionState.CELEBRATING -> {
+                            // Excited head nod
+                            statePitch = sin(stateTimeSec * 9.0f) * 7.0f
+                            stateRoll = sin(stateTimeSec * 4.5f) * 5.0f
+                        }
+                        CompanionState.IDLE -> {
+                            statePitch = 0f
+                            stateYaw = 0f
+                            stateRoll = 0f
+                        }
+                    }
+
                     val rot = FloatArray(16)
                     val out = FloatArray(16)
                     Matrix.setIdentityM(rot, 0)
-                    Matrix.rotateM(rot, 0, gazeYawDeg, 0f, 1f, 0f)
-                    Matrix.rotateM(rot, 0, gazePitchDeg, 1f, 0f, 0f)
+                    Matrix.rotateM(rot, 0, gazeYawDeg + stateYaw, 0f, 1f, 0f)
+                    Matrix.rotateM(rot, 0, gazePitchDeg + statePitch, 1f, 0f, 0f)
+                    Matrix.rotateM(rot, 0, stateRoll, 0f, 0f, 1f)
                     Matrix.multiplyMM(out, 0, basePose, 0, rot, 0)
                     tm.setTransform(inst, out)
                 }
@@ -510,7 +610,8 @@ private class FilamentSpikeController(
             }
 
             if (morphBindings.isNotEmpty()) {
-                val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
+                val isSleepy = currentCompanionState == CompanionState.SLEEPY
+                val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled, isSleepy)
                 val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
                 val rm = eng.renderableManager
                 for (binding in morphBindings) {
