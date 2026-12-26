@@ -3,7 +3,7 @@ name: Spike Test Debug APK
 on:
   push:
     branches:
-      - feat/viking-va06-filament-spike
+      - 'feat/viking-*'
 
 permissions:
   contents: read
