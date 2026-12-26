@@ -280,7 +280,7 @@ private class FilamentSpikeController(
 
             rend.clearOptions = Renderer.ClearOptions().apply {
                 clear = true
-                clearColor = floatArrayOf(0f, 0f, 0f, 0f)
+                clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
             }
             vw.blendMode = View.BlendMode.TRANSLUCENT
             vw.scene = scn
@@ -330,10 +330,10 @@ private class FilamentSpikeController(
                         headRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
                     }
                 }
-                val count = loaded.getMorphTargetCount(entity)
+                val names = loaded.getMorphTargetNames(entity)
+                val count = names.size
                 if (count > 0 && morphCount == 0) {
                     morphCount = count
-                    val names = loaded.getMorphTargetNames(entity)
                     blinkMorphIndex = names.indexOfFirst { it == "eyeBlinkLeft" }
                 }
             }
@@ -447,9 +447,13 @@ private class FilamentSpikeController(
             if (morphCount > 0 && blinkMorphIndex in 0 until morphCount) {
                 val weights = FloatArray(morphCount)
                 weights[blinkMorphIndex] = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
+                val rm = eng.renderableManager
                 for (entity in loaded.entities) {
-                    if (loaded.getMorphTargetCount(entity) == morphCount) {
-                        loaded.instance.setMorphWeights(entity, weights, 0)
+                    if (loaded.getMorphTargetNames(entity).size == morphCount) {
+                        val rInst = rm.getInstance(entity)
+                        if (rInst != 0) {
+                            rm.setMorphWeights(rInst, weights, 0)
+                        }
                     }
                 }
             }
