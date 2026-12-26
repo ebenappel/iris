@@ -1,14 +1,19 @@
 package au.iris.local.companion
 
+import android.app.ActivityManager
 import android.content.Context
 import android.opengl.Matrix
+import android.os.Debug
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,9 +22,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -41,18 +51,45 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
-import kotlin.math.PI
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 const val DEFAULT_SPIKE_ASSET_PATH = "viking_companion.glb"
 const val MAX_SPIKE_GAZE_YAW_DEG = 18f
 const val MAX_SPIKE_GAZE_PITCH_DEG = 12f
 
+private const val NS_PER_SEC = 1_000_000_000L
+private const val FRAME_SKIP_TOLERANCE_NS = 2_000_000L
+private const val IDLE_FRAME_INTERVAL_NS = NS_PER_SEC / 30L
+private const val SLEEP_FRAME_INTERVAL_NS = NS_PER_SEC / 15L
+private const val BYTES_PER_MB = 1024L * 1024L
+
 data class SpikeGaze(
     val yawDeg: Float,
     val pitchDeg: Float,
+)
+
+/**
+ * Developer-only memory and performance snapshot shown on the spike preview card.
+ * Values of -1 mean the figure was unavailable on this device.
+ */
+data class SpikeDiagnostics(
+    val totalRamMb: Long,
+    val availRamMb: Long,
+    val pssMb: Long,
+    val nativePssMb: Long,
+    val nativeHeapMb: Long,
+    val graphicsMb: Long,
+    val loadTimeMs: Long,
+    val fps: Float,
 )
 
 sealed interface SpikeGlbSource {
@@ -125,25 +162,91 @@ private object FilamentInitGuard {
     }
 }
 
-private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer? {
-    val bytes = when (source) {
-        is SpikeGlbSource.BundledAsset -> context.assets.open(source.assetName).use { it.readBytes() }
-        is SpikeGlbSource.LocalFile -> {
-            val f = File(source.path)
-            if (!f.exists() || !f.isFile || f.length() < 12L) return null
-            f.readBytes()
-        }
+private fun assetLengthOrUnknown(context: Context, assetName: String): Long =
+    try {
+        context.assets.openFd(assetName).use { it.length }
+    } catch (_: IOException) {
+        -1L
     }
-    if (bytes.size < 12) return null
-    val buf = ByteBuffer.allocateDirect(bytes.size)
-    buf.put(bytes)
+
+/**
+ * Streams into a single direct buffer in 64 KB chunks. No whole-file byte[] is created,
+ * so the 12.7 MB model is held once instead of twice during load.
+ */
+private fun readStreamToDirectBuffer(stream: InputStream, sizeHint: Long): ByteBuffer {
+    val initial = if (sizeHint in 12L..Int.MAX_VALUE.toLong()) sizeHint.toInt() else 16 * 1024 * 1024
+    var buf = ByteBuffer.allocateDirect(initial)
+    val chunk = ByteArray(64 * 1024)
+    while (true) {
+        val n = stream.read(chunk)
+        if (n < 0) break
+        if (buf.remaining() < n) {
+            val bigger = ByteBuffer.allocateDirect(maxOf(buf.capacity() * 2, buf.position() + n))
+            buf.flip()
+            bigger.put(buf)
+            buf = bigger
+        }
+        buf.put(chunk, 0, n)
+    }
     buf.flip()
     return buf
+}
+
+private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer? {
+    val buf = when (source) {
+        is SpikeGlbSource.BundledAsset -> {
+            val hint = assetLengthOrUnknown(context, source.assetName)
+            context.assets.open(source.assetName).use { readStreamToDirectBuffer(it, hint) }
+        }
+        is SpikeGlbSource.LocalFile -> {
+            val f = File(source.path)
+            if (!f.exists() || !f.isFile || f.length() < 12L || f.length() > Int.MAX_VALUE.toLong()) return null
+            FileInputStream(f).use { fis ->
+                val direct = ByteBuffer.allocateDirect(f.length().toInt())
+                val ch = fis.channel
+                while (direct.hasRemaining()) {
+                    if (ch.read(direct) < 0) break
+                }
+                direct.flip()
+                direct
+            }
+        }
+    }
+    return if (buf.remaining() < 12) null else buf
+}
+
+private fun sampleSpikeDiagnostics(am: ActivityManager, controller: FilamentSpikeController): SpikeDiagnostics {
+    val mi = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mi)
+    val dbg = Debug.MemoryInfo()
+    Debug.getMemoryInfo(dbg)
+    val graphicsKb = dbg.getMemoryStat("summary.graphics")?.toLongOrNull() ?: -1L
+    return SpikeDiagnostics(
+        totalRamMb = mi.totalMem / BYTES_PER_MB,
+        availRamMb = mi.availMem / BYTES_PER_MB,
+        pssMb = dbg.totalPss / 1024L,
+        nativePssMb = dbg.nativePss / 1024L,
+        nativeHeapMb = Debug.getNativeHeapAllocatedSize() / BYTES_PER_MB,
+        graphicsMb = if (graphicsKb >= 0L) graphicsKb / 1024L else -1L,
+        loadTimeMs = controller.loadTimeMs,
+        fps = controller.currentFps,
+    )
+}
+
+private fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
+    val graphics = if (d.graphicsMb >= 0L) "${d.graphicsMb} MB" else "n/a"
+    val load = if (d.loadTimeMs > 0L) "${d.loadTimeMs} ms" else "loading"
+    return String.format(
+        Locale.US,
+        "Device RAM %d MB, free %d MB\nIris PSS %d MB, native %d MB\nNative heap %d MB, graphics %s\nViking load %s, %.0f FPS",
+        d.totalRamMb, d.availRamMb, d.pssMb, d.nativePssMb, d.nativeHeapMb, graphics, load, d.fps,
+    )
 }
 
 /**
  * Native Filament TextureView companion view with multi-clip animation support (VB02).
  * Drives skeletal animations mapped to CompanionState, eye blinks, speech jawOpen, and touch gaze.
+ * Set showDiagnostics to overlay a developer memory and FPS panel (spike builds only).
  */
 @Composable
 fun FilamentCompanionSpikeHost(
@@ -154,6 +257,7 @@ fun FilamentCompanionSpikeHost(
     size: Dp,
     onFallbackTo2d: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showDiagnostics: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -161,6 +265,7 @@ fun FilamentCompanionSpikeHost(
     var gazeYawDeg by remember { mutableFloatStateOf(0f) }
     var gazePitchDeg by remember { mutableFloatStateOf(0f) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var diagnostics by remember { mutableStateOf<SpikeDiagnostics?>(null) }
 
     LaunchedEffect(loadError) {
         val err = loadError
@@ -179,6 +284,18 @@ fun FilamentCompanionSpikeHost(
             source = resolveSpikeGlbSource(customGlbPackPath),
             onError = { msg -> loadError = msg },
         )
+    }
+
+    LaunchedEffect(controller, showDiagnostics) {
+        if (!showDiagnostics) {
+            diagnostics = null
+            return@LaunchedEffect
+        }
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        while (true) {
+            diagnostics = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
+            delay(1000L)
+        }
     }
 
     DisposableEffect(controller, animationsEnabled, lifecycleOwner) {
@@ -240,6 +357,16 @@ fun FilamentCompanionSpikeHost(
                 }
             },
         )
+        diagnostics?.let { d ->
+            BasicText(
+                text = formatSpikeDiagnostics(d),
+                style = TextStyle(color = Color.White, fontSize = 9.sp, lineHeight = 11.sp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .background(Color(0xCC000000))
+                    .padding(4.dp),
+            )
+        }
     }
 }
 
@@ -262,18 +389,28 @@ private class FilamentSpikeController(
     private var resourceLoader: ResourceLoader? = null
     private var asset: FilamentAsset? = null
 
-    private data class MorphTargetBinding(
+    private class MorphTargetBinding(
         val entity: Int,
         val count: Int,
         val blinkLeftIndex: Int,
         val blinkRightIndex: Int,
         val jawOpenIndex: Int,
-    )
+    ) {
+        val weights = FloatArray(count)
+    }
 
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
     private val morphBindings = mutableListOf<MorphTargetBinding>()
     private val animationNameToIndex = mutableMapOf<String, Int>()
+
+    private val poseMatrix = FloatArray(16)
+    private val yawMatrix = FloatArray(16)
+    private val pitchMatrix = FloatArray(16)
+    private val gazeMatrix = FloatArray(16)
+    private val outMatrix = FloatArray(16)
+    private var lastBlinkWeight = -1f
+    private var lastJawWeight = -1f
 
     private var currentCompanionState: CompanionState = CompanionState.IDLE
     private var isSpeakingActive: Boolean = false
@@ -283,6 +420,18 @@ private class FilamentSpikeController(
     private var startTimeNs: Long = 0L
     private var gazeYawDeg: Float = 0f
     private var gazePitchDeg: Float = 0f
+
+    private var lastRenderNs: Long = 0L
+    private var fpsWindowStartNs: Long = 0L
+    private var fpsFrames: Int = 0
+
+    @Volatile
+    var loadTimeMs: Long = 0L
+        private set
+
+    @Volatile
+    var currentFps: Float = 0f
+        private set
 
     private val choreographer = Choreographer.getInstance()
 
@@ -303,6 +452,7 @@ private class FilamentSpikeController(
     fun attachTextureView(textureView: TextureView) {
         if (destroyed) return
         try {
+            val loadStartNs = System.nanoTime()
             FilamentInitGuard.ensureInitialized()
             val eng = Engine.create()
             val rend = eng.createRenderer()
@@ -400,6 +550,7 @@ private class FilamentSpikeController(
             assetLoader = loader
             resourceLoader = resLoader
             asset = loaded
+            loadTimeMs = (System.nanoTime() - loadStartNs) / 1_000_000L
 
             val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
                 isOpaque = false
@@ -437,6 +588,9 @@ private class FilamentSpikeController(
     fun resume() {
         if (destroyed || running) return
         running = true
+        lastRenderNs = 0L
+        fpsWindowStartNs = 0L
+        fpsFrames = 0
         choreographer.postFrameCallback(this)
     }
 
@@ -457,6 +611,30 @@ private class FilamentSpikeController(
         return animationNameToIndex[preferredName] ?: animationNameToIndex["idle"] ?: 0
     }
 
+    /** 0 means render at full display rate. Calm states render slower to save battery and GPU memory traffic. */
+    private fun minFrameIntervalNs(): Long {
+        if (gazeYawDeg != 0f || gazePitchDeg != 0f) return 0L
+        if (isSpeakingActive) return 0L
+        if (!animationsEnabled) return SLEEP_FRAME_INTERVAL_NS
+        return when (currentCompanionState) {
+            CompanionState.SLEEPY -> SLEEP_FRAME_INTERVAL_NS
+            CompanionState.IDLE -> IDLE_FRAME_INTERVAL_NS
+            else -> 0L
+        }
+    }
+
+    private fun recordRenderedFrame(frameTimeNanos: Long) {
+        lastRenderNs = frameTimeNanos
+        if (fpsWindowStartNs == 0L) fpsWindowStartNs = frameTimeNanos
+        fpsFrames++
+        val elapsed = frameTimeNanos - fpsWindowStartNs
+        if (elapsed >= NS_PER_SEC) {
+            currentFps = fpsFrames * NS_PER_SEC.toFloat() / elapsed.toFloat()
+            fpsFrames = 0
+            fpsWindowStartNs = frameTimeNanos
+        }
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
         if (!running || destroyed) return
         choreographer.postFrameCallback(this)
@@ -467,6 +645,13 @@ private class FilamentSpikeController(
         val vw = view ?: return
         val eng = engine ?: return
         if (!helper.isReadyToRender) return
+
+        val minInterval = minFrameIntervalNs()
+        if (minInterval > 0L && lastRenderNs != 0L &&
+            frameTimeNanos - lastRenderNs < minInterval - FRAME_SKIP_TOLERANCE_NS
+        ) {
+            return
+        }
 
         if (startTimeNs == 0L) startTimeNs = frameTimeNanos
         val elapsedSec = ((frameTimeNanos - startTimeNs) / 1_000_000_000.0).toFloat()
@@ -484,24 +669,21 @@ private class FilamentSpikeController(
                 val tm = eng.transformManager
                 val inst = tm.getInstance(headEntity)
                 if (inst != 0) {
-                    val basePose = FloatArray(16)
                     if (hasAnim) {
-                        tm.getTransform(inst, basePose)
+                        tm.getTransform(inst, poseMatrix)
                     } else {
                         val rest = headRestMatrix
                         if (rest != null) {
-                            System.arraycopy(rest, 0, basePose, 0, 16)
+                            System.arraycopy(rest, 0, poseMatrix, 0, 16)
                         } else {
-                            tm.getTransform(inst, basePose)
+                            tm.getTransform(inst, poseMatrix)
                         }
                     }
-                    val rot = FloatArray(16)
-                    val out = FloatArray(16)
-                    Matrix.setIdentityM(rot, 0)
-                    Matrix.rotateM(rot, 0, gazeYawDeg, 0f, 1f, 0f)
-                    Matrix.rotateM(rot, 0, gazePitchDeg, 1f, 0f, 0f)
-                    Matrix.multiplyMM(out, 0, basePose, 0, rot, 0)
-                    tm.setTransform(inst, out)
+                    Matrix.setRotateM(yawMatrix, 0, gazeYawDeg, 0f, 1f, 0f)
+                    Matrix.setRotateM(pitchMatrix, 0, gazePitchDeg, 1f, 0f, 0f)
+                    Matrix.multiplyMM(gazeMatrix, 0, yawMatrix, 0, pitchMatrix, 0)
+                    Matrix.multiplyMM(outMatrix, 0, poseMatrix, 0, gazeMatrix, 0)
+                    tm.setTransform(inst, outMatrix)
                 }
             }
 
@@ -512,21 +694,25 @@ private class FilamentSpikeController(
             if (morphBindings.isNotEmpty()) {
                 val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
                 val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
-                val rm = eng.renderableManager
-                for (binding in morphBindings) {
-                    val rInst = rm.getInstance(binding.entity)
-                    if (rInst != 0) {
-                        val weights = FloatArray(binding.count)
-                        if (binding.blinkLeftIndex in 0 until binding.count) {
-                            weights[binding.blinkLeftIndex] = blinkWeight
+                if (blinkWeight != lastBlinkWeight || jawOpenWeight != lastJawWeight) {
+                    lastBlinkWeight = blinkWeight
+                    lastJawWeight = jawOpenWeight
+                    val rm = eng.renderableManager
+                    for (binding in morphBindings) {
+                        val rInst = rm.getInstance(binding.entity)
+                        if (rInst != 0) {
+                            val weights = binding.weights
+                            if (binding.blinkLeftIndex in 0 until binding.count) {
+                                weights[binding.blinkLeftIndex] = blinkWeight
+                            }
+                            if (binding.blinkRightIndex in 0 until binding.count) {
+                                weights[binding.blinkRightIndex] = blinkWeight
+                            }
+                            if (binding.jawOpenIndex in 0 until binding.count) {
+                                weights[binding.jawOpenIndex] = jawOpenWeight
+                            }
+                            rm.setMorphWeights(rInst, weights, 0)
                         }
-                        if (binding.blinkRightIndex in 0 until binding.count) {
-                            weights[binding.blinkRightIndex] = blinkWeight
-                        }
-                        if (binding.jawOpenIndex in 0 until binding.count) {
-                            weights[binding.jawOpenIndex] = jawOpenWeight
-                        }
-                        rm.setMorphWeights(rInst, weights, 0)
                     }
                 }
             }
@@ -535,6 +721,7 @@ private class FilamentSpikeController(
         if (rend.beginFrame(sc, frameTimeNanos)) {
             rend.render(vw)
             rend.endFrame()
+            recordRenderedFrame(frameTimeNanos)
         }
     }
 
