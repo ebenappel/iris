@@ -98,6 +98,89 @@ fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean,
     return (0.45f * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
 }
 
+
+/** Euler offset in degrees, applied in each bone's local space (X = pitch, Y = yaw, Z = roll). */
+data class SpikeBoneOffset(val xDeg: Float = 0f, val yDeg: Float = 0f, val zDeg: Float = 0f)
+
+/** Bones that receive procedural posture layering (VB02b). */
+val SPIKE_POSTURE_BONES = listOf(
+    "Hips", "Spine", "Chest", "Neck", "Head",
+    "LeftShoulder", "RightShoulder", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+)
+
+/** Overall boldness of the procedural posture layer. 1.0 = designed amplitude. */
+const val SPIKE_POSTURE_INTENSITY = 1.0f
+
+/**
+ * Bold, clearly distinct per-state posture offsets layered on top of the (damped) skeletal clips.
+ * Pure function so it can be unit tested. Returns degrees per bone name.
+ */
+fun computeSpikePostureOffsets(state: CompanionState, t: Float): Map<String, SpikeBoneOffset> {
+    if (!t.isFinite()) return emptyMap()
+    val k = SPIKE_POSTURE_INTENSITY
+    fun o(x: Float = 0f, y: Float = 0f, z: Float = 0f) = SpikeBoneOffset(x * k, y * k, z * k)
+    val breathe = sin(t * 2.2f)
+    return when (state) {
+        CompanionState.IDLE -> mapOf(
+            "Chest" to o(x = 2f * breathe),
+            "Hips" to o(z = 3f * sin(t * 0.9f)),
+            "Head" to o(y = 6f * sin(t * 0.6f), z = 3f * sin(t * 0.9f + 1f)),
+        )
+        CompanionState.LISTENING -> mapOf(
+            "Spine" to o(x = 8f),
+            "Chest" to o(x = 5f + 1.5f * breathe),
+            "Neck" to o(x = 6f),
+            "Head" to o(z = 14f + 2f * sin(t * 1.3f), y = 8f),
+            "LeftUpperArm" to o(z = 6f),
+            "RightUpperArm" to o(z = -6f),
+        )
+        CompanionState.THINKING -> mapOf(
+            "Spine" to o(x = -4f),
+            "Neck" to o(x = -8f),
+            "Head" to o(x = -14f, y = 18f * sin(t * 0.7f), z = -8f),
+            "RightUpperArm" to o(x = -45f, z = -25f),
+            "RightLowerArm" to o(x = -70f),
+            "LeftUpperArm" to o(z = 10f),
+        )
+        CompanionState.TALKING -> mapOf(
+            "Chest" to o(x = 4f * sin(t * 4.5f), y = 6f * sin(t * 1.7f)),
+            "Head" to o(x = 7f * sin(t * 6.0f), y = 10f * sin(t * 2.1f), z = 5f * sin(t * 1.4f)),
+            "LeftUpperArm" to o(x = -20f - 15f * sin(t * 2.4f), z = 12f),
+            "LeftLowerArm" to o(x = -35f - 20f * sin(t * 2.4f + 0.6f)),
+            "RightUpperArm" to o(x = -15f - 12f * sin(t * 2.0f + 1.5f), z = -12f),
+            "RightLowerArm" to o(x = -30f - 18f * sin(t * 2.0f + 2.1f)),
+        )
+        CompanionState.CELEBRATING -> {
+            val bounce = sin(t * 7.0f)
+            mapOf(
+                "Hips" to o(z = 6f * sin(t * 3.5f)),
+                "Spine" to o(x = -8f + 4f * bounce),
+                "Chest" to o(x = -6f, y = 10f * sin(t * 3.5f)),
+                "Head" to o(x = -12f + 6f * bounce, z = 10f * sin(t * 3.5f)),
+                "LeftShoulder" to o(z = 15f),
+                "RightShoulder" to o(z = -15f),
+                "LeftUpperArm" to o(z = 85f + 15f * bounce),
+                "RightUpperArm" to o(z = -85f - 15f * bounce),
+                "LeftLowerArm" to o(x = -25f + 20f * bounce),
+                "RightLowerArm" to o(x = -25f - 20f * bounce),
+            )
+        }
+        CompanionState.SLEEPY -> {
+            val slow = sin(t * 0.9f)
+            mapOf(
+                "Spine" to o(x = 10f + 2f * slow),
+                "Chest" to o(x = 6f + 3f * slow),
+                "Neck" to o(x = 12f),
+                "Head" to o(x = 18f + 4f * slow, z = 12f),
+                "LeftShoulder" to o(z = -8f),
+                "RightShoulder" to o(z = 8f),
+                "LeftUpperArm" to o(z = -6f),
+                "RightUpperArm" to o(z = 6f),
+            )
+        }
+    }
+}
+
 /**
  * Resolves either a validated local .glb file path or the bundled redistributable test asset.
  */
@@ -272,6 +355,11 @@ private class FilamentSpikeController(
 
     private var headEntity: Int = 0
     private var headRestMatrix: FloatArray? = null
+    private val postureBones = mutableMapOf<String, Pair<Int, FloatArray>>()
+    private val smoothedOffsets = mutableMapOf<String, FloatArray>()
+    private var lastAppliedState: CompanionState? = null
+    private var clipStartSec: Float = 0f
+    private var lastFrameSec: Float = 0f
     private val morphBindings = mutableListOf<MorphTargetBinding>()
     private val animationNameToIndex = mutableMapOf<String, Int>()
 
@@ -368,6 +456,12 @@ private class FilamentSpikeController(
                     val inst = tm.getInstance(entity)
                     if (inst != 0) {
                         headRestMatrix = FloatArray(16).also { tm.getTransform(inst, it) }
+                    }
+                }
+                if (name != null && name in SPIKE_POSTURE_BONES && !postureBones.containsKey(name)) {
+                    val pInst = tm.getInstance(entity)
+                    if (pInst != 0) {
+                        postureBones[name] = entity to FloatArray(16).also { tm.getTransform(pInst, it) }
                     }
                 }
                 val names = loaded.getMorphTargetNames(entity)
@@ -474,10 +568,44 @@ private class FilamentSpikeController(
         asset?.let { loaded ->
             val animator = loaded.instance.animator
             val hasAnim = animationsEnabled && animator.animationCount > 0
+            val tmPose = eng.transformManager
+            // Reset layered bones to rest first, so offsets never accumulate frame to frame
+            // (bones the clip does not animate would otherwise drift / spin).
+            for ((_, pair) in postureBones) {
+                val pi = tmPose.getInstance(pair.first)
+                if (pi != 0) tmPose.setTransform(pi, pair.second)
+            }
+            if (currentCompanionState != lastAppliedState) {
+                lastAppliedState = currentCompanionState
+                clipStartSec = elapsedSec // restart the clip so its peak gesture is seen on every tap
+            }
             if (hasAnim) {
                 val animIndex = resolveAnimationIndex(currentCompanionState).coerceIn(0, animator.animationCount - 1)
                 val dur = animator.getAnimationDuration(animIndex).coerceAtLeast(0.1f)
-                animator.applyAnimation(animIndex, elapsedSec % dur)
+                animator.applyAnimation(animIndex, (elapsedSec - clipStartSec).coerceAtLeast(0f) % dur)
+            }
+            // Procedural posture layer, eased toward each state's target (~0.35 s blend).
+            val dt = (elapsedSec - lastFrameSec).coerceIn(0f, 0.1f)
+            lastFrameSec = elapsedSec
+            val blend = 1f - kotlin.math.exp(-dt / 0.12f)
+            val targets = if (animationsEnabled) computeSpikePostureOffsets(currentCompanionState, elapsedSec) else emptyMap()
+            for ((boneName, pair) in postureBones) {
+                val target = targets[boneName] ?: SpikeBoneOffset()
+                val cur = smoothedOffsets.getOrPut(boneName) { FloatArray(3) }
+                cur[0] += (target.xDeg - cur[0]) * blend
+                cur[1] += (target.yDeg - cur[1]) * blend
+                cur[2] += (target.zDeg - cur[2]) * blend
+                if (boneName == "Head") continue // Head is composed with gaze below
+                val pi = tmPose.getInstance(pair.first)
+                if (pi == 0) continue
+                val base = FloatArray(16).also { tmPose.getTransform(pi, it) }
+                val r = FloatArray(16); val outM = FloatArray(16)
+                Matrix.setIdentityM(r, 0)
+                Matrix.rotateM(r, 0, cur[1], 0f, 1f, 0f)
+                Matrix.rotateM(r, 0, cur[0], 1f, 0f, 0f)
+                Matrix.rotateM(r, 0, cur[2], 0f, 0f, 1f)
+                Matrix.multiplyMM(outM, 0, base, 0, r, 0)
+                tmPose.setTransform(pi, outM)
             }
 
             if (headEntity != 0) {
@@ -485,7 +613,7 @@ private class FilamentSpikeController(
                 val inst = tm.getInstance(headEntity)
                 if (inst != 0) {
                     val basePose = FloatArray(16)
-                    if (hasAnim) {
+                    if (hasAnim || postureBones.containsKey("Head")) {
                         tm.getTransform(inst, basePose)
                     } else {
                         val rest = headRestMatrix
@@ -500,12 +628,17 @@ private class FilamentSpikeController(
                     Matrix.setIdentityM(rot, 0)
                     Matrix.rotateM(rot, 0, gazeYawDeg, 0f, 1f, 0f)
                     Matrix.rotateM(rot, 0, gazePitchDeg, 1f, 0f, 0f)
+                    smoothedOffsets["Head"]?.let { h ->
+                        Matrix.rotateM(rot, 0, h[1], 0f, 1f, 0f)
+                        Matrix.rotateM(rot, 0, h[0], 1f, 0f, 0f)
+                        Matrix.rotateM(rot, 0, h[2], 0f, 0f, 1f)
+                    }
                     Matrix.multiplyMM(out, 0, basePose, 0, rot, 0)
                     tm.setTransform(inst, out)
                 }
             }
 
-            if (hasAnim || headEntity != 0) {
+            if (hasAnim || headEntity != 0 || postureBones.isNotEmpty()) {
                 animator.updateBoneMatrices()
             }
 
