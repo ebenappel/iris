@@ -346,6 +346,24 @@ fun ThemeStudioDialog(
                             onCheckedChange = { onToggleLittleVikingAurora() },
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Little Viking: Native 3D Companion")
+                            Text(
+                                text = "Uses Filament 3D on the main screen; falls back to calm 2D in Low-Energy Mode, Animations Off, or low RAM.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        au.iris.local.ui.theme.IrisSquishySwitch(
+                            checked = settings.companion3dConfig.enabled,
+                            onCheckedChange = { onToggleCompanion3dEnabled() },
+                        )
+                    }
                 }
 
                 Text(
@@ -448,7 +466,7 @@ fun ThemeStudioDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Show 2D Companion", modifier = Modifier.weight(1f))
+                    Text("Show Companion", modifier = Modifier.weight(1f))
                     au.iris.local.ui.theme.IrisSquishySwitch(
                         checked = settings.companionVisible,
                         onCheckedChange = { onToggleCompanionVisible() },

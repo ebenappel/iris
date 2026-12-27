@@ -1,6 +1,9 @@
 package au.iris.local.theme
 
 import au.iris.local.companion.Companion3dConfig
+import au.iris.local.companion.CompanionRenderer
+import au.iris.local.companion.ComposeLayeredCompanionRenderer
+import au.iris.local.companion.Filament3dCompanionRenderer
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -358,6 +361,30 @@ object IrisThemeCatalog {
     }
 
     fun allSpecs(): List<IrisThemeSpec> = IrisThemeId.entries.map { specFor(it) }
+
+    /**
+     * Resolves the main companion renderer for [themeId].
+     * For [IrisThemeId.LITTLE_VIKING], wires in [Filament3dCompanionRenderer] when the user
+     * has opted into 3D via [Companion3dConfig.enabled]; otherwise returns the calm 2D renderer.
+     */
+    fun companionRendererFor(
+        themeId: IrisThemeId,
+        companion3dConfig: Companion3dConfig = Companion3dConfig(),
+        isLowEnergyMode: Boolean = false,
+        companionVisible: Boolean = true,
+        companionSilenced: Boolean = false,
+    ): CompanionRenderer {
+        return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
+            Filament3dCompanionRenderer(
+                customGlbPackPath = companion3dConfig.customGlbPackPath,
+                isLowEnergyMode = isLowEnergyMode,
+                companionVisible = companionVisible,
+                companionSilenced = companionSilenced,
+            )
+        } else {
+            ComposeLayeredCompanionRenderer
+        }
+    }
 }
 
 /**

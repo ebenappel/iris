@@ -1,5 +1,7 @@
 package au.iris.local.companion
 
+import android.content.Context
+import android.util.Log
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -29,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +51,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import au.iris.local.system.MemoryBudgetManager
 import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.ui.theme.IrisLooks
 import au.iris.local.ui.theme.IrisSkinState
@@ -105,6 +110,170 @@ object ComposeLayeredCompanionRenderer : CompanionRenderer {
             size = size,
             modifier = modifier,
         )
+    }
+}
+
+/**
+ * Minimum free device RAM (in MB) required before launching the native Filament 3D companion
+ * on the main dashboard. Below this threshold Iris gracefully falls back to the calm 2D companion.
+ */
+const val MIN_MAIN_FILAMENT_RAM_MB = 1200L
+
+data class FilamentCompanionFallbackDecision(
+    val useFilament3d: Boolean,
+    val fallbackReason: String?,
+)
+
+/**
+ * Pure-Kotlin gate deciding whether the main-screen Filament 3D companion may render or must
+ * gracefully fall back to the calm 2D companion.
+ */
+fun evaluateFilamentMainCompanion(
+    themeId: IrisThemeId,
+    effectiveAnimationLevel: AnimationLevel,
+    availableRamMb: Long,
+    isLowEnergyMode: Boolean = false,
+    companionVisible: Boolean = true,
+    companionSilenced: Boolean = false,
+    filamentOptInEnabled: Boolean = true,
+    minRamMb: Long = MIN_MAIN_FILAMENT_RAM_MB,
+): FilamentCompanionFallbackDecision {
+    if (!filamentOptInEnabled) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Native 3D Companion opt-in is off; using calm 2D companion.",
+        )
+    }
+    if (themeId != IrisThemeId.LITTLE_VIKING) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Native 3D Companion is only available for Little Viking; using calm 2D companion.",
+        )
+    }
+    if (!companionVisible) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Companion is hidden; pausing Filament and releasing GPU resources.",
+        )
+    }
+    if (companionSilenced) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Companion is silenced; pausing Filament and releasing GPU resources.",
+        )
+    }
+    if (isLowEnergyMode) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Low-Energy Mode is active; bypassing Filament for calm 2D companion.",
+        )
+    }
+    if (effectiveAnimationLevel == AnimationLevel.OFF) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "AnimationLevel is OFF; bypassing Filament for calm 2D companion.",
+        )
+    }
+    if (availableRamMb < minRamMb) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Free device RAM (${availableRamMb} MB) is below safe 3D threshold (${minRamMb} MB); falling back to 2D companion.",
+        )
+    }
+    return FilamentCompanionFallbackDecision(
+        useFilament3d = true,
+        fallbackReason = null,
+    )
+}
+
+/**
+ * Main-screen native Filament 3D companion renderer (VB06).
+ * Inspects comfort controls (Low-Energy Mode, AnimationLevel.OFF, hidden/silenced) and
+ * queries MemoryBudgetManager before launching Filament; otherwise delegates cleanly to the 2D avatar.
+ */
+class Filament3dCompanionRenderer(
+    private val customGlbPackPath: String? = null,
+    private val isLowEnergyMode: Boolean = false,
+    private val companionVisible: Boolean = true,
+    private val companionSilenced: Boolean = false,
+    private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
+    private val availableRamMbProvider: (Context) -> Long = { ctx ->
+        MemoryBudgetManager.readAvailableRamMb(ctx)
+    },
+    private val onFallbackLogged: ((String) -> Unit)? = null,
+) : CompanionRenderer {
+    @Composable
+    override fun RenderAvatar(
+        themeId: IrisThemeId,
+        companionState: CompanionState,
+        effectiveAnimationLevel: AnimationLevel,
+        isSpeaking: Boolean,
+        cartoonIntensity: Float,
+        size: Dp,
+        modifier: Modifier,
+    ) {
+        val context = LocalContext.current
+        val drawingTheme = CompanionAvatarPrefs.drawingThemeFor(context, themeId)
+        var runtimeFallbackReason by remember(customGlbPackPath, drawingTheme) {
+            mutableStateOf<String?>(null)
+        }
+        val availableRamMb = remember(
+            context,
+            drawingTheme,
+            effectiveAnimationLevel,
+            isLowEnergyMode,
+            companionVisible,
+            companionSilenced,
+        ) {
+            availableRamMbProvider(context)
+        }
+        val decision = evaluateFilamentMainCompanion(
+            themeId = drawingTheme,
+            effectiveAnimationLevel = effectiveAnimationLevel,
+            availableRamMb = availableRamMb,
+            isLowEnergyMode = isLowEnergyMode,
+            companionVisible = companionVisible,
+            companionSilenced = companionSilenced,
+            filamentOptInEnabled = true,
+        )
+        val effectiveFallbackReason = decision.fallbackReason ?: runtimeFallbackReason
+
+        LaunchedEffect(effectiveFallbackReason) {
+            val reason = effectiveFallbackReason
+            if (reason != null) {
+                Log.d(TAG, "Filament 3D companion fallback to 2D: $reason")
+                onFallbackLogged?.invoke(reason)
+            }
+        }
+
+        if (decision.useFilament3d && runtimeFallbackReason == null) {
+            FilamentCompanionSpikeHost(
+                customGlbPackPath = customGlbPackPath,
+                effectiveAnimationLevel = effectiveAnimationLevel,
+                companionState = companionState,
+                isSpeaking = isSpeaking && !companionSilenced,
+                size = size,
+                onFallbackTo2d = { reason ->
+                    runtimeFallbackReason = reason
+                },
+                modifier = modifier,
+                showDiagnostics = false,
+            )
+        } else {
+            fallbackRenderer.RenderAvatar(
+                themeId = themeId,
+                companionState = companionState,
+                effectiveAnimationLevel = effectiveAnimationLevel,
+                isSpeaking = isSpeaking && !companionSilenced,
+                cartoonIntensity = cartoonIntensity,
+                size = size,
+                modifier = modifier,
+            )
+        }
+    }
+
+    companion object {
+        private const val TAG = "Filament3dCompanion"
     }
 }
 
@@ -683,9 +852,27 @@ fun CompanionCard(
     onToggleSilenceCompanion: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     modifier: Modifier = Modifier,
+    companion3dConfig: Companion3dConfig = Companion3dConfig(),
+    isLowEnergyMode: Boolean = false,
+    companionVisible: Boolean = true,
 ) {
     val cardContext = LocalContext.current
     var showAvatarPicker by remember { mutableStateOf(false) }
+    val avatarRenderer = remember(
+        themeId,
+        companion3dConfig,
+        isLowEnergyMode,
+        companionVisible,
+        companionSilenced,
+    ) {
+        IrisThemeCatalog.companionRendererFor(
+            themeId = themeId,
+            companion3dConfig = companion3dConfig,
+            isLowEnergyMode = isLowEnergyMode,
+            companionVisible = companionVisible,
+            companionSilenced = companionSilenced,
+        )
+    }
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -700,7 +887,7 @@ fun CompanionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ComposeLayeredCompanionRenderer.RenderAvatar(
+                avatarRenderer.RenderAvatar(
                     themeId = themeId,
                     companionState = companionState,
                     effectiveAnimationLevel = effectiveAnimationLevel,

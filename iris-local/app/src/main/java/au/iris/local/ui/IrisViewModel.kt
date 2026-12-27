@@ -690,6 +690,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 prefs = state.prefs.copy(lowEnergyMode = next),
                 showLowEnergyHome = if (next) true else false,
                 activeSection = if (next) AppSection.CHAT else state.activeSection,
+                companion3dPreviewActive = if (next) false else state.companion3dPreviewActive,
+                companion3dResumeAfterGemma = if (next) false else state.companion3dResumeAfterGemma,
+                activeHeavyConsumer = if (next && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
+                    HeavyConsumer.NONE
+                } else {
+                    state.activeHeavyConsumer
+                },
             )
         }
         val ready = _uiState.value.modelStatus as? ModelStatus.Ready
@@ -4255,19 +4262,46 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleCompanionVisible() {
+        val nextVisible = !_uiState.value.themeComfortSettings.companionVisible
         val updated = _uiState.value.themeComfortSettings.copy(
-            companionVisible = !_uiState.value.themeComfortSettings.companionVisible,
+            companionVisible = nextVisible,
         )
         themePackManager.saveComfortSettings(updated)
-        _uiState.update { it.copy(themeComfortSettings = updated) }
+        _uiState.update { state ->
+            state.copy(
+                themeComfortSettings = updated,
+                companion3dPreviewActive = if (nextVisible) state.companion3dPreviewActive else false,
+                companion3dResumeAfterGemma = if (nextVisible) state.companion3dResumeAfterGemma else false,
+                activeHeavyConsumer = if (!nextVisible && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
+                    HeavyConsumer.NONE
+                } else {
+                    state.activeHeavyConsumer
+                },
+            )
+        }
     }
 
     fun toggleCompanionSilenced() {
+        val nextSilenced = !_uiState.value.themeComfortSettings.companionSilenced
         val updated = _uiState.value.themeComfortSettings.copy(
-            companionSilenced = !_uiState.value.themeComfortSettings.companionSilenced,
+            companionSilenced = nextSilenced,
         )
         themePackManager.saveComfortSettings(updated)
-        _uiState.update { it.copy(themeComfortSettings = updated) }
+        if (nextSilenced) {
+            voiceSpeaker.stop()
+        }
+        _uiState.update { state ->
+            state.copy(
+                themeComfortSettings = updated,
+                companion3dPreviewActive = if (nextSilenced) false else state.companion3dPreviewActive,
+                companion3dResumeAfterGemma = if (nextSilenced) false else state.companion3dResumeAfterGemma,
+                activeHeavyConsumer = if (nextSilenced && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
+                    HeavyConsumer.NONE
+                } else {
+                    state.activeHeavyConsumer
+                },
+            )
+        }
     }
 
     fun toggleLittleVikingAurora() {

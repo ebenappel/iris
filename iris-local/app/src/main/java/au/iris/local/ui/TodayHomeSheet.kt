@@ -352,6 +352,9 @@ fun TodayHomeView(
                     onHideCompanion = onHideCompanion,
                     onToggleSilenceCompanion = onToggleSilenceCompanion,
                     onOpenThemeStudio = onOpenThemeStudio,
+                    companion3dConfig = themeComfortSettings.companion3dConfig,
+                    isLowEnergyMode = lowEnergyMode,
+                    companionVisible = themeComfortSettings.companionVisible,
                 )
             }
 
