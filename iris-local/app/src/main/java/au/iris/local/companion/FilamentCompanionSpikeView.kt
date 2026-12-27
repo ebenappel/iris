@@ -68,6 +68,7 @@ const val MAX_SPIKE_GAZE_PITCH_DEG = 12f
 
 private const val NS_PER_SEC = 1_000_000_000L
 private const val FRAME_SKIP_TOLERANCE_NS = 2_000_000L
+private const val ACTIVE_FRAME_INTERVAL_NS = NS_PER_SEC / 60L
 private const val IDLE_FRAME_INTERVAL_NS = NS_PER_SEC / 30L
 private const val SLEEP_FRAME_INTERVAL_NS = NS_PER_SEC / 15L
 private const val BYTES_PER_MB = 1024L * 1024L
@@ -80,6 +81,7 @@ data class SpikeGaze(
 /**
  * Developer-only memory and performance snapshot shown on the spike preview card.
  * Values of -1 mean the figure was unavailable on this device.
+ * Baseline values were captured just before Filament started loading the Viking.
  */
 data class SpikeDiagnostics(
     val totalRamMb: Long,
@@ -88,6 +90,8 @@ data class SpikeDiagnostics(
     val nativePssMb: Long,
     val nativeHeapMb: Long,
     val graphicsMb: Long,
+    val baselinePssMb: Long,
+    val baselineGraphicsMb: Long,
     val loadTimeMs: Long,
     val fps: Float,
 )
@@ -215,31 +219,43 @@ private fun readGlbBuffer(context: Context, source: SpikeGlbSource): ByteBuffer?
     return if (buf.remaining() < 12) null else buf
 }
 
+private fun graphicsMbOrUnknown(info: Debug.MemoryInfo): Long {
+    val kb = info.getMemoryStat("summary.graphics")?.toLongOrNull() ?: return -1L
+    return if (kb >= 0L) kb / 1024L else -1L
+}
+
 private fun sampleSpikeDiagnostics(am: ActivityManager, controller: FilamentSpikeController): SpikeDiagnostics {
     val mi = ActivityManager.MemoryInfo()
     am.getMemoryInfo(mi)
     val dbg = Debug.MemoryInfo()
     Debug.getMemoryInfo(dbg)
-    val graphicsKb = dbg.getMemoryStat("summary.graphics")?.toLongOrNull() ?: -1L
     return SpikeDiagnostics(
         totalRamMb = mi.totalMem / BYTES_PER_MB,
         availRamMb = mi.availMem / BYTES_PER_MB,
         pssMb = dbg.totalPss / 1024L,
         nativePssMb = dbg.nativePss / 1024L,
         nativeHeapMb = Debug.getNativeHeapAllocatedSize() / BYTES_PER_MB,
-        graphicsMb = if (graphicsKb >= 0L) graphicsKb / 1024L else -1L,
+        graphicsMb = graphicsMbOrUnknown(dbg),
+        baselinePssMb = controller.baselinePssMb,
+        baselineGraphicsMb = controller.baselineGraphicsMb,
         loadTimeMs = controller.loadTimeMs,
         fps = controller.currentFps,
     )
 }
+
+private fun formatDelta(current: Long, baseline: Long): String =
+    if (current >= 0L && baseline >= 0L) String.format(Locale.US, "since start %+d MB", current - baseline) else "since start n/a"
 
 private fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
     val graphics = if (d.graphicsMb >= 0L) "${d.graphicsMb} MB" else "n/a"
     val load = if (d.loadTimeMs > 0L) "${d.loadTimeMs} ms" else "loading"
     return String.format(
         Locale.US,
-        "Device RAM %d MB, free %d MB\nIris PSS %d MB, native %d MB\nNative heap %d MB, graphics %s\nViking load %s, %.0f FPS",
-        d.totalRamMb, d.availRamMb, d.pssMb, d.nativePssMb, d.nativeHeapMb, graphics, load, d.fps,
+        "Device RAM %d MB, free %d MB\nIris PSS %d MB (%s), native %d MB\nNative heap %d MB, graphics %s (%s)\nViking load %s, %.0f FPS",
+        d.totalRamMb, d.availRamMb,
+        d.pssMb, formatDelta(d.pssMb, d.baselinePssMb), d.nativePssMb,
+        d.nativeHeapMb, graphics, formatDelta(d.graphicsMb, d.baselineGraphicsMb),
+        load, d.fps,
     )
 }
 
@@ -433,6 +449,14 @@ private class FilamentSpikeController(
     var currentFps: Float = 0f
         private set
 
+    @Volatile
+    var baselinePssMb: Long = -1L
+        private set
+
+    @Volatile
+    var baselineGraphicsMb: Long = -1L
+        private set
+
     private val choreographer = Choreographer.getInstance()
 
     fun setAnimationsEnabled(enabled: Boolean) {
@@ -452,6 +476,11 @@ private class FilamentSpikeController(
     fun attachTextureView(textureView: TextureView) {
         if (destroyed) return
         try {
+            val baseInfo = Debug.MemoryInfo()
+            Debug.getMemoryInfo(baseInfo)
+            baselinePssMb = baseInfo.totalPss / 1024L
+            baselineGraphicsMb = graphicsMbOrUnknown(baseInfo)
+
             val loadStartNs = System.nanoTime()
             FilamentInitGuard.ensureInitialized()
             val eng = Engine.create()
@@ -611,15 +640,19 @@ private class FilamentSpikeController(
         return animationNameToIndex[preferredName] ?: animationNameToIndex["idle"] ?: 0
     }
 
-    /** 0 means render at full display rate. Calm states render slower to save battery and GPU memory traffic. */
+    /**
+     * Minimum time between rendered frames. 0 means full display rate, used only while the
+     * user is dragging for gaze so touch response stays as fluid as the screen allows.
+     * Active clips run at 60 FPS even on 120 Hz screens; calm states render slower.
+     */
     private fun minFrameIntervalNs(): Long {
         if (gazeYawDeg != 0f || gazePitchDeg != 0f) return 0L
-        if (isSpeakingActive) return 0L
+        if (isSpeakingActive) return ACTIVE_FRAME_INTERVAL_NS
         if (!animationsEnabled) return SLEEP_FRAME_INTERVAL_NS
         return when (currentCompanionState) {
             CompanionState.SLEEPY -> SLEEP_FRAME_INTERVAL_NS
             CompanionState.IDLE -> IDLE_FRAME_INTERVAL_NS
-            else -> 0L
+            else -> ACTIVE_FRAME_INTERVAL_NS
         }
     }
 
