@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,6 +27,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import au.iris.local.companion.gaze.MicroGestureOutput
+import au.iris.local.companion.gaze.VikingMicroGestureEngine
 import au.iris.local.theme.AnimationLevel
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -273,8 +274,6 @@ fun FilamentCompanionSpikeHost(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val animationsEnabled = effectiveAnimationLevel != AnimationLevel.OFF
-    var gazeYawDeg by remember { mutableFloatStateOf(0f) }
-    var gazePitchDeg by remember { mutableFloatStateOf(0f) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(loadError) {
@@ -329,7 +328,6 @@ fun FilamentCompanionSpikeHost(
     }
 
     controller.setCompanionState(companionState, isSpeaking)
-    controller.setGaze(gazeYawDeg, gazePitchDeg)
 
     Box(modifier = modifier.size(size)) {
         AndroidView(
@@ -338,29 +336,25 @@ fun FilamentCompanionSpikeHost(
                 TextureView(ctx).apply {
                     isOpaque = false
                     setOnTouchListener { v, event ->
+                        val nx = ((event.x / v.width.coerceAtLeast(1)) - 0.5f) * 2f
+                        val ny = ((event.y / v.height.coerceAtLeast(1)) - 0.5f) * 2f
                         when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> true
+                            MotionEvent.ACTION_DOWN -> {
+                                controller.onTouchDown(nx, ny)
+                                true
+                            }
                             MotionEvent.ACTION_MOVE -> {
-                                val nx = ((event.x / v.width.coerceAtLeast(1)) - 0.5f) * 2f
-                                val ny = ((event.y / v.height.coerceAtLeast(1)) - 0.5f) * 2f
-                                val clamped = clampSpikeGaze(
-                                    yawDeg = nx * MAX_SPIKE_GAZE_YAW_DEG,
-                                    pitchDeg = ny * MAX_SPIKE_GAZE_PITCH_DEG,
-                                )
-                                gazeYawDeg = clamped.yawDeg
-                                gazePitchDeg = clamped.pitchDeg
-                                false
+                                controller.onTouchMove(nx, ny)
+                                true
                             }
                             MotionEvent.ACTION_UP -> {
-                                gazeYawDeg = 0f
-                                gazePitchDeg = 0f
+                                controller.onTouchUp()
                                 v.performClick()
-                                false
+                                true
                             }
                             MotionEvent.ACTION_CANCEL -> {
-                                gazeYawDeg = 0f
-                                gazePitchDeg = 0f
-                                false
+                                controller.onTouchUp()
+                                true
                             }
                             else -> false
                         }
@@ -414,14 +408,17 @@ private class FilamentSpikeController(
     private var lastBlinkWeight = -1f
     private var lastJawWeight = -1f
 
+    private val microGestureEngine = VikingMicroGestureEngine()
     private var currentCompanionState: CompanionState = CompanionState.IDLE
     private var isSpeakingActive: Boolean = false
     private var animationsEnabled: Boolean = true
+    private var isTouching: Boolean = false
     private var running: Boolean = false
     private var destroyed: Boolean = false
     private var startTimeNs: Long = 0L
-    private var gazeYawDeg: Float = 0f
-    private var gazePitchDeg: Float = 0f
+    private var lastElapsedSec: Float = 0f
+    private var lastUpdateSec: Float = -1f
+    private var lastTouchTimeSec: Float = 0f
 
     private var lastRenderNs: Long = 0L
     private var fpsWindowStartNs: Long = 0L
@@ -454,9 +451,28 @@ private class FilamentSpikeController(
         isSpeakingActive = speaking || state == CompanionState.TALKING || SpeechMouthTracker.isActive()
     }
 
-    fun setGaze(yawDeg: Float, pitchDeg: Float) {
-        gazeYawDeg = yawDeg
-        gazePitchDeg = pitchDeg
+    private fun currentElapsedSec(): Float {
+        val start = startTimeNs
+        if (start == 0L) return 0f
+        return (((System.nanoTime() - start) / 1_000_000_000.0).toFloat()).coerceAtLeast(lastElapsedSec)
+    }
+
+    fun onTouchDown(normalizedX: Float, normalizedY: Float) {
+        isTouching = true
+        val t = currentElapsedSec()
+        lastTouchTimeSec = t
+        microGestureEngine.onTouchDown(normalizedX, normalizedY, t)
+    }
+
+    fun onTouchMove(normalizedX: Float, normalizedY: Float) {
+        microGestureEngine.onTouchMove(normalizedX, normalizedY)
+    }
+
+    fun onTouchUp() {
+        isTouching = false
+        val t = currentElapsedSec()
+        lastTouchTimeSec = t
+        microGestureEngine.onTouchUp(t)
     }
 
     fun attachTextureView(textureView: TextureView) {
@@ -627,12 +643,11 @@ private class FilamentSpikeController(
     }
 
     /**
-     * Minimum time between rendered frames. 0 means full display rate, used only while the
-     * user is dragging for gaze so touch response stays as fluid as the screen allows.
-     * Active clips run at 60 FPS even on 120 Hz screens; calm states render slower.
+     * Minimum time between rendered frames. Active clips and touch dragging run at 60 FPS
+     * even on 120 Hz screens; calm states render slower (30 FPS for IDLE, 15 FPS for SLEEPY).
      */
     private fun minFrameIntervalNs(): Long {
-        if (gazeYawDeg != 0f || gazePitchDeg != 0f) return 0L
+        if (isTouching) return ACTIVE_FRAME_INTERVAL_NS
         if (isSpeakingActive) return ACTIVE_FRAME_INTERVAL_NS
         if (!animationsEnabled) return SLEEP_FRAME_INTERVAL_NS
         return when (currentCompanionState) {
@@ -673,7 +688,18 @@ private class FilamentSpikeController(
         }
 
         if (startTimeNs == 0L) startTimeNs = frameTimeNanos
-        val elapsedSec = ((frameTimeNanos - startTimeNs) / 1_000_000_000.0).toFloat()
+        val rawElapsedSec = ((frameTimeNanos - startTimeNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
+        val elapsedSec = maxOf(rawElapsedSec, lastElapsedSec, lastTouchTimeSec)
+        val deltaSec = if (lastUpdateSec >= 0f) (elapsedSec - lastUpdateSec).coerceIn(0f, 0.25f) else 0f
+        lastElapsedSec = elapsedSec
+        lastUpdateSec = elapsedSec
+
+        val gesture: MicroGestureOutput = microGestureEngine.update(
+            elapsedSec = elapsedSec,
+            deltaSec = deltaSec,
+            companionState = currentCompanionState,
+            animationsEnabled = animationsEnabled,
+        )
 
         asset?.let { loaded ->
             val animator = loaded.instance.animator
@@ -698,8 +724,8 @@ private class FilamentSpikeController(
                             tm.getTransform(inst, poseMatrix)
                         }
                     }
-                    Matrix.setRotateM(yawMatrix, 0, gazeYawDeg, 0f, 1f, 0f)
-                    Matrix.setRotateM(pitchMatrix, 0, gazePitchDeg, 1f, 0f, 0f)
+                    Matrix.setRotateM(yawMatrix, 0, gesture.yawDeg, 0f, 1f, 0f)
+                    Matrix.setRotateM(pitchMatrix, 0, gesture.pitchDeg, 1f, 0f, 0f)
                     Matrix.multiplyMM(gazeMatrix, 0, yawMatrix, 0, pitchMatrix, 0)
                     Matrix.multiplyMM(outMatrix, 0, poseMatrix, 0, gazeMatrix, 0)
                     tm.setTransform(inst, outMatrix)
@@ -711,7 +737,7 @@ private class FilamentSpikeController(
             }
 
             if (morphBindings.isNotEmpty()) {
-                val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
+                val blinkWeight = gesture.blinkWeight
                 val speakingNow = isSpeakingActive || SpeechMouthTracker.isActive()
                 val spokenJaw = if (animationsEnabled && speakingNow) {
                     SpeechMouthTracker.jawWeight(SystemClock.elapsedRealtime())
