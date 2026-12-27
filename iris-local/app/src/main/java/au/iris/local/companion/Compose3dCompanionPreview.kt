@@ -27,6 +27,7 @@ import au.iris.local.ui.theme.IrisThemedSecondaryButton as OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -309,6 +310,14 @@ fun Compose3dCompanionPreviewCard(
     var filamentFallbackReason by remember { mutableStateOf<String?>(null) }
     var previewState by remember { mutableStateOf(companionState) }
 
+    LaunchedEffect(isSpeaking) {
+        if (isSpeaking) {
+            previewState = CompanionState.TALKING
+        } else if (previewState == CompanionState.TALKING) {
+            previewState = CompanionState.IDLE
+        }
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -339,7 +348,7 @@ fun Compose3dCompanionPreviewCard(
                     customGlbPackPath = config.customGlbPackPath,
                     effectiveAnimationLevel = effectiveAnimationLevel,
                     companionState = previewState,
-                    isSpeaking = isSpeaking || previewState == CompanionState.TALKING,
+                    isSpeaking = isSpeaking || previewState == CompanionState.TALKING || SpeechMouthTracker.isActive(),
                     size = 156.dp,
                     onFallbackTo2d = { reason ->
                         filamentFallbackReason = reason

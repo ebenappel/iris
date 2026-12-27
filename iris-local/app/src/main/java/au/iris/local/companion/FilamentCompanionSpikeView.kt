@@ -466,7 +466,7 @@ private class FilamentSpikeController(
 
     fun setCompanionState(state: CompanionState, speaking: Boolean) {
         currentCompanionState = state
-        isSpeakingActive = speaking || state == CompanionState.TALKING
+        isSpeakingActive = speaking || state == CompanionState.TALKING || SpeechMouthTracker.isActive()
     }
 
     fun setGaze(yawDeg: Float, pitchDeg: Float) {
@@ -727,13 +727,14 @@ private class FilamentSpikeController(
 
             if (morphBindings.isNotEmpty()) {
                 val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
-                val spokenJaw = if (animationsEnabled && isSpeakingActive) {
+                val speakingNow = isSpeakingActive || SpeechMouthTracker.isActive()
+                val spokenJaw = if (animationsEnabled && speakingNow) {
                     SpeechMouthTracker.jawWeight(SystemClock.elapsedRealtime())
                 } else {
                     null
                 }
                 val jawOpenWeight = spokenJaw
-                    ?: computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
+                    ?: computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, speakingNow)
                 if (blinkWeight != lastBlinkWeight || jawOpenWeight != lastJawWeight) {
                     lastBlinkWeight = blinkWeight
                     lastJawWeight = jawOpenWeight
