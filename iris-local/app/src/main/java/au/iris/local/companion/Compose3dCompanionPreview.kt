@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,7 @@ import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeId
 import au.iris.local.theme.IrisThemeSpec
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -309,6 +311,8 @@ fun Compose3dCompanionPreviewCard(
     var useFilamentSpike by remember { mutableStateOf(false) }
     var filamentFallbackReason by remember { mutableStateOf<String?>(null) }
     var previewState by remember { mutableStateOf(companionState) }
+    var spikeDiagnostics by remember { mutableStateOf<SpikeDiagnostics?>(null) }
+    var diagnosticsExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(isSpeaking) {
         if (isSpeaking) {
@@ -354,6 +358,7 @@ fun Compose3dCompanionPreviewCard(
                         filamentFallbackReason = reason
                         useFilamentSpike = false
                     },
+                    onDiagnosticsUpdated = { spikeDiagnostics = it },
                 )
             } else {
                 Compose3dCompanionOrb(
@@ -364,6 +369,48 @@ fun Compose3dCompanionPreviewCard(
                     cartoonIntensity = cartoonIntensity,
                     size = 156.dp,
                 )
+            }
+
+            if (useFilamentSpike && filamentFallbackReason == null) {
+                spikeDiagnostics?.let { d ->
+                    Surface(
+                        onClick = { diagnosticsExpanded = !diagnosticsExpanded },
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (diagnosticsExpanded) {
+                                Text(
+                                    text = formatSpikeDiagnostics(d),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "(tap to collapse)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "Dev Stats: %.0f FPS · Iris PSS %d MB (tap to expand)",
+                                        d.fps,
+                                        d.pssMb,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Text(

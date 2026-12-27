@@ -9,12 +9,9 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,14 +20,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -247,7 +240,7 @@ private fun sampleSpikeDiagnostics(am: ActivityManager, controller: FilamentSpik
 private fun formatDelta(current: Long, baseline: Long): String =
     if (current >= 0L && baseline >= 0L) String.format(Locale.US, "since start %+d MB", current - baseline) else "since start n/a"
 
-private fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
+internal fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
     val graphics = if (d.graphicsMb >= 0L) "${d.graphicsMb} MB" else "n/a"
     val load = if (d.loadTimeMs > 0L) "${d.loadTimeMs} ms" else "loading"
     return String.format(
@@ -263,7 +256,7 @@ private fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
 /**
  * Native Filament TextureView companion view with multi-clip animation support (VB02).
  * Drives skeletal animations mapped to CompanionState, eye blinks, speech jawOpen, and touch gaze.
- * Set showDiagnostics to overlay a developer memory and FPS panel (spike builds only).
+ * Set showDiagnostics and onDiagnosticsUpdated to receive developer memory and FPS snapshots.
  */
 @Composable
 fun FilamentCompanionSpikeHost(
@@ -275,6 +268,7 @@ fun FilamentCompanionSpikeHost(
     onFallbackTo2d: (String) -> Unit,
     modifier: Modifier = Modifier,
     showDiagnostics: Boolean = true,
+    onDiagnosticsUpdated: ((SpikeDiagnostics?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -282,7 +276,6 @@ fun FilamentCompanionSpikeHost(
     var gazeYawDeg by remember { mutableFloatStateOf(0f) }
     var gazePitchDeg by remember { mutableFloatStateOf(0f) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var diagnostics by remember { mutableStateOf<SpikeDiagnostics?>(null) }
 
     LaunchedEffect(loadError) {
         val err = loadError
@@ -305,12 +298,13 @@ fun FilamentCompanionSpikeHost(
 
     LaunchedEffect(controller, showDiagnostics) {
         if (!showDiagnostics) {
-            diagnostics = null
+            onDiagnosticsUpdated?.invoke(null)
             return@LaunchedEffect
         }
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         while (true) {
-            diagnostics = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
+            val sampled = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
+            onDiagnosticsUpdated?.invoke(sampled)
             delay(1000L)
         }
     }
@@ -330,6 +324,7 @@ fun FilamentCompanionSpikeHost(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             controller.destroy()
+            onDiagnosticsUpdated?.invoke(null)
         }
     }
 
@@ -374,16 +369,6 @@ fun FilamentCompanionSpikeHost(
                 }
             },
         )
-        diagnostics?.let { d ->
-            BasicText(
-                text = formatSpikeDiagnostics(d),
-                style = TextStyle(color = Color.White, fontSize = 9.sp, lineHeight = 11.sp),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .background(Color(0xCC000000))
-                    .padding(4.dp),
-            )
-        }
     }
 }
 
