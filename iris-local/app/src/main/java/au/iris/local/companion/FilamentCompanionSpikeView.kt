@@ -9,6 +9,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -67,6 +69,7 @@ private const val ACTIVE_FRAME_INTERVAL_NS = NS_PER_SEC / 60L
 private const val IDLE_FRAME_INTERVAL_NS = NS_PER_SEC / 30L
 private const val SLEEP_FRAME_INTERVAL_NS = NS_PER_SEC / 15L
 private const val BYTES_PER_MB = 1024L * 1024L
+internal const val DEFAULT_TAP_MAX_DURATION_MS = 400L
 
 data class SpikeGaze(
     val yawDeg: Float,
@@ -89,6 +92,7 @@ data class SpikeDiagnostics(
     val baselineGraphicsMb: Long,
     val loadTimeMs: Long,
     val fps: Float,
+    val activeGesture: String = "Ambient Drift",
 )
 
 sealed interface SpikeGlbSource {
@@ -132,6 +136,19 @@ fun computeSpikeJawOpenWeight(elapsedSeconds: Float, animationsEnabled: Boolean,
     val syllable = sin(elapsedSeconds * 9.0f) * 0.5f + 0.5f
     val syllable2 = sin(elapsedSeconds * 5.3f + 0.8f) * 0.5f + 0.5f
     return (0.45f * (0.65f * syllable + 0.35f * syllable2)).coerceIn(0f, 1f)
+}
+
+/**
+ * Returns true when a touch gesture stayed within the drag threshold and tap duration window.
+ */
+internal fun isQuickTap(
+    maxTravelPx: Float,
+    touchSlopPx: Float,
+    durationMs: Long,
+    maxTapDurationMs: Long = DEFAULT_TAP_MAX_DURATION_MS,
+): Boolean {
+    if (!maxTravelPx.isFinite() || !touchSlopPx.isFinite() || touchSlopPx < 0f) return false
+    return maxTravelPx <= touchSlopPx && durationMs in 0L..maxTapDurationMs
 }
 
 /**
@@ -235,6 +252,7 @@ private fun sampleSpikeDiagnostics(am: ActivityManager, controller: FilamentSpik
         baselineGraphicsMb = controller.baselineGraphicsMb,
         loadTimeMs = controller.loadTimeMs,
         fps = controller.currentFps,
+        activeGesture = controller.activeGesture,
     )
 }
 
@@ -246,11 +264,11 @@ internal fun formatSpikeDiagnostics(d: SpikeDiagnostics): String {
     val load = if (d.loadTimeMs > 0L) "${d.loadTimeMs} ms" else "loading"
     return String.format(
         Locale.US,
-        "Device RAM %d MB, free %d MB\nIris PSS %d MB (%s), native %d MB\nNative heap %d MB, graphics %s (%s)\nViking load %s, %.0f FPS",
+        "Device RAM %d MB, free %d MB\nIris PSS %d MB (%s), native %d MB\nNative heap %d MB, graphics %s (%s)\nViking load %s, %.0f FPS, Gesture: %s",
         d.totalRamMb, d.availRamMb,
         d.pssMb, formatDelta(d.pssMb, d.baselinePssMb), d.nativePssMb,
         d.nativeHeapMb, graphics, formatDelta(d.graphicsMb, d.baselineGraphicsMb),
-        load, d.fps,
+        load, d.fps, d.activeGesture,
     )
 }
 
@@ -301,10 +319,23 @@ fun FilamentCompanionSpikeHost(
             return@LaunchedEffect
         }
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        var lastSampled: SpikeDiagnostics? = null
+        var lastMemSampleMs = 0L
         while (true) {
-            val sampled = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
-            onDiagnosticsUpdated?.invoke(sampled)
-            delay(1000L)
+            val nowMs = SystemClock.elapsedRealtime()
+            val gesture = controller.activeGesture
+            val prev = lastSampled
+            if (prev == null || nowMs - lastMemSampleMs >= 1000L) {
+                val sampled = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
+                lastSampled = sampled
+                lastMemSampleMs = nowMs
+                onDiagnosticsUpdated?.invoke(sampled)
+            } else if (prev.activeGesture != gesture) {
+                val updated = prev.copy(activeGesture = gesture, fps = controller.currentFps)
+                lastSampled = updated
+                onDiagnosticsUpdated?.invoke(updated)
+            }
+            delay(100L)
         }
     }
 
@@ -335,25 +366,49 @@ fun FilamentCompanionSpikeHost(
             factory = { ctx ->
                 TextureView(ctx).apply {
                     isOpaque = false
+                    val touchSlopPx = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+                    var downX = 0f
+                    var downY = 0f
+                    var downTimeMs = 0L
+                    var maxTravelPx = 0f
                     setOnTouchListener { v, event ->
                         val nx = ((event.x / v.width.coerceAtLeast(1)) - 0.5f) * 2f
                         val ny = ((event.y / v.height.coerceAtLeast(1)) - 0.5f) * 2f
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
+                                downX = event.x
+                                downY = event.y
+                                downTimeMs = event.eventTime
+                                maxTravelPx = 0f
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
                                 controller.onTouchDown(nx, ny)
                                 true
                             }
                             MotionEvent.ACTION_MOVE -> {
+                                val dist = hypot(event.x - downX, event.y - downY)
+                                if (dist > maxTravelPx) maxTravelPx = dist
                                 controller.onTouchMove(nx, ny)
                                 true
                             }
                             MotionEvent.ACTION_UP -> {
-                                controller.onTouchUp()
-                                v.performClick()
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                                val dist = hypot(event.x - downX, event.y - downY)
+                                if (dist > maxTravelPx) maxTravelPx = dist
+                                val durationMs = (event.eventTime - downTimeMs).coerceAtLeast(0L)
+                                val tapped = isQuickTap(
+                                    maxTravelPx = maxTravelPx,
+                                    touchSlopPx = touchSlopPx,
+                                    durationMs = durationMs,
+                                )
+                                controller.onTouchUp(isTap = tapped)
+                                if (tapped) {
+                                    v.performClick()
+                                }
                                 true
                             }
                             MotionEvent.ACTION_CANCEL -> {
-                                controller.onTouchUp()
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                                controller.onTouchUp(isTap = false)
                                 true
                             }
                             else -> false
@@ -440,6 +495,9 @@ private class FilamentSpikeController(
     var baselineGraphicsMb: Long = -1L
         private set
 
+    val activeGesture: String
+        get() = microGestureEngine.activeGestureName
+
     private val choreographer = Choreographer.getInstance()
 
     fun setAnimationsEnabled(enabled: Boolean) {
@@ -468,11 +526,11 @@ private class FilamentSpikeController(
         microGestureEngine.onTouchMove(normalizedX, normalizedY)
     }
 
-    fun onTouchUp() {
+    fun onTouchUp(isTap: Boolean = true) {
         isTouching = false
         val t = currentElapsedSec()
         lastTouchTimeSec = t
-        microGestureEngine.onTouchUp(t)
+        microGestureEngine.onTouchUp(t, isTap = isTap)
     }
 
     fun attachTextureView(textureView: TextureView) {
@@ -648,6 +706,7 @@ private class FilamentSpikeController(
      */
     private fun minFrameIntervalNs(): Long {
         if (isTouching) return ACTIVE_FRAME_INTERVAL_NS
+        if (microGestureEngine.activeGestureName != "Ambient Drift") return ACTIVE_FRAME_INTERVAL_NS
         if (isSpeakingActive) return ACTIVE_FRAME_INTERVAL_NS
         if (!animationsEnabled) return SLEEP_FRAME_INTERVAL_NS
         return when (currentCompanionState) {

@@ -8,6 +8,13 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
+enum class MicroGestureState(val displayName: String) {
+    TRACKING("Tracking"),
+    NOD("Nod"),
+    SQUINT("Squint"),
+    AMBIENT_DRIFT("Ambient Drift"),
+}
+
 data class MicroGestureOutput(
     val yawDeg: Float,
     val pitchDeg: Float,
@@ -22,6 +29,8 @@ class VikingMicroGestureEngine(
         const val MAX_GAZE_PITCH_DEG = 12f
         const val AMBIENT_YAW_AMPLITUDE = 3.0f
         const val AMBIENT_PITCH_AMPLITUDE = 2.0f
+        const val DOUBLE_TAP_WINDOW_SEC = 0.35f
+        const val TAP_REACTION_DURATION_SEC = 0.35f
     }
 
     private var currentYaw = 0f
@@ -35,6 +44,12 @@ class VikingMicroGestureEngine(
     private var tapReactionStartTimeSec = 0f
     private var isDoubleTap = false
 
+    @Volatile
+    private var activeGestureState: MicroGestureState = MicroGestureState.AMBIENT_DRIFT
+
+    val activeGestureName: String
+        get() = activeGestureState.displayName
+
     // Blinking schedule
     private var nextBlinkTimeSec = 3.2f
     private var blinkStartTimeSec = -1f
@@ -47,6 +62,7 @@ class VikingMicroGestureEngine(
 
     fun onTouchDown(normalizedX: Float, normalizedY: Float, timeSec: Float) {
         isDragging = true
+        activeGestureState = MicroGestureState.TRACKING
         updateTouchTarget(normalizedX, normalizedY)
     }
 
@@ -56,22 +72,32 @@ class VikingMicroGestureEngine(
         }
     }
 
-    fun onTouchUp(timeSec: Float) {
+    fun onTouchUp(timeSec: Float, isTap: Boolean = true) {
         isDragging = false
         targetYaw = 0f
         targetPitch = 0f
 
-        // Detect tap vs release: if tap occurred, trigger micro-reaction
-        if (lastTapTimeSec > 0f && (timeSec - lastTapTimeSec) < 0.35f) {
+        if (!isTap) {
+            tapReactionActive = false
+            isDoubleTap = false
+            lastTapTimeSec = -1f
+            activeGestureState = MicroGestureState.AMBIENT_DRIFT
+            return
+        }
+
+        // Detect tap vs double-tap reaction
+        if (lastTapTimeSec >= 0f && (timeSec - lastTapTimeSec) < DOUBLE_TAP_WINDOW_SEC) {
             isDoubleTap = true
             tapReactionActive = true
             tapReactionStartTimeSec = timeSec
             lastTapTimeSec = -1f
+            activeGestureState = MicroGestureState.SQUINT
         } else {
             isDoubleTap = false
             tapReactionActive = true
             tapReactionStartTimeSec = timeSec
             lastTapTimeSec = timeSec
+            activeGestureState = MicroGestureState.NOD
         }
     }
 
@@ -87,6 +113,7 @@ class VikingMicroGestureEngine(
         animationsEnabled: Boolean,
     ): MicroGestureOutput {
         if (!animationsEnabled) {
+            activeGestureState = MicroGestureState.AMBIENT_DRIFT
             return MicroGestureOutput(0f, 0f, 0f)
         }
 
@@ -129,19 +156,19 @@ class VikingMicroGestureEngine(
         currentYaw += (effectiveTargetYaw - currentYaw) * smoothFactor
         currentPitch += (effectiveTargetPitch - currentPitch) * smoothFactor
 
-        // 3. Touch tap reaction (nod)
+        // 3. Touch tap reaction (nod / squint)
         var reactionPitch = 0f
         var reactionBlinkBoost = 0f
         if (tapReactionActive) {
             val reactionElapsed = elapsedSec - tapReactionStartTimeSec
-            if (reactionElapsed in 0f..0.35f) {
+            if (reactionElapsed in 0f..TAP_REACTION_DURATION_SEC) {
                 if (isDoubleTap) {
                     // Cheerful squint
                     reactionBlinkBoost = 0.38f
-                    reactionPitch = -sin(reactionElapsed / 0.35f * PI.toFloat()) * 2.0f
+                    reactionPitch = -sin(reactionElapsed / TAP_REACTION_DURATION_SEC * PI.toFloat()) * 2.0f
                 } else {
                     // Attentive nod
-                    val phase = reactionElapsed / 0.35f
+                    val phase = reactionElapsed / TAP_REACTION_DURATION_SEC
                     reactionPitch = sin(phase * PI.toFloat()) * 3.5f
                     if (phase in 0.3f..0.7f) {
                         reactionBlinkBoost = sin((phase - 0.3f) / 0.4f * PI.toFloat()) * 0.85f
@@ -150,6 +177,13 @@ class VikingMicroGestureEngine(
             } else {
                 tapReactionActive = false
             }
+        }
+
+        activeGestureState = when {
+            isDragging -> MicroGestureState.TRACKING
+            tapReactionActive && isDoubleTap -> MicroGestureState.SQUINT
+            tapReactionActive -> MicroGestureState.NOD
+            else -> MicroGestureState.AMBIENT_DRIFT
         }
 
         // 4. Organic stochastic blinking

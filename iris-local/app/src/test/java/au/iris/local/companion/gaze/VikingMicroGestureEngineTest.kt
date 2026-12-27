@@ -1,8 +1,12 @@
 package au.iris.local.companion.gaze
 
 import au.iris.local.companion.CompanionState
+import au.iris.local.companion.SpikeDiagnostics
+import au.iris.local.companion.formatSpikeDiagnostics
+import au.iris.local.companion.isQuickTap
 import java.util.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -240,5 +244,81 @@ class VikingMicroGestureEngineTest {
         assertTrue("SLEEPY should bias pitch downward: ${sleepyOut.pitchDeg}", sleepyOut.pitchDeg < -1.0f)
         assertTrue("THINKING should bias pitch upward: ${thinkingOut.pitchDeg}", thinkingOut.pitchDeg > 2.0f)
         assertTrue("THINKING should bias yaw positively: ${thinkingOut.yawDeg}", thinkingOut.yawDeg > 2.0f)
+    }
+
+    @Test
+    fun activeGestureNameTracksAmbientTrackingNodSquintAndDragRelease() {
+        val engine = VikingMicroGestureEngine(Random(42L))
+        assertEquals("Ambient Drift", engine.activeGestureName)
+
+        // Touch down enters Tracking
+        engine.onTouchDown(0.2f, 0.1f, 0.10f)
+        assertEquals("Tracking", engine.activeGestureName)
+        engine.update(0.12f, 0.02f, CompanionState.IDLE, animationsEnabled = true)
+        assertEquals("Tracking", engine.activeGestureName)
+
+        // Quick tap release enters Nod
+        engine.onTouchUp(0.14f, isTap = true)
+        assertEquals("Nod", engine.activeGestureName)
+        engine.update(0.25f, 0.02f, CompanionState.IDLE, animationsEnabled = true)
+        assertEquals("Nod", engine.activeGestureName)
+
+        // Second quick tap within double-tap window enters Squint
+        engine.onTouchDown(0.2f, 0.1f, 0.28f)
+        assertEquals("Tracking", engine.activeGestureName)
+        engine.onTouchUp(0.32f, isTap = true)
+        assertEquals("Squint", engine.activeGestureName)
+        engine.update(0.45f, 0.02f, CompanionState.IDLE, animationsEnabled = true)
+        assertEquals("Squint", engine.activeGestureName)
+
+        // After reaction duration expires, returns to Ambient Drift
+        engine.update(0.75f, 0.02f, CompanionState.IDLE, animationsEnabled = true)
+        assertEquals("Ambient Drift", engine.activeGestureName)
+
+        // Drag release (isTap = false) returns directly to Ambient Drift without Nod/Squint
+        engine.onTouchDown(0.0f, 0.0f, 1.00f)
+        assertEquals("Tracking", engine.activeGestureName)
+        engine.onTouchMove(0.8f, 0.5f)
+        engine.onTouchUp(1.20f, isTap = false)
+        assertEquals("Ambient Drift", engine.activeGestureName)
+        engine.update(1.25f, 0.02f, CompanionState.IDLE, animationsEnabled = true)
+        assertEquals("Ambient Drift", engine.activeGestureName)
+    }
+
+    @Test
+    fun formatSpikeDiagnosticsDisplaysActiveGestureAlongsideFpsAndLoad() {
+        val diagnostics = SpikeDiagnostics(
+            totalRamMb = 8192L,
+            availRamMb = 4096L,
+            pssMb = 200L,
+            nativePssMb = 90L,
+            nativeHeapMb = 64L,
+            graphicsMb = 40L,
+            baselinePssMb = 160L,
+            baselineGraphicsMb = 20L,
+            loadTimeMs = 350L,
+            fps = 60f,
+            activeGesture = "Squint",
+        )
+        val formatted = formatSpikeDiagnostics(diagnostics)
+        assertTrue("Expected load time in diagnostics: $formatted", formatted.contains("Viking load 350 ms"))
+        assertTrue("Expected FPS in diagnostics: $formatted", formatted.contains("60 FPS"))
+        assertTrue("Expected Gesture in diagnostics: $formatted", formatted.contains("Gesture: Squint"))
+    }
+
+    @Test
+    fun isQuickTapDifferentiatesTapFromDragAndLongHold() {
+        val touchSlopPx = 24f
+        assertTrue(isQuickTap(maxTravelPx = 0f, touchSlopPx = touchSlopPx, durationMs = 60L))
+        assertTrue(isQuickTap(maxTravelPx = 12f, touchSlopPx = touchSlopPx, durationMs = 200L))
+        assertTrue(isQuickTap(maxTravelPx = 24f, touchSlopPx = touchSlopPx, durationMs = 400L))
+
+        // Exceeds drag threshold
+        assertFalse(isQuickTap(maxTravelPx = 24.5f, touchSlopPx = touchSlopPx, durationMs = 80L))
+        // Exceeds tap duration (long hold)
+        assertFalse(isQuickTap(maxTravelPx = 4f, touchSlopPx = touchSlopPx, durationMs = 450L))
+        // Invalid inputs
+        assertFalse(isQuickTap(maxTravelPx = Float.NaN, touchSlopPx = touchSlopPx, durationMs = 50L))
+        assertFalse(isQuickTap(maxTravelPx = 0f, touchSlopPx = -1f, durationMs = 50L))
     }
 }
