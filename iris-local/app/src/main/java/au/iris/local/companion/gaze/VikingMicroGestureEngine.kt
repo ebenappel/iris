@@ -144,6 +144,7 @@ class VikingMicroGestureEngine(
                     ambientYaw += 5.5f
                 }
                 CompanionState.LISTENING -> ambientPitch += 2.0f
+                CompanionState.CELEBRATING -> ambientPitch += sin(elapsedSec * 4.5f) * 1.2f
                 else -> Unit
             }
         }
@@ -157,15 +158,17 @@ class VikingMicroGestureEngine(
         currentPitch += (effectiveTargetPitch - currentPitch) * smoothFactor
 
         // 3. Touch tap reaction (nod / squint)
+        var reactionYaw = 0f
         var reactionPitch = 0f
         var reactionBlinkBoost = 0f
         if (tapReactionActive) {
             val reactionElapsed = elapsedSec - tapReactionStartTimeSec
             if (reactionElapsed in 0f..TAP_REACTION_DURATION_SEC) {
                 if (isDoubleTap) {
-                    // Cheerful squint
+                    // Cheerful squint + playful left-to-right head shimmy
                     reactionBlinkBoost = 0.38f
                     reactionPitch = -sin(reactionElapsed / TAP_REACTION_DURATION_SEC * PI.toFloat()) * 2.0f
+                    reactionYaw = sin(reactionElapsed / TAP_REACTION_DURATION_SEC * 2f * PI.toFloat()) * 2.2f
                 } else {
                     // Attentive nod
                     val phase = reactionElapsed / TAP_REACTION_DURATION_SEC
@@ -220,9 +223,10 @@ class VikingMicroGestureEngine(
             }
         }
 
-        val finalYaw = currentYaw.coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
+        val drowsyLids = if (companionState == CompanionState.SLEEPY) 0.32f else 0f
+        val finalYaw = (currentYaw + reactionYaw).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
         val finalPitch = (currentPitch + reactionPitch).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
-        val finalBlink = maxOf(blinkWeight, reactionBlinkBoost).coerceIn(0f, 1f)
+        val finalBlink = maxOf(blinkWeight, reactionBlinkBoost, drowsyLids).coerceIn(0f, 1f)
 
         return MicroGestureOutput(
             yawDeg = finalYaw,

@@ -370,4 +370,56 @@ class VikingMicroGestureEngineTest {
             assertTrue(out.blinkWeight in 0f..1f)
         }
     }
+
+    @Test
+    fun sleepyStateMaintainsDrowsyLidsBlinkBaseline() {
+        val engine = VikingMicroGestureEngine(Random(42L))
+        val dt = 0.05f
+        var elapsedSec = 0f
+
+        repeat(100) {
+            elapsedSec += dt
+            val out = engine.update(elapsedSec, dt, CompanionState.SLEEPY, animationsEnabled = true)
+            assertTrue(
+                "Expected SLEEPY blinkWeight >= 0.30f (drowsy lids), got ${out.blinkWeight} at t=$elapsedSec",
+                out.blinkWeight >= 0.30f,
+            )
+            assertTrue("blinkWeight out of [0, 1]: ${out.blinkWeight}", out.blinkWeight in 0f..1f)
+        }
+    }
+
+    @Test
+    fun doubleTapReactionExhibitsCheerfulYawShimmyDeflection() {
+        val baselineEngine = VikingMicroGestureEngine(Random(42L))
+        val doubleTapEngine = VikingMicroGestureEngine(Random(42L))
+        val dt = 0.01f
+        var elapsedSec = 0f
+
+        doubleTapEngine.onTouchDown(0f, 0f, 0.02f)
+        doubleTapEngine.onTouchUp(0.04f)
+        doubleTapEngine.onTouchDown(0f, 0f, 0.10f)
+        doubleTapEngine.onTouchUp(0.12f)
+
+        var maxPositiveShimmy = 0f
+        var maxNegativeShimmy = 0f
+        var postReactionDelta = 0f
+
+        repeat(60) { step ->
+            elapsedSec += dt
+            val baseOut = baselineEngine.update(elapsedSec, dt, CompanionState.IDLE, animationsEnabled = true)
+            val tapOut = doubleTapEngine.update(elapsedSec, dt, CompanionState.IDLE, animationsEnabled = true)
+            val yawDelta = tapOut.yawDeg - baseOut.yawDeg
+
+            if (elapsedSec in 0.12f..(0.12f + VikingMicroGestureEngine.TAP_REACTION_DURATION_SEC)) {
+                if (yawDelta > maxPositiveShimmy) maxPositiveShimmy = yawDelta
+                if (yawDelta < maxNegativeShimmy) maxNegativeShimmy = yawDelta
+            } else if (step == 59) {
+                postReactionDelta = kotlin.math.abs(yawDelta)
+            }
+        }
+
+        assertTrue("Expected positive yaw shimmy >= 1.8f, got $maxPositiveShimmy", maxPositiveShimmy >= 1.8f)
+        assertTrue("Expected negative yaw shimmy <= -1.8f, got $maxNegativeShimmy", maxNegativeShimmy <= -1.8f)
+        assertTrue("Expected yaw shimmy to settle after reaction window, got $postReactionDelta", postReactionDelta < 0.05f)
+    }
 }
