@@ -321,4 +321,53 @@ class VikingMicroGestureEngineTest {
         assertFalse(isQuickTap(maxTravelPx = Float.NaN, touchSlopPx = touchSlopPx, durationMs = 50L))
         assertFalse(isQuickTap(maxTravelPx = 0f, touchSlopPx = -1f, durationMs = 50L))
     }
+
+    @Test
+    fun largeDeltaSecOnResumeClampsSmoothlyWithoutNanOrOutOfBounds() {
+        val engine = VikingMicroGestureEngine(Random(42L))
+        engine.onTouchDown(1.0f, -1.0f, 0.5f)
+        engine.update(0.6f, 0.1f, CompanionState.IDLE, animationsEnabled = true)
+        engine.onTouchUp(0.6f, isTap = false)
+        assertEquals("Ambient Drift", engine.activeGestureName)
+
+        val largeDeltaSec = 5.0f
+        var elapsedSec = 0.6f + largeDeltaSec
+        val resumed = engine.update(
+            elapsedSec = elapsedSec,
+            deltaSec = largeDeltaSec,
+            companionState = CompanionState.THINKING,
+            animationsEnabled = true,
+        )
+
+        assertFalse("yawDeg should not be NaN", resumed.yawDeg.isNaN())
+        assertFalse("pitchDeg should not be NaN", resumed.pitchDeg.isNaN())
+        assertFalse("blinkWeight should not be NaN", resumed.blinkWeight.isNaN())
+        assertTrue("yawDeg should be finite", resumed.yawDeg.isFinite())
+        assertTrue("pitchDeg should be finite", resumed.pitchDeg.isFinite())
+        assertTrue("blinkWeight should be finite", resumed.blinkWeight.isFinite())
+        assertTrue(
+            "yawDeg out of bounds after large delta: ${resumed.yawDeg}",
+            resumed.yawDeg in -VikingMicroGestureEngine.MAX_GAZE_YAW_DEG..VikingMicroGestureEngine.MAX_GAZE_YAW_DEG,
+        )
+        assertTrue(
+            "pitchDeg out of bounds after large delta: ${resumed.pitchDeg}",
+            resumed.pitchDeg in -VikingMicroGestureEngine.MAX_GAZE_PITCH_DEG..VikingMicroGestureEngine.MAX_GAZE_PITCH_DEG,
+        )
+        assertTrue(
+            "blinkWeight out of bounds after large delta: ${resumed.blinkWeight}",
+            resumed.blinkWeight in 0f..1f,
+        )
+
+        val dt = 1f / 60f
+        repeat(30) {
+            elapsedSec += dt
+            val out = engine.update(elapsedSec, dt, CompanionState.IDLE, animationsEnabled = true)
+            assertTrue(out.yawDeg.isFinite())
+            assertTrue(out.pitchDeg.isFinite())
+            assertTrue(out.blinkWeight.isFinite())
+            assertTrue(out.yawDeg in -VikingMicroGestureEngine.MAX_GAZE_YAW_DEG..VikingMicroGestureEngine.MAX_GAZE_YAW_DEG)
+            assertTrue(out.pitchDeg in -VikingMicroGestureEngine.MAX_GAZE_PITCH_DEG..VikingMicroGestureEngine.MAX_GAZE_PITCH_DEG)
+            assertTrue(out.blinkWeight in 0f..1f)
+        }
+    }
 }

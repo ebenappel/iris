@@ -511,7 +511,7 @@ private class FilamentSpikeController(
 
     private fun currentElapsedSec(): Float {
         val start = startTimeNs
-        if (start == 0L) return 0f
+        if (start == 0L) return lastElapsedSec
         return (((System.nanoTime() - start) / 1_000_000_000.0).toFloat()).coerceAtLeast(lastElapsedSec)
     }
 
@@ -677,6 +677,8 @@ private class FilamentSpikeController(
     fun resume() {
         if (destroyed || running) return
         running = true
+        lastUpdateSec = -1f
+        startTimeNs = 0L
         lastRenderNs = 0L
         fpsWindowStartNs = 0L
         fpsFrames = 0
@@ -685,6 +687,8 @@ private class FilamentSpikeController(
 
     fun pause() {
         running = false
+        isTouching = false
+        microGestureEngine.onTouchUp(currentElapsedSec(), isTap = false)
         choreographer.removeFrameCallback(this)
     }
 
@@ -746,7 +750,10 @@ private class FilamentSpikeController(
             return
         }
 
-        if (startTimeNs == 0L) startTimeNs = frameTimeNanos
+        if (startTimeNs == 0L) {
+            val baseSec = maxOf(lastElapsedSec, lastTouchTimeSec)
+            startTimeNs = frameTimeNanos - (baseSec * NS_PER_SEC.toDouble()).toLong()
+        }
         val rawElapsedSec = ((frameTimeNanos - startTimeNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
         val elapsedSec = maxOf(rawElapsedSec, lastElapsedSec, lastTouchTimeSec)
         val deltaSec = if (lastUpdateSec >= 0f) (elapsedSec - lastUpdateSec).coerceIn(0f, 0.25f) else 0f

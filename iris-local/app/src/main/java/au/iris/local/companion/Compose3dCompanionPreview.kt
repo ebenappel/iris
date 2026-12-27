@@ -400,8 +400,9 @@ fun Compose3dCompanionPreviewCard(
                                 Text(
                                     text = String.format(
                                         Locale.US,
-                                        "Dev Stats: %.0f FPS · Iris PSS %d MB (tap to expand)",
+                                        "Dev Stats: %.0f FPS · %s · Iris PSS %d MB (tap to expand)",
                                         d.fps,
+                                        d.activeGesture,
                                         d.pssMb,
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
