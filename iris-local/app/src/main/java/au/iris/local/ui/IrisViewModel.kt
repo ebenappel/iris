@@ -360,6 +360,7 @@ data class IrisUiState(
     val benchmarkReport: StudioBenchmarkReport? = null,
     val benchmarkBusy: Boolean = false,
     val companion3dPreviewActive: Boolean = false,
+    val companion3dResumeAfterGemma: Boolean = false,
     val companion3dStatusMessage: String? = null,
 ) {
     val effectiveAnimationLevel: AnimationLevel
@@ -476,6 +477,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var studioOnlineJob: Job? = null
     private var studioHistory: StudioHistoryStack<StudioBitmapSnapshot>? = null
+    private var lastGemmaReleaseNote: String? = null
 
     private data class StudioBitmapSnapshot(
         val bitmap: Bitmap,
@@ -541,13 +543,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     init {
         BackgroundReindexScheduler.scheduleChargingOnlyReindex(application)
         llmManager.onEngineUnloaded = {
+            var resume = false
             _uiState.update { state ->
-                if (state.engineState is EngineState.Ready) {
+                resume = state.companion3dResumeAfterGemma
+                val next = if (state.engineState is EngineState.Ready) {
                     state.copy(engineState = EngineState.Idle)
                 } else {
                     state
                 }
+                if (next.activeHeavyConsumer == HeavyConsumer.GEMMA_LLM) {
+                    next.copy(activeHeavyConsumer = HeavyConsumer.NONE)
+                } else {
+                    next
+                }
             }
+            if (resume) previewCompanion3d()
         }
         viewModelScope.launch {
             voiceModelManager.status.collect { voiceStatus ->
@@ -1244,6 +1254,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             val thoughtBuffer = StringBuilder()
             var backendUsed = "On-device"
             try {
+                if (_uiState.value.engineState !is EngineState.Ready) {
+                    prepareHeavyConsumer(HeavyConsumer.GEMMA_LLM)
+                }
                 if (_uiState.value.engineState !is EngineState.Ready) {
                     _uiState.update { it.copy(engineState = EngineState.Loading("Preparing local model...")) }
                 }
@@ -3956,23 +3969,45 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(flashcardDecks = updated) }
     }
 
-    suspend fun prepareHeavyConsumer(requested: HeavyConsumer): MemoryTransitionPlan {
-        val availMb = MemoryBudgetManager.readAvailableRamMb(getApplication())
-        val current = if (_uiState.value.engineState is EngineState.Ready) {
-            HeavyConsumer.GEMMA_LLM
-        } else {
-            _uiState.value.activeHeavyConsumer
+    private fun planHeavyConsumer(requested: HeavyConsumer): MemoryTransitionPlan {
+        val app = getApplication<Application>()
+        val state = _uiState.value
+        val current = when {
+            state.engineState is EngineState.Ready -> HeavyConsumer.GEMMA_LLM
+            state.activeHeavyConsumer == HeavyConsumer.GEMMA_LLM -> HeavyConsumer.NONE
+            else -> state.activeHeavyConsumer
         }
-        val plan = MemoryBudgetManager.evaluateMemoryTransition(
+        return MemoryBudgetManager.planTransition(
             current = current,
             requested = requested,
-            availableRamMb = availMb,
+            availableRamMb = MemoryBudgetManager.readAvailableRamMb(app),
+            totalRamMb = MemoryBudgetManager.readTotalRamMb(app),
+            companion3dActive = state.companion3dPreviewActive,
         )
+    }
+
+    suspend fun prepareHeavyConsumer(requested: HeavyConsumer): MemoryTransitionPlan {
+        val app = getApplication<Application>()
+        val plan = planHeavyConsumer(requested)
+        val availBefore = MemoryBudgetManager.readAvailableRamMb(app)
         if (plan.shouldUnloadGemma) {
             llmManager.release()
+            val availAfter = MemoryBudgetManager.readAvailableRamMb(app)
+            val note = MemoryBudgetManager.describeGemmaRelease(availBefore, availAfter)
+            lastGemmaReleaseNote = note
             _uiState.update {
                 it.copy(
                     engineState = EngineState.Idle,
+                    activeHeavyConsumer = requested,
+                    statusBanner = "${plan.reason}. $note",
+                )
+            }
+        } else if (plan.shouldReleaseCompanion3d) {
+            _uiState.update {
+                it.copy(
+                    companion3dPreviewActive = false,
+                    companion3dResumeAfterGemma = plan.resumeCompanion3dAfterGemma,
+                    companion3dStatusMessage = plan.reason,
                     activeHeavyConsumer = requested,
                     statusBanner = plan.reason,
                 )
@@ -4250,6 +4285,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 themeComfortSettings = updated,
                 companion3dPreviewActive = if (nextEnabled) it.companion3dPreviewActive else false,
+                companion3dResumeAfterGemma = if (nextEnabled) it.companion3dResumeAfterGemma else false,
                 companion3dStatusMessage = if (nextEnabled) {
                     "Experimental 3D Companion enabled for this session."
                 } else {
@@ -4276,7 +4312,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun previewCompanion3d() {
         viewModelScope.launch {
             val state = _uiState.value
-            val availMb = MemoryBudgetManager.readAvailableRamMb(getApplication())
+            val plan = planHeavyConsumer(HeavyConsumer.COMPANION_3D)
+            val availMb = if (plan.projectedAvailableRamMb >= 0L) {
+                plan.projectedAvailableRamMb
+            } else {
+                MemoryBudgetManager.readAvailableRamMb(getApplication())
+            }
             val decision = canActivateCompanion3d(
                 config = state.themeComfortSettings.companion3dConfig,
                 isSafeMode = state.isSafeMode,
@@ -4287,18 +4328,22 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         companion3dPreviewActive = false,
+                        companion3dResumeAfterGemma = false,
                         companion3dStatusMessage = decision.reason,
                         statusBanner = decision.reason,
                     )
                 }
                 return@launch
             }
+            lastGemmaReleaseNote = null
             prepareHeavyConsumer(HeavyConsumer.COMPANION_3D)
+            val message = listOfNotNull(decision.reason, lastGemmaReleaseNote).joinToString(" ")
             _uiState.update {
                 it.copy(
                     companion3dPreviewActive = true,
-                    companion3dStatusMessage = decision.reason,
-                    statusBanner = decision.reason,
+                    companion3dResumeAfterGemma = false,
+                    companion3dStatusMessage = message,
+                    statusBanner = message,
                 )
             }
         }
@@ -4312,6 +4357,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     companion3dPreviewActive = false,
+                    companion3dResumeAfterGemma = false,
                     companion3dStatusMessage = "Returned to 2D Companion.",
                     statusBanner = "Returned to 2D Companion.",
                 )
