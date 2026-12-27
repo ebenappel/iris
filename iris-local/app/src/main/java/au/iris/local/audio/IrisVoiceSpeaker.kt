@@ -1,8 +1,10 @@
 package au.iris.local.audio
 
 import android.content.Context
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import au.iris.local.companion.SpeechMouthTracker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,22 +42,37 @@ class IrisVoiceSpeaker(context: Context) {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 _isSpeaking.value = true
+                if (utteranceId != null) {
+                    SpeechMouthTracker.onStart(utteranceId, SystemClock.elapsedRealtime())
+                }
+            }
+
+            /** Only some voice engines send word timing; when they do, the mouth re-syncs on every word. */
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                if (utteranceId != null) {
+                    SpeechMouthTracker.onRange(utteranceId, start, SystemClock.elapsedRealtime())
+                }
             }
 
             override fun onDone(utteranceId: String?) {
                 _isSpeaking.value = false
                 _speakingMessageId.value = null
+                if (utteranceId != null) {
+                    SpeechMouthTracker.onDone(utteranceId, SystemClock.elapsedRealtime())
+                }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 _isSpeaking.value = false
                 _speakingMessageId.value = null
+                SpeechMouthTracker.clear(SystemClock.elapsedRealtime())
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
                 _isSpeaking.value = false
                 _speakingMessageId.value = null
+                SpeechMouthTracker.clear(SystemClock.elapsedRealtime())
             }
         })
     }
@@ -95,10 +112,12 @@ class IrisVoiceSpeaker(context: Context) {
         _speakingMessageId.value = messageId
         _isSpeaking.value = true
         val utteranceId = messageId ?: UUID.randomUUID().toString()
+        SpeechMouthTracker.prepare(utteranceId, text, CALM_SPEECH_RATE)
         val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         if (result == TextToSpeech.ERROR) {
             _isSpeaking.value = false
             _speakingMessageId.value = null
+            SpeechMouthTracker.clear(SystemClock.elapsedRealtime())
         }
     }
 
@@ -107,6 +126,7 @@ class IrisVoiceSpeaker(context: Context) {
         tts?.stop()
         _isSpeaking.value = false
         _speakingMessageId.value = null
+        SpeechMouthTracker.clear(SystemClock.elapsedRealtime())
     }
 
     fun release() {
@@ -118,6 +138,7 @@ class IrisVoiceSpeaker(context: Context) {
         isReady = false
         _isSpeaking.value = false
         _speakingMessageId.value = null
+        SpeechMouthTracker.clear(SystemClock.elapsedRealtime())
     }
 
     companion object {
