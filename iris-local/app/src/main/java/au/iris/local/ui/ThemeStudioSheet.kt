@@ -242,6 +242,7 @@ fun ThemeStudioDialog(
     onRemoveOptionalPack: (IrisThemeId) -> Unit,
     onLaunchShowMeHow: () -> Unit,
     onDismiss: () -> Unit,
+    onSpeakTest: () -> Unit = {},
 ) {
     val isKitLookActive = isKitLookActive()
     AlertDialog(
@@ -580,6 +581,7 @@ fun ThemeStudioDialog(
                                 cartoonIntensity = settings.cartoonIntensity,
                                 config = settings.companion3dConfig,
                                 onReturnTo2d = onReturnTo2dCompanion,
+                                onSpeakTest = onSpeakTest,
                             )
                         }
                     }

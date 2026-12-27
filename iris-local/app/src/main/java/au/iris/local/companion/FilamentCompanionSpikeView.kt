@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.opengl.Matrix
 import android.os.Debug
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.Surface
@@ -726,7 +727,13 @@ private class FilamentSpikeController(
 
             if (morphBindings.isNotEmpty()) {
                 val blinkWeight = computeSpikeBlinkWeight(elapsedSec, animationsEnabled)
-                val jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
+                val spokenJaw = if (animationsEnabled && isSpeakingActive) {
+                    SpeechMouthTracker.jawWeight(SystemClock.elapsedRealtime())
+                } else {
+                    null
+                }
+                val jawOpenWeight = spokenJaw
+                    ?: computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, isSpeakingActive)
                 if (blinkWeight != lastBlinkWeight || jawOpenWeight != lastJawWeight) {
                     lastBlinkWeight = blinkWeight
                     lastJawWeight = jawOpenWeight

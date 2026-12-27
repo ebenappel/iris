@@ -301,6 +301,7 @@ fun Compose3dCompanionPreviewCard(
     cartoonIntensity: Float,
     config: Companion3dConfig,
     onReturnTo2d: () -> Unit,
+    onSpeakTest: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val spec = IrisThemeCatalog.specFor(themeId, littleVikingAuroraNight)
@@ -405,6 +406,15 @@ fun Compose3dCompanionPreviewCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            OutlinedButton(
+                onClick = onSpeakTest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("Speak test sentence")
+            }
 
             OutlinedButton(
                 onClick = {

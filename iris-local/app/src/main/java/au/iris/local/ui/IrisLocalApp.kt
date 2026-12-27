@@ -687,6 +687,7 @@ fun IrisLocalApp(
                 onRemoveOptionalPack = viewModel::removeOptionalThemePack,
                 onLaunchShowMeHow = viewModel::startShowMeHowTour,
                 onDismiss = { viewModel.setThemeStudioVisible(false) },
+                onSpeakTest = viewModel::speakCompanionTestSentence,
             )
         }
 

@@ -3873,6 +3873,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         voiceSpeaker.stop()
     }
 
+    fun speakCompanionTestSentence() {
+        voiceSpeaker.speak(TEST_SENTENCE, null)
+    }
+
     fun closeStudioSlideshow() {
         voiceSpeaker.stop()
         _uiState.update { it.copy(studioSlideshowSlides = emptyList()) }
@@ -4540,6 +4544,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val DEFAULT_IMAGE_PROMPT = "Describe this image clearly."
         const val DEFAULT_DOCUMENT_PROMPT = "Summarise this document clearly."
+        private const val TEST_SENTENCE =
+            "Hello, I am your Little Viking. I am here beside you, calm and ready to help. Take a slow breath with me, and tell me what you need."
     }
 }
 
