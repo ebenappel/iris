@@ -182,6 +182,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
@@ -2671,10 +2673,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildCurrentSystemPrompt(
         lowEnergyMode: Boolean = _uiState.value.prefs.lowEnergyMode,
-    ): String = PromptPolicy.buildSystemPrompt(
-        lowEnergyMode = lowEnergyMode,
-        memoryFacts = memoryStore.enabledFacts(),
-    )
+    ): String {
+        val base = PromptPolicy.buildSystemPrompt(
+            lowEnergyMode = lowEnergyMode,
+            memoryFacts = memoryStore.enabledFacts(),
+        )
+        val today = LocalDate.now().format(
+            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault()),
+        )
+        return "$base\nToday's date is $today."
+    }
 
     private fun refreshConversationSystemPromptIfReady() {
         val ready = _uiState.value.modelStatus as? ModelStatus.Ready
