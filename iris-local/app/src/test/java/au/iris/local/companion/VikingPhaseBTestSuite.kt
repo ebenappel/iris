@@ -26,6 +26,7 @@ import org.junit.runners.Suite
     VikingLightingScheduleTest::class,
     FilamentCompanionFallbackTest::class,
     SpeechMouthModelTest::class,
+    VikingCompanionAssetContractTest::class,
     MoodReactionPolicyTest::class,
     MemoryPlannerPolicyTest::class,
     VikingOfflinePrivacyTest::class,

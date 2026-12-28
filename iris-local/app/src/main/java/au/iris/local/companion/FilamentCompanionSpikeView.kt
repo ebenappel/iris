@@ -472,9 +472,7 @@ private class FilamentSpikeController(
     private class MorphTargetBinding(
         val entity: Int,
         val count: Int,
-        val blinkLeftIndex: Int,
-        val blinkRightIndex: Int,
-        val jawOpenIndex: Int,
+        val indices: VikingMorphIndices,
     ) {
         val weights = FloatArray(count)
     }
@@ -489,8 +487,13 @@ private class FilamentSpikeController(
     private val pitchMatrix = FloatArray(16)
     private val gazeMatrix = FloatArray(16)
     private val outMatrix = FloatArray(16)
+    private val visemeTarget = SpeechVisemeBuffer()
+    private val visemeSmoother = SpeechVisemeSmoother()
     private var lastBlinkWeight = -1f
     private var lastJawWeight = -1f
+    private var lastRoundWeight = -1f
+    private var lastWideWeight = -1f
+    private var lastCloseWeight = -1f
 
     private val microGestureEngine = VikingMicroGestureEngine()
     private var currentCompanionState: CompanionState = CompanionState.IDLE
@@ -540,6 +543,7 @@ private class FilamentSpikeController(
         animationsEnabled = enabled
         if (!enabled) {
             microGestureEngine.clearMoodReaction()
+            resetMouthMorphWeights()
         }
     }
 
@@ -753,17 +757,13 @@ private class FilamentSpikeController(
                 val names = loaded.getMorphTargetNames(entity)
                 val count = names.size
                 if (count > 0) {
-                    val blinkLeft = names.indexOfFirst { it == "eyeBlinkLeft" }
-                    val blinkRight = names.indexOfFirst { it == "eyeBlinkRight" }
-                    val jawOpen = names.indexOfFirst { it == "jawOpen" }
-                    if (blinkLeft >= 0 || blinkRight >= 0 || jawOpen >= 0) {
+                    val indices = resolveVikingMorphIndices(names.asList())
+                    if (indices.hasAnyBoundMorph) {
                         morphBindings.add(
                             MorphTargetBinding(
                                 entity = entity,
                                 count = count,
-                                blinkLeftIndex = blinkLeft,
-                                blinkRightIndex = blinkRight,
-                                jawOpenIndex = jawOpen,
+                                indices = indices,
                             )
                         )
                     }
@@ -833,7 +833,35 @@ private class FilamentSpikeController(
         isTouching = false
         microGestureEngine.onTouchUp(currentElapsedSec(), isTap = false)
         microGestureEngine.clearMoodReaction()
+        resetMouthMorphWeights()
         choreographer.removeFrameCallback(this)
+    }
+
+    private fun resetMouthMorphWeights() {
+        visemeSmoother.reset()
+        lastJawWeight = 0f
+        lastRoundWeight = 0f
+        lastWideWeight = 0f
+        lastCloseWeight = 0f
+        val eng = engine ?: return
+        if (morphBindings.isEmpty()) return
+        val blinkWeight = if (lastBlinkWeight >= 0f) lastBlinkWeight else 0f
+        val rm = eng.renderableManager
+        for (binding in morphBindings) {
+            val rInst = rm.getInstance(binding.entity)
+            if (rInst != 0) {
+                writeVikingMorphWeights(
+                    indices = binding.indices,
+                    weights = binding.weights,
+                    blinkWeight = blinkWeight,
+                    jawWeight = 0f,
+                    roundWeight = 0f,
+                    wideWeight = 0f,
+                    closeWeight = 0f,
+                )
+                rm.setMorphWeights(rInst, binding.weights, 0)
+            }
+        }
     }
 
     private fun resolveAnimationIndex(state: CompanionState): Int {
@@ -955,31 +983,69 @@ private class FilamentSpikeController(
             if (morphBindings.isNotEmpty()) {
                 val blinkWeight = gesture.blinkWeight
                 val speakingNow = isSpeakingActive || SpeechMouthTracker.isActive()
-                val spokenJaw = if (animationsEnabled && speakingNow) {
-                    SpeechMouthTracker.jawWeight(SystemClock.elapsedRealtime())
+                val hasTrackedSpeech = if (animationsEnabled && speakingNow) {
+                    SpeechMouthTracker.sampleVisemeTargetInto(SystemClock.elapsedRealtime(), visemeTarget)
                 } else {
-                    null
+                    false
                 }
-                val jawOpenWeight = spokenJaw
-                    ?: computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, speakingNow)
-                if (blinkWeight != lastBlinkWeight || jawOpenWeight != lastJawWeight) {
+                val jawOpenWeight: Float
+                val roundWeight: Float
+                val wideWeight: Float
+                val closeWeight: Float
+                if (animationsEnabled && speakingNow) {
+                    if (hasTrackedSpeech) {
+                        val lowEnergyScale = if (lowEnergy3dPacing) 0.5f else 1f
+                        visemeSmoother.step(
+                            targetJaw = visemeTarget.jaw,
+                            targetRound = visemeTarget.round * lowEnergyScale,
+                            targetWide = visemeTarget.wide * lowEnergyScale,
+                            targetClose = visemeTarget.close * lowEnergyScale,
+                            deltaMs = deltaSec * 1000f,
+                        )
+                        jawOpenWeight = visemeSmoother.jaw
+                        roundWeight = visemeSmoother.round
+                        wideWeight = visemeSmoother.wide
+                        closeWeight = visemeSmoother.close
+                    } else {
+                        visemeSmoother.reset()
+                        jawOpenWeight = computeSpikeJawOpenWeight(elapsedSec, animationsEnabled, speakingNow)
+                        roundWeight = 0f
+                        wideWeight = 0f
+                        closeWeight = 0f
+                    }
+                } else {
+                    visemeSmoother.reset()
+                    jawOpenWeight = 0f
+                    roundWeight = 0f
+                    wideWeight = 0f
+                    closeWeight = 0f
+                }
+                if (
+                    blinkWeight != lastBlinkWeight ||
+                    jawOpenWeight != lastJawWeight ||
+                    roundWeight != lastRoundWeight ||
+                    wideWeight != lastWideWeight ||
+                    closeWeight != lastCloseWeight
+                ) {
                     lastBlinkWeight = blinkWeight
                     lastJawWeight = jawOpenWeight
+                    lastRoundWeight = roundWeight
+                    lastWideWeight = wideWeight
+                    lastCloseWeight = closeWeight
                     val rm = eng.renderableManager
                     for (binding in morphBindings) {
                         val rInst = rm.getInstance(binding.entity)
                         if (rInst != 0) {
-                            val weights = binding.weights
-                            if (binding.blinkLeftIndex in 0 until binding.count) {
-                                weights[binding.blinkLeftIndex] = blinkWeight
-                            }
-                            if (binding.blinkRightIndex in 0 until binding.count) {
-                                weights[binding.blinkRightIndex] = blinkWeight
-                            }
-                            if (binding.jawOpenIndex in 0 until binding.count) {
-                                weights[binding.jawOpenIndex] = jawOpenWeight
-                            }
-                            rm.setMorphWeights(rInst, weights, 0)
+                            writeVikingMorphWeights(
+                                indices = binding.indices,
+                                weights = binding.weights,
+                                blinkWeight = blinkWeight,
+                                jawWeight = jawOpenWeight,
+                                roundWeight = roundWeight,
+                                wideWeight = wideWeight,
+                                closeWeight = closeWeight,
+                            )
+                            rm.setMorphWeights(rInst, binding.weights, 0)
                         }
                     }
                 }

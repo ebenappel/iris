@@ -155,6 +155,11 @@ class VikingOfflinePrivacyTest {
         assertPureOfflinePolicyFile("VikingLightingSchedule.kt")
     }
 
+    @Test
+    fun speechMouthModelIsPureKotlinWithNoLoggingOrPersistence() {
+        assertPureOfflinePolicyFile("SpeechMouthModel.kt")
+    }
+
     private fun assertPureOfflinePolicyFile(relativePath: String) {
         val file = File(companionSourceRoot(), relativePath)
         assertTrue("Expected $relativePath at ${file.path}", file.isFile)
