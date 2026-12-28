@@ -3,6 +3,8 @@ package au.iris.local.companion
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
 import au.iris.local.theme.IrisThemeId
+import au.iris.local.ui.VIKING_3D_TOP_SCALE
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -132,9 +134,10 @@ class FilamentCompanionFallbackTest {
 
     @Test
     fun vikingLightingAndExposureConstantsAreBalanced() {
-        assertTrue(VIKING_KEY_LIGHT_INTENSITY > 95_000f)
-        assertTrue(VIKING_FILL_LIGHT_INTENSITY in 20_000f..VIKING_KEY_LIGHT_INTENSITY)
-        assertTrue(VIKING_AMBIENT_INTENSITY in 10_000f..60_000f)
-        assertTrue(VIKING_EXPOSURE_BOOST in 1.05f..1.6f)
+        assertEquals(107_500f, VIKING_KEY_LIGHT_INTENSITY, 0.1f)
+        assertEquals(22_500f, VIKING_FILL_LIGHT_INTENSITY, 0.1f)
+        assertEquals(17_500f, VIKING_AMBIENT_INTENSITY, 0.1f)
+        assertEquals(1.125f, VIKING_EXPOSURE_BOOST, 0.001f)
+        assertEquals(1.69f, VIKING_3D_TOP_SCALE, 0.001f)
     }
 }

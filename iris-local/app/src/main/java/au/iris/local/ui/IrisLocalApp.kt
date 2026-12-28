@@ -1003,7 +1003,7 @@ fun IrisLocalApp(
 }
 
 private const val TOP_BAR_COMPANION_BASE_DP = 88f
-internal const val VIKING_3D_TOP_SCALE = 1.3f
+internal const val VIKING_3D_TOP_SCALE = 1.3f * 1.3f
 
 @Composable
 private fun IrisTopBar(
@@ -1037,40 +1037,16 @@ private fun IrisTopBar(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .clipToBounds(),
         ) {
-            // Far Left: Low-Energy pill button
-            if (lowEnergyMode) {
-                Button(
-                    onClick = onToggleLowEnergy,
-                    isTopBar = true,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                ) {
-                    Text("Low-Energy: On", maxLines = 1)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onToggleLowEnergy,
-                    isTopBar = true,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                ) {
-                    Text("Low-Energy", maxLines = 1)
-                }
-            }
-
-            // Center Stack: Companion behind/above the "Iris Local" title
+            // Center Stack: Companion behind/above the "Iris Local" title (full square viewport, never squeezed by side buttons)
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clipToBounds(),
+                modifier = Modifier.align(Alignment.Center),
                 contentAlignment = Alignment.Center,
             ) {
                 if (companionVisible) {
@@ -1108,11 +1084,36 @@ private fun IrisTopBar(
                 }
             }
 
-            // Far Right: Grounding pill button
+            // Far Left: Low-Energy pill button (rendered above center stack so it stays fully visible and tappable)
+            Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                if (lowEnergyMode) {
+                    Button(
+                        onClick = onToggleLowEnergy,
+                        isTopBar = true,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Text("Low-Energy: On", maxLines = 1)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onToggleLowEnergy,
+                        isTopBar = true,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Text("Low-Energy", maxLines = 1)
+                    }
+                }
+            }
+
+            // Far Right: Grounding pill button (rendered above center stack so it stays fully visible and tappable)
             FilledTonalButton(
                 onClick = onOpenGrounding,
                 isTopBar = true,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
             ) {
                 Text("Grounding", maxLines = 1)
