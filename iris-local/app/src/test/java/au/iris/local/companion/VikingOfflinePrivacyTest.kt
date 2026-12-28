@@ -5,11 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Offline privacy verification gate for Phase V-B (VB07).
+ * Offline privacy verification gate for Phase V-B / V-C (VB07 / VC05).
  *
  * Guarantees that the Viking 3D companion renderer, procedural micro-gesture engine,
- * speech lip-sync tracker, and all companion package sources contain zero network
- * imports or HTTP client references, ensuring strictly offline local operation.
+ * speech lip-sync tracker, lighting schedule, mood reaction policy, and all companion
+ * package sources contain zero network, telemetry, or cloud imports/references,
+ * ensuring strictly offline local operation.
  */
 class VikingOfflinePrivacyTest {
 
@@ -25,6 +26,35 @@ class VikingOfflinePrivacyTest {
         "retrofit",
         "io.ktor.client",
         "org.apache.http",
+    )
+
+    private val forbiddenTelemetryPatterns = listOf(
+        "com.google.firebase.analytics",
+        "com.google.firebase.crashlytics",
+        "com.google.firebase.perf",
+        "com.google.android.gms.analytics",
+        "com.google.android.gms.measurement",
+        "io.sentry",
+        "com.datadog",
+        "com.amplitude",
+        "com.mixpanel",
+        "com.segment",
+        "com.bugsnag",
+        "com.newrelic",
+        "com.microsoft.appcenter",
+        "io.opentelemetry",
+    )
+
+    private val forbiddenCloudPatterns = listOf(
+        "com.google.firebase",
+        "com.google.cloud",
+        "com.google.api.services",
+        "com.google.ai.client",
+        "com.amazonaws",
+        "software.amazon.awssdk",
+        "com.azure",
+        "ai.openai",
+        "com.anthropic",
     )
 
     private fun companionSourceRoot(): File = listOf(
@@ -43,6 +73,7 @@ class VikingOfflinePrivacyTest {
             "IrisCompanionRenderer.kt" to "class Filament3dCompanionRenderer",
             "SpeechMouthModel.kt" to "object SpeechMouthTracker",
             "MoodReactionPolicy.kt" to "object MoodReactionPolicy",
+            "VikingLightingSchedule.kt" to "object VikingLightingSchedule",
         )
 
         for ((relativePath, expectedDeclaration) in requiredTargets) {
@@ -53,7 +84,9 @@ class VikingOfflinePrivacyTest {
                 "Expected '$expectedDeclaration' in $relativePath",
                 content.contains(expectedDeclaration),
             )
-            assertNoNetworkImports(relativePath, content)
+            assertNoForbiddenPatterns(relativePath, content, "network", forbiddenNetworkPatterns)
+            assertNoForbiddenPatterns(relativePath, content, "telemetry", forbiddenTelemetryPatterns)
+            assertNoForbiddenPatterns(relativePath, content, "cloud", forbiddenCloudPatterns)
         }
     }
 
@@ -68,16 +101,50 @@ class VikingOfflinePrivacyTest {
         assertTrue("Expected companion Kotlin sources under ${root.path}", kotlinFiles.isNotEmpty())
         for (file in kotlinFiles) {
             val relativePath = file.relativeTo(root).path.replace('\\', '/')
-            assertNoNetworkImports(relativePath, file.readText())
+            assertNoForbiddenPatterns(relativePath, file.readText(), "network", forbiddenNetworkPatterns)
         }
     }
 
     @Test
+    fun allCompanionPackageFilesContainZeroTelemetryOrCloudImports() {
+        val root = companionSourceRoot()
+        val kotlinFiles = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .sortedBy { it.path }
+            .toList()
+
+        assertTrue("Expected companion Kotlin sources under ${root.path}", kotlinFiles.isNotEmpty())
+        val scannedPaths = mutableSetOf<String>()
+        for (file in kotlinFiles) {
+            val relativePath = file.relativeTo(root).path.replace('\\', '/')
+            scannedPaths += relativePath
+            val content = file.readText()
+            assertNoForbiddenPatterns(relativePath, content, "telemetry", forbiddenTelemetryPatterns)
+            assertNoForbiddenPatterns(relativePath, content, "cloud", forbiddenCloudPatterns)
+        }
+
+        assertTrue("Expected VikingLightingSchedule.kt in scan", "VikingLightingSchedule.kt" in scannedPaths)
+        assertTrue("Expected MoodReactionPolicy.kt in scan", "MoodReactionPolicy.kt" in scannedPaths)
+        assertTrue("Expected gaze/VikingMicroGestureEngine.kt in scan", "gaze/VikingMicroGestureEngine.kt" in scannedPaths)
+    }
+
+    @Test
     fun moodReactionPolicyIsPureKotlinWithNoLoggingOrPersistence() {
-        val file = File(companionSourceRoot(), "MoodReactionPolicy.kt")
-        assertTrue("Expected MoodReactionPolicy.kt at ${file.path}", file.isFile)
+        assertPureOfflinePolicyFile("MoodReactionPolicy.kt")
+    }
+
+    @Test
+    fun vikingLightingScheduleIsPureKotlinWithNoLoggingOrPersistence() {
+        assertPureOfflinePolicyFile("VikingLightingSchedule.kt")
+    }
+
+    private fun assertPureOfflinePolicyFile(relativePath: String) {
+        val file = File(companionSourceRoot(), relativePath)
+        assertTrue("Expected $relativePath at ${file.path}", file.isFile)
         val content = file.readText()
-        assertNoNetworkImports("MoodReactionPolicy.kt", content)
+        assertNoForbiddenPatterns(relativePath, content, "network", forbiddenNetworkPatterns)
+        assertNoForbiddenPatterns(relativePath, content, "telemetry", forbiddenTelemetryPatterns)
+        assertNoForbiddenPatterns(relativePath, content, "cloud", forbiddenCloudPatterns)
 
         val forbiddenPatterns = listOf(
             "import android.",
@@ -94,27 +161,32 @@ class VikingOfflinePrivacyTest {
         )
         for (pattern in forbiddenPatterns) {
             assertTrue(
-                "Forbidden pattern '$pattern' found in MoodReactionPolicy.kt",
+                "Forbidden pattern '$pattern' found in $relativePath",
                 !content.contains(pattern),
             )
         }
     }
 
-    private fun assertNoNetworkImports(relativePath: String, content: String) {
+    private fun assertNoForbiddenPatterns(
+        relativePath: String,
+        content: String,
+        category: String,
+        patterns: List<String>,
+    ) {
         val importLines = content.lineSequence()
             .map { it.trim() }
             .filter { it.startsWith("import ") }
             .toList()
 
-        for (pattern in forbiddenNetworkPatterns) {
+        for (pattern in patterns) {
             val offendingImport = importLines.firstOrNull { it.contains(pattern, ignoreCase = true) }
             assertTrue(
-                "Forbidden network import '$pattern' found in $relativePath: $offendingImport",
+                "Forbidden $category import '$pattern' found in $relativePath: $offendingImport",
                 offendingImport == null,
             )
             val hasCodeReference = content.contains(pattern, ignoreCase = true)
             assertTrue(
-                "Forbidden network reference '$pattern' found in $relativePath",
+                "Forbidden $category reference '$pattern' found in $relativePath",
                 !hasCodeReference,
             )
         }
