@@ -22,13 +22,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1073,19 +1066,7 @@ private fun IrisTopBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedVisibility(
-                    visible = companionVisible,
-                    enter = if (effectiveAnimationLevel == AnimationLevel.OFF) {
-                        EnterTransition.None
-                    } else {
-                        fadeIn() + expandVertically(expandFrom = Alignment.Top)
-                    },
-                    exit = if (effectiveAnimationLevel == AnimationLevel.OFF) {
-                        ExitTransition.None
-                    } else {
-                        fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
-                    },
-                ) {
+                if (companionVisible) {
                     avatarRenderer.RenderAvatar(
                         themeId = themeComfortSettings.activeTheme,
                         companionState = companionState,
