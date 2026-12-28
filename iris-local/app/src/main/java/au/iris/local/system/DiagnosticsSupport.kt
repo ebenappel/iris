@@ -130,13 +130,14 @@ fun formatDiagnosticsReadout(
     val graphicsStr = if (input.sample.graphicsMb >= 0L) "${input.sample.graphicsMb} MB" else "n/a"
     val lowestStr = input.lowestFreeRamMb?.let { "$it MB" } ?: "n/a"
     val spike = input.spike
+    val filamentStr = if (spike != null) "Running" else "Not running"
     val loadStr = when {
-        spike == null -> "3D not active"
+        spike == null -> "Filament not running"
         spike.loadTimeMs > 0L -> "${spike.loadTimeMs} ms"
         else -> "loading"
     }
-    val fpsStr = if (spike != null) String.format(Locale.US, "%.0f FPS", spike.fps) else "3D not active"
-    val gestureStr = spike?.activeGesture ?: "3D not active"
+    val fpsStr = if (spike != null) String.format(Locale.US, "%.0f FPS", spike.fps) else "Filament not running"
+    val gestureStr = spike?.activeGesture ?: "Filament not running"
 
     val sb = StringBuilder()
     sb.appendLine("Iris Local Diagnostics (${formatDiagnosticsTimestamp(input.generatedAtMs, zoneId)})")
@@ -153,7 +154,7 @@ fun formatDiagnosticsReadout(
         "Memory: Iris PSS ${input.sample.pssMb} MB · Native ${input.sample.nativePssMb} MB · " +
             "Native heap ${input.sample.nativeHeapMb} MB · Graphics $graphicsStr",
     )
-    sb.appendLine("3D Companion: Load $loadStr · FPS $fpsStr · Gesture $gestureStr")
+    sb.appendLine("3D Companion: Filament $filamentStr · Load $loadStr · FPS $fpsStr · Gesture $gestureStr")
     sb.appendLine(
         "Modes & thermal: Animation ${input.animationLevel.name} · " +
             "Low-Energy ${if (input.lowEnergyMode) "On" else "Off"} · " +

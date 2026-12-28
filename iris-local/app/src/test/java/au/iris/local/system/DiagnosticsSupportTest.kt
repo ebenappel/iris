@@ -120,7 +120,7 @@ class DiagnosticsSupportTest {
         assertTrue(readout.contains("[ABOVE]"))
         assertTrue(readout.contains("Lowest free RAM (since opened): 1200 MB"))
         assertTrue(readout.contains("Iris PSS 310 MB"))
-        assertTrue(readout.contains("Load 3D not active · FPS 3D not active · Gesture 3D not active"))
+        assertTrue(readout.contains("3D Companion: Filament Not running · Load Filament not running · FPS Filament not running · Gesture Filament not running"))
         assertTrue(readout.contains("Animation GENTLE · Low-Energy On · Safe Mode Off · Thermal Light · Low-memory flag No"))
         assertTrue(readout.contains("Gemma unloaded (planner: Camera)"))
     }
@@ -171,7 +171,7 @@ class DiagnosticsSupportTest {
 
         assertTrue(readout.contains("[BELOW]"))
         assertTrue(readout.contains("Graphics n/a"))
-        assertTrue(readout.contains("3D Companion: Load 840 ms · FPS 59 FPS · Gesture Gaze Drift"))
+        assertTrue(readout.contains("3D Companion: Filament Running · Load 840 ms · FPS 59 FPS · Gesture Gaze Drift"))
         assertTrue(readout.contains("Safe Mode On · Thermal Moderate · Low-memory flag Yes"))
         assertTrue(readout.contains("  None"))
     }

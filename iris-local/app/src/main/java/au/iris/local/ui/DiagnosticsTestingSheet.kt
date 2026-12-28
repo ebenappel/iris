@@ -162,20 +162,24 @@ fun DiagnosticsTestingSheet(
                     if (sample.graphicsMb >= 0L) "${sample.graphicsMb} MB" else "n/a",
                 )
                 DiagnosticsLine(
+                    "Filament",
+                    if (spike != null) "Running" else "Not running",
+                )
+                DiagnosticsLine(
                     "Load time",
                     when {
-                        spike == null -> "3D not active"
+                        spike == null -> "Filament not running"
                         spike.loadTimeMs > 0L -> "${spike.loadTimeMs} ms"
                         else -> "loading"
                     },
                 )
                 DiagnosticsLine(
                     "FPS",
-                    spike?.let { String.format(Locale.US, "%.0f FPS", it.fps) } ?: "3D not active",
+                    spike?.let { String.format(Locale.US, "%.0f FPS", it.fps) } ?: "Filament not running",
                 )
                 DiagnosticsLine(
                     "Gesture",
-                    spike?.activeGesture ?: "3D not active",
+                    spike?.activeGesture ?: "Filament not running",
                 )
             }
 

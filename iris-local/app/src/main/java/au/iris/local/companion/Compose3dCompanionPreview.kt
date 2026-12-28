@@ -359,6 +359,8 @@ fun Compose3dCompanionPreviewCard(
                     onFallbackTo2d = { reason ->
                         filamentFallbackReason = reason
                         useFilamentSpike = false
+                        spikeDiagnostics = null
+                        onSpikeDiagnosticsUpdated(null)
                         onFilamentFallback(reason)
                     },
                     onDiagnosticsUpdated = {

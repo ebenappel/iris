@@ -77,6 +77,9 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 const val DEFAULT_SPIKE_ASSET_PATH = "viking_companion.glb"
@@ -178,6 +181,50 @@ data class SpikeDiagnostics(
     val fps: Float,
     val activeGesture: String = "Ambient Drift",
 )
+
+/**
+ * Process-wide holder for the latest live [SpikeDiagnostics] emitted by any running
+ * [FilamentCompanionSpikeHost] (main header 3D companion or Theme Studio preview).
+ * Tracks active hosts by source ID so closing one host never clobbers another still running,
+ * and clears to null once all Filament hosts stop or fall back to 2D.
+ */
+object SpikeDiagnosticsStore {
+    private const val DEFAULT_SOURCE = "default"
+    private val lock = Any()
+    private val activeBySource = LinkedHashMap<String, SpikeDiagnostics>()
+    private val _latest = MutableStateFlow<SpikeDiagnostics?>(null)
+    val latest: StateFlow<SpikeDiagnostics?> = _latest.asStateFlow()
+
+    val current: SpikeDiagnostics?
+        get() = _latest.value
+
+    fun update(diagnostics: SpikeDiagnostics?, sourceId: String = DEFAULT_SOURCE) {
+        synchronized(lock) {
+            if (diagnostics == null) {
+                activeBySource.remove(sourceId)
+            } else {
+                activeBySource.remove(sourceId)
+                activeBySource[sourceId] = diagnostics
+            }
+            _latest.value = activeBySource.values.lastOrNull()
+        }
+    }
+
+    fun clearOnFallback(sourceId: String = DEFAULT_SOURCE) {
+        update(diagnostics = null, sourceId = sourceId)
+    }
+
+    fun clearSource(sourceId: String = DEFAULT_SOURCE) {
+        update(diagnostics = null, sourceId = sourceId)
+    }
+
+    fun clearAll() {
+        synchronized(lock) {
+            activeBySource.clear()
+            _latest.value = null
+        }
+    }
+}
 
 sealed interface SpikeGlbSource {
     data class BundledAsset(val assetName: String) : SpikeGlbSource
@@ -383,9 +430,22 @@ fun FilamentCompanionSpikeHost(
     val animationsEnabled = effectiveAnimationLevel != AnimationLevel.OFF
     var loadError by remember { mutableStateOf<String?>(null) }
 
+    val controller = remember(context, customGlbPackPath) {
+        FilamentSpikeController(
+            context = context,
+            source = resolveSpikeGlbSource(customGlbPackPath),
+            onError = { msg -> loadError = msg },
+        )
+    }
+    val diagnosticsSourceId = remember(controller) {
+        "filament-${System.identityHashCode(controller)}"
+    }
+
     LaunchedEffect(loadError) {
         val err = loadError
         if (err != null) {
+            SpikeDiagnosticsStore.clearOnFallback(diagnosticsSourceId)
+            onDiagnosticsUpdated?.invoke(null)
             onFallbackTo2d(err)
         }
     }
@@ -394,16 +454,9 @@ fun FilamentCompanionSpikeHost(
         return
     }
 
-    val controller = remember(context, customGlbPackPath) {
-        FilamentSpikeController(
-            context = context,
-            source = resolveSpikeGlbSource(customGlbPackPath),
-            onError = { msg -> loadError = msg },
-        )
-    }
-
     LaunchedEffect(controller, showDiagnostics) {
         if (!showDiagnostics) {
+            SpikeDiagnosticsStore.clearSource(diagnosticsSourceId)
             onDiagnosticsUpdated?.invoke(null)
             return@LaunchedEffect
         }
@@ -418,10 +471,12 @@ fun FilamentCompanionSpikeHost(
                 val sampled = withContext(Dispatchers.Default) { sampleSpikeDiagnostics(am, controller) }
                 lastSampled = sampled
                 lastMemSampleMs = nowMs
+                SpikeDiagnosticsStore.update(sampled, diagnosticsSourceId)
                 onDiagnosticsUpdated?.invoke(sampled)
             } else if (prev.activeGesture != gesture) {
                 val updated = prev.copy(activeGesture = gesture, fps = controller.currentFps)
                 lastSampled = updated
+                SpikeDiagnosticsStore.update(updated, diagnosticsSourceId)
                 onDiagnosticsUpdated?.invoke(updated)
             }
             delay(100L)
@@ -443,6 +498,7 @@ fun FilamentCompanionSpikeHost(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             controller.destroy()
+            SpikeDiagnosticsStore.clearSource(diagnosticsSourceId)
             onDiagnosticsUpdated?.invoke(null)
         }
     }

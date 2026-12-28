@@ -32,6 +32,7 @@ import au.iris.local.bridge.buildAppointmentPrepCard
 import au.iris.local.bridge.detectCalendarClashes
 import au.iris.local.companion.ActiveMoodReaction
 import au.iris.local.companion.SpikeDiagnostics
+import au.iris.local.companion.SpikeDiagnosticsStore
 import au.iris.local.companion.ActivityLogEntry
 import au.iris.local.companion.ActivityLogStore
 import au.iris.local.companion.AutonomyDecision
@@ -580,6 +581,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             totalMlPackMb = mlPackManager.totalInstalledPackMb(),
             reindexStatus = BackgroundReindexScheduler.getLastReindexStatus(app),
             walkthroughState = savedWalkthrough,
+            spikeDiagnostics = SpikeDiagnosticsStore.current,
         )
     }
 
@@ -643,6 +645,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             voiceSpeaker.speakingMessageId.collect { msgId ->
                 _uiState.update { it.copy(speakingMessageId = msgId) }
+            }
+        }
+        viewModelScope.launch {
+            SpikeDiagnosticsStore.latest.collect { diagnostics ->
+                _uiState.update { it.copy(spikeDiagnostics = diagnostics) }
             }
         }
         if (!_uiState.value.isSafeMode) {
@@ -4365,7 +4372,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSpikeDiagnostics(diagnostics: SpikeDiagnostics?) {
-        _uiState.update { it.copy(spikeDiagnostics = diagnostics) }
+        SpikeDiagnosticsStore.update(diagnostics)
     }
 
     fun recordFilamentFallback(reason: String) {

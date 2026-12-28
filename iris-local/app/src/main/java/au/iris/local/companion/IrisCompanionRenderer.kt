@@ -297,7 +297,7 @@ class Filament3dCompanionRenderer(
                     runtimeFallbackReason = reason
                 },
                 modifier = modifier,
-                showDiagnostics = false,
+                showDiagnostics = true,
                 moodReaction = activeMoodReaction,
                 auroraNight = auroraNight,
                 isGroundingActive = isGroundingActive,

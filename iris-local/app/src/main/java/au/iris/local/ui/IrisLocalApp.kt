@@ -793,7 +793,6 @@ fun IrisLocalApp(
                 onLaunchShowMeHow = viewModel::startShowMeHowTour,
                 onDismiss = { viewModel.setThemeStudioVisible(false) },
                 onSpeakTest = viewModel::speakCompanionTestSentence,
-                onSpikeDiagnosticsUpdated = viewModel::updateSpikeDiagnostics,
                 onFilamentFallback = viewModel::recordFilamentFallback,
             )
         }
