@@ -377,6 +377,9 @@ object IrisThemeCatalog {
         pausedForMemoryBudget: Boolean = false,
         memoryCheckSignal: Any? = null,
         activeMoodReaction: ActiveMoodReaction? = null,
+        auroraNight: Boolean = false,
+        isGroundingActive: Boolean = false,
+        allowLowEnergy3d: Boolean = false,
         sizeScale3d: Float = 1f,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
@@ -388,6 +391,9 @@ object IrisThemeCatalog {
                 pausedForMemoryBudget = pausedForMemoryBudget,
                 memoryCheckSignal = memoryCheckSignal,
                 activeMoodReaction = activeMoodReaction,
+                auroraNight = auroraNight,
+                isGroundingActive = isGroundingActive,
+                allowLowEnergy3d = allowLowEnergy3d,
                 sizeScale = sizeScale3d,
             )
         } else {

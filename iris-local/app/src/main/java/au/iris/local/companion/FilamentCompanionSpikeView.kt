@@ -299,6 +299,9 @@ fun FilamentCompanionSpikeHost(
     showDiagnostics: Boolean = true,
     onDiagnosticsUpdated: ((SpikeDiagnostics?) -> Unit)? = null,
     moodReaction: ActiveMoodReaction? = null,
+    auroraNight: Boolean = false,
+    isGroundingActive: Boolean = false,
+    lowEnergy3dPacing: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -370,6 +373,9 @@ fun FilamentCompanionSpikeHost(
     }
 
     controller.setCompanionState(companionState, isSpeaking)
+    controller.setLightingAuroraNight(auroraNight)
+    controller.setGroundingActive(isGroundingActive)
+    controller.setLowEnergy3dPacing(lowEnergy3dPacing)
 
     LaunchedEffect(controller, moodReaction?.id, animationsEnabled) {
         if (animationsEnabled && moodReaction != null && moodReaction.kind != MoodReactionKind.NONE) {
@@ -486,6 +492,11 @@ private class FilamentSpikeController(
     private var currentCompanionState: CompanionState = CompanionState.IDLE
     private var isSpeakingActive: Boolean = false
     private var animationsEnabled: Boolean = true
+    private var auroraNightEnabled: Boolean = false
+    private var isGroundingActive: Boolean = false
+    private var lowEnergy3dPacing: Boolean = false
+    private var appliedLighting: VikingLightingPreset? = null
+    private var lastLightingCheckMs: Long = 0L
     private var isTouching: Boolean = false
     private var running: Boolean = false
     private var destroyed: Boolean = false
@@ -545,6 +556,60 @@ private class FilamentSpikeController(
         isSpeakingActive = speaking || state == CompanionState.TALKING || SpeechMouthTracker.isActive()
     }
 
+    fun setLightingAuroraNight(enabled: Boolean) {
+        if (auroraNightEnabled == enabled) return
+        auroraNightEnabled = enabled
+        applyLightingIfNeeded(force = true)
+    }
+
+    fun setGroundingActive(active: Boolean) {
+        isGroundingActive = active
+    }
+
+    fun setLowEnergy3dPacing(enabled: Boolean) {
+        lowEnergy3dPacing = enabled
+    }
+
+    private fun applyLightingIfNeeded(force: Boolean = false) {
+        val eng = engine ?: return
+        val scn = scene ?: return
+        val nowMs = SystemClock.elapsedRealtime()
+        if (!force && lastLightingCheckMs != 0L && nowMs - lastLightingCheckMs < 60_000L) {
+            return
+        }
+        lastLightingCheckMs = nowMs
+
+        val preset = VikingLightingSchedule.currentPreset(auroraNight = auroraNightEnabled)
+        if (preset == appliedLighting) return
+        appliedLighting = preset
+
+        val lm = eng.lightManager
+        if (lightEntity != 0) {
+            val keyInst = lm.getInstance(lightEntity)
+            if (keyInst != 0) {
+                lm.setColor(keyInst, preset.keyColor.r, preset.keyColor.g, preset.keyColor.b)
+                lm.setIntensity(keyInst, preset.keyIntensity)
+            }
+        }
+        if (fillLightEntity != 0) {
+            val fillInst = lm.getInstance(fillLightEntity)
+            if (fillInst != 0) {
+                lm.setColor(fillInst, preset.fillColor.r, preset.fillColor.g, preset.fillColor.b)
+                lm.setIntensity(fillInst, preset.fillIntensity)
+            }
+        }
+        val newIbl = IndirectLight.Builder()
+            .irradiance(1, floatArrayOf(preset.ambientColor.r, preset.ambientColor.g, preset.ambientColor.b))
+            .intensity(preset.ambientIntensity)
+            .build(eng)
+        val oldIbl = indirectLight
+        scn.indirectLight = newIbl
+        indirectLight = newIbl
+        if (oldIbl != null) {
+            eng.destroyIndirectLight(oldIbl)
+        }
+    }
+
     private fun currentElapsedSec(): Float {
         val start = startTimeNs
         if (start == 0L) return lastElapsedSec
@@ -593,27 +658,38 @@ private class FilamentSpikeController(
             vw.scene = scn
             vw.camera = cam
 
+            val initialLighting = VikingLightingSchedule.currentPreset(auroraNight = auroraNightEnabled)
+
             val light = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
-                .color(1.0f, 0.96f, 0.92f)
-                .intensity(VIKING_KEY_LIGHT_INTENSITY)
+                .color(initialLighting.keyColor.r, initialLighting.keyColor.g, initialLighting.keyColor.b)
+                .intensity(initialLighting.keyIntensity)
                 .direction(0.3f, -0.6f, -0.8f)
                 .build(eng, light)
             scn.addEntity(light)
 
             val fillLight = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
-                .color(1.0f, 0.94f, 0.86f)
-                .intensity(VIKING_FILL_LIGHT_INTENSITY)
+                .color(initialLighting.fillColor.r, initialLighting.fillColor.g, initialLighting.fillColor.b)
+                .intensity(initialLighting.fillIntensity)
                 .direction(-0.4f, -0.1f, -0.9f)
                 .build(eng, fillLight)
             scn.addEntity(fillLight)
 
             val ibl = IndirectLight.Builder()
-                .irradiance(1, floatArrayOf(1.0f, 0.97f, 0.93f))
-                .intensity(VIKING_AMBIENT_INTENSITY)
+                .irradiance(
+                    1,
+                    floatArrayOf(
+                        initialLighting.ambientColor.r,
+                        initialLighting.ambientColor.g,
+                        initialLighting.ambientColor.b,
+                    ),
+                )
+                .intensity(initialLighting.ambientIntensity)
                 .build(eng)
             scn.indirectLight = ibl
+            appliedLighting = initialLighting
+            lastLightingCheckMs = SystemClock.elapsedRealtime()
 
             cam.setExposure(
                 VIKING_CAMERA_APERTURE,
@@ -765,10 +841,13 @@ private class FilamentSpikeController(
 
     /**
      * Minimum time between rendered frames. Active clips and touch dragging run at 60 FPS
-     * even on 120 Hz screens; calm states render slower (30 FPS for IDLE, 15 FPS for SLEEPY).
+     * even on 120 Hz screens; calm states render slower (30 FPS for IDLE / GROUNDING,
+     * 15 FPS for SLEEPY or explicit Low-Energy 3D pacing).
      */
     private fun minFrameIntervalNs(): Long {
+        if (lowEnergy3dPacing) return SLEEP_FRAME_INTERVAL_NS
         if (isTouching) return ACTIVE_FRAME_INTERVAL_NS
+        if (isGroundingActive) return IDLE_FRAME_INTERVAL_NS
         if (microGestureEngine.activeGestureName != "Ambient Drift") return ACTIVE_FRAME_INTERVAL_NS
         if (isSpeakingActive) return ACTIVE_FRAME_INTERVAL_NS
         if (!animationsEnabled) return SLEEP_FRAME_INTERVAL_NS
@@ -819,11 +898,15 @@ private class FilamentSpikeController(
         lastElapsedSec = elapsedSec
         lastUpdateSec = elapsedSec
 
+        applyLightingIfNeeded()
+
         val gesture: MicroGestureOutput = microGestureEngine.update(
             elapsedSec = elapsedSec,
             deltaSec = deltaSec,
             companionState = currentCompanionState,
             animationsEnabled = animationsEnabled,
+            isGroundingActive = isGroundingActive,
+            lowEnergyReducedMotion = lowEnergy3dPacing,
         )
 
         asset?.let { loaded ->
@@ -832,7 +915,8 @@ private class FilamentSpikeController(
             if (hasAnim) {
                 val animIndex = resolveAnimationIndex(currentCompanionState).coerceIn(0, animator.animationCount - 1)
                 val dur = animator.getAnimationDuration(animIndex).coerceAtLeast(0.1f)
-                animator.applyAnimation(animIndex, elapsedSec % dur)
+                val animTimeSec = if (lowEnergy3dPacing) elapsedSec * 0.5f else elapsedSec
+                animator.applyAnimation(animIndex, animTimeSec % dur)
             }
 
             if (headEntity != 0) {

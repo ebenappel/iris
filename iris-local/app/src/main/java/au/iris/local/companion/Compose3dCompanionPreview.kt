@@ -359,6 +359,7 @@ fun Compose3dCompanionPreviewCard(
                         useFilamentSpike = false
                     },
                     onDiagnosticsUpdated = { spikeDiagnostics = it },
+                    auroraNight = littleVikingAuroraNight,
                 )
             } else {
                 Compose3dCompanionOrb(

@@ -13,6 +13,7 @@ enum class MicroGestureState(val displayName: String) {
     TRACKING("Tracking"),
     NOD("Nod"),
     SQUINT("Squint"),
+    GROUNDING("Grounding"),
     SYMPATHETIC("Sympathetic"),
     HAPPY("Happy"),
     AMBIENT_DRIFT("Ambient Drift"),
@@ -35,6 +36,13 @@ class VikingMicroGestureEngine(
         const val DOUBLE_TAP_WINDOW_SEC = 0.35f
         const val TAP_REACTION_DURATION_SEC = 0.35f
         const val MAX_MOOD_REACTION_DURATION_SEC = 1.9f
+        const val GROUNDING_BREATH_PERIOD_SEC = 8.0f
+        const val GROUNDING_BREATH_FREQUENCY_HZ = 0.125f
+        const val GROUNDING_BREATH_PITCH_AMPLITUDE = 2.6f
+        const val GROUNDING_BREATH_YAW_AMPLITUDE = 0.45f
+        const val GROUNDING_BLINK_MIN_INTERVAL_SEC = 4.0f
+        const val GROUNDING_BLINK_MAX_INTERVAL_SEC = 8.0f
+        const val LOW_ENERGY_MOTION_SCALE = 0.5f
     }
 
     private var currentYaw = 0f
@@ -51,6 +59,9 @@ class VikingMicroGestureEngine(
     private var moodReactionKind: MoodReactionKind = MoodReactionKind.NONE
     private var moodReactionStartTimeSec = -1f
     private var moodReactionDurationSec = 0f
+
+    private var wasGroundingActive = false
+    private var groundingStartTimeSec = 0f
 
     @Volatile
     private var activeGestureState: MicroGestureState = MicroGestureState.AMBIENT_DRIFT
@@ -143,17 +154,31 @@ class VikingMicroGestureEngine(
         deltaSec: Float,
         companionState: CompanionState,
         animationsEnabled: Boolean,
+        isGroundingActive: Boolean = false,
+        lowEnergyReducedMotion: Boolean = false,
     ): MicroGestureOutput {
         if (!animationsEnabled) {
             clearMoodReaction()
+            wasGroundingActive = false
             activeGestureState = MicroGestureState.AMBIENT_DRIFT
             return MicroGestureOutput(0f, 0f, 0f)
         }
 
-        // Resolve active mood reaction window (plays once, never loops)
+        if (isGroundingActive && !wasGroundingActive) {
+            groundingStartTimeSec = elapsedSec
+            saccadeTargetYaw = 0f
+            saccadeTargetPitch = 0f
+            clearMoodReaction()
+            if (blinkStartTimeSec < 0f) {
+                nextBlinkTimeSec = maxOf(nextBlinkTimeSec, elapsedSec + GROUNDING_BLINK_MIN_INTERVAL_SEC)
+            }
+        }
+        wasGroundingActive = isGroundingActive
+
+        // Resolve active mood reaction window (plays once, never loops; suppressed during Grounding)
         var moodActive = false
         var moodPhase = 0f
-        if (moodReactionKind != MoodReactionKind.NONE && moodReactionStartTimeSec >= 0f) {
+        if (!isGroundingActive && moodReactionKind != MoodReactionKind.NONE && moodReactionStartTimeSec >= 0f) {
             val moodElapsed = elapsedSec - moodReactionStartTimeSec
             if (moodElapsed in 0f..moodReactionDurationSec) {
                 moodActive = true
@@ -164,47 +189,59 @@ class VikingMicroGestureEngine(
         }
         val sympatheticActive = moodActive && moodReactionKind == MoodReactionKind.SYMPATHETIC
 
-        // 1. Ambient drift & saccades when not dragging
+        // 1. Ambient drift & saccades (or calm 4s-in / 4s-out breathing cadence during Grounding)
         var ambientYaw = 0f
         var ambientPitch = 0f
 
         if (!isDragging) {
-            val driftScale = when {
-                companionState == CompanionState.SLEEPY -> 0.35f
-                sympatheticActive -> 0.35f
-                else -> 1.0f
-            }
-            val baseSine = sin(elapsedSec * 0.8f * driftScale) * cos(elapsedSec * 0.35f)
-            val pitchSine = sin(elapsedSec * 0.65f * driftScale + 1.2f)
-
-            // Trigger micro-saccade
-            if (elapsedSec >= nextSaccadeTimeSec) {
-                saccadeTargetYaw = (random.nextFloat() * 2f - 1f) * AMBIENT_YAW_AMPLITUDE
-                saccadeTargetPitch = (random.nextFloat() * 2f - 1f) * AMBIENT_PITCH_AMPLITUDE
-                nextSaccadeTimeSec = elapsedSec + 3.5f + random.nextFloat() * 3.5f
-            }
-
-            ambientYaw = (baseSine * (AMBIENT_YAW_AMPLITUDE * 0.6f) + saccadeTargetYaw * 0.4f)
-            ambientPitch = (pitchSine * (AMBIENT_PITCH_AMPLITUDE * 0.6f) + saccadeTargetPitch * 0.4f)
-
-            // State bias
-            when (companionState) {
-                CompanionState.SLEEPY -> ambientPitch -= 3.5f
-                CompanionState.THINKING -> {
-                    ambientPitch += 4.5f
-                    ambientYaw += 5.5f
+            if (isGroundingActive) {
+                val groundingElapsed = (elapsedSec - groundingStartTimeSec).coerceAtLeast(0f)
+                val breathAngle = (2.0 * PI * GROUNDING_BREATH_FREQUENCY_HZ * groundingElapsed).toFloat()
+                // Suppress rapid saccades during Grounding
+                saccadeTargetYaw = 0f
+                saccadeTargetPitch = 0f
+                nextSaccadeTimeSec = maxOf(nextSaccadeTimeSec, elapsedSec + 3.5f)
+                // Rhythmic 4s-in / 4s-out breathing pitch cycle (0.125 Hz) + gentle calm drift
+                ambientPitch = -cos(breathAngle) * GROUNDING_BREATH_PITCH_AMPLITUDE
+                ambientYaw = sin(breathAngle) * GROUNDING_BREATH_YAW_AMPLITUDE
+            } else {
+                val driftScale = when {
+                    companionState == CompanionState.SLEEPY -> 0.35f
+                    sympatheticActive -> 0.35f
+                    else -> 1.0f
                 }
-                CompanionState.LISTENING -> ambientPitch += 2.0f
-                CompanionState.CELEBRATING -> ambientPitch += sin(elapsedSec * 4.5f) * 1.2f
-                else -> Unit
+                val baseSine = sin(elapsedSec * 0.8f * driftScale) * cos(elapsedSec * 0.35f)
+                val pitchSine = sin(elapsedSec * 0.65f * driftScale + 1.2f)
+
+                // Trigger micro-saccade
+                if (elapsedSec >= nextSaccadeTimeSec) {
+                    saccadeTargetYaw = (random.nextFloat() * 2f - 1f) * AMBIENT_YAW_AMPLITUDE
+                    saccadeTargetPitch = (random.nextFloat() * 2f - 1f) * AMBIENT_PITCH_AMPLITUDE
+                    nextSaccadeTimeSec = elapsedSec + 3.5f + random.nextFloat() * 3.5f
+                }
+
+                ambientYaw = (baseSine * (AMBIENT_YAW_AMPLITUDE * 0.6f) + saccadeTargetYaw * 0.4f)
+                ambientPitch = (pitchSine * (AMBIENT_PITCH_AMPLITUDE * 0.6f) + saccadeTargetPitch * 0.4f)
+
+                // State bias
+                when (companionState) {
+                    CompanionState.SLEEPY -> ambientPitch -= 3.5f
+                    CompanionState.THINKING -> {
+                        ambientPitch += 4.5f
+                        ambientYaw += 5.5f
+                    }
+                    CompanionState.LISTENING -> ambientPitch += 2.0f
+                    CompanionState.CELEBRATING -> ambientPitch += sin(elapsedSec * 4.5f) * 1.2f
+                    else -> Unit
+                }
             }
         }
 
         val effectiveTargetYaw = if (isDragging) targetYaw else ambientYaw
         val effectiveTargetPitch = if (isDragging) targetPitch else ambientPitch
 
-        // 2. Critically damped spring smoothing (slower, gentler during sympathetic reaction)
-        val smoothTimeConst = if (sympatheticActive && !isDragging) 0.22f else 0.12f
+        // 2. Critically damped spring smoothing (slower, gentler during sympathetic reaction or Grounding)
+        val smoothTimeConst = if ((sympatheticActive || isGroundingActive) && !isDragging) 0.22f else 0.12f
         val smoothFactor = (1.0f - exp(-deltaSec / smoothTimeConst)).coerceIn(0.01f, 1.0f)
         currentYaw += (effectiveTargetYaw - currentYaw) * smoothFactor
         currentPitch += (effectiveTargetPitch - currentPitch) * smoothFactor
@@ -261,15 +298,16 @@ class VikingMicroGestureEngine(
             isDragging -> MicroGestureState.TRACKING
             tapReactionActive && isDoubleTap -> MicroGestureState.SQUINT
             tapReactionActive -> MicroGestureState.NOD
+            isGroundingActive -> MicroGestureState.GROUNDING
             moodActive && moodReactionKind == MoodReactionKind.SYMPATHETIC -> MicroGestureState.SYMPATHETIC
             moodActive && moodReactionKind == MoodReactionKind.TASK_COMPLETE -> MicroGestureState.HAPPY
             else -> MicroGestureState.AMBIENT_DRIFT
         }
 
-        // 4. Organic stochastic blinking
+        // 4. Organic stochastic blinking (calm 4–8s single-blink cadence during Grounding)
         if (blinkStartTimeSec < 0f && elapsedSec >= nextBlinkTimeSec) {
             blinkStartTimeSec = elapsedSec
-            isDoubleBlinking = random.nextFloat() < 0.18f
+            isDoubleBlinking = !isGroundingActive && random.nextFloat() < 0.18f
         }
 
         var blinkWeight = 0f
@@ -282,7 +320,7 @@ class VikingMicroGestureEngine(
                     blinkWeight = 1f - abs(p * 2f - 1f)
                 } else {
                     blinkStartTimeSec = -1f
-                    nextBlinkTimeSec = elapsedSec + 2.5f + random.nextFloat() * 3.8f
+                    nextBlinkTimeSec = nextBlinkTimestamp(elapsedSec, isGroundingActive)
                 }
             } else {
                 val totalDur = singleBlinkDur * 2.1f
@@ -295,14 +333,15 @@ class VikingMicroGestureEngine(
                 } else {
                     blinkStartTimeSec = -1f
                     isDoubleBlinking = false
-                    nextBlinkTimeSec = elapsedSec + 2.5f + random.nextFloat() * 3.8f
+                    nextBlinkTimeSec = nextBlinkTimestamp(elapsedSec, isGroundingActive)
                 }
             }
         }
 
-        val drowsyLids = if (companionState == CompanionState.SLEEPY) 0.32f else 0f
-        val finalYaw = (currentYaw + reactionYaw + moodYaw).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
-        val finalPitch = (currentPitch + reactionPitch + moodPitch).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
+        val drowsyLids = if (companionState == CompanionState.SLEEPY && !isGroundingActive) 0.32f else 0f
+        val motionScale = if (lowEnergyReducedMotion) LOW_ENERGY_MOTION_SCALE else 1.0f
+        val finalYaw = ((currentYaw + reactionYaw + moodYaw) * motionScale).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
+        val finalPitch = ((currentPitch + reactionPitch + moodPitch) * motionScale).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
         val finalBlink = maxOf(blinkWeight, reactionBlinkBoost, moodBlinkBoost, drowsyLids).coerceIn(0f, 1f)
 
         return MicroGestureOutput(
@@ -310,5 +349,14 @@ class VikingMicroGestureEngine(
             pitchDeg = finalPitch,
             blinkWeight = finalBlink,
         )
+    }
+
+    private fun nextBlinkTimestamp(elapsedSec: Float, isGroundingActive: Boolean): Float {
+        return if (isGroundingActive) {
+            elapsedSec + GROUNDING_BLINK_MIN_INTERVAL_SEC +
+                random.nextFloat() * (GROUNDING_BLINK_MAX_INTERVAL_SEC - GROUNDING_BLINK_MIN_INTERVAL_SEC)
+        } else {
+            elapsedSec + 2.5f + random.nextFloat() * 3.8f
+        }
     }
 }

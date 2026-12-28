@@ -120,6 +120,7 @@ const val MIN_MAIN_FILAMENT_RAM_MB = 1200L
 data class FilamentCompanionFallbackDecision(
     val useFilament3d: Boolean,
     val fallbackReason: String?,
+    val lowEnergy3dPacing: Boolean = false,
 )
 
 /**
@@ -136,6 +137,7 @@ fun evaluateFilamentMainCompanion(
     filamentOptInEnabled: Boolean = true,
     pausedForMemoryBudget: Boolean = false,
     minRamMb: Long = MIN_MAIN_FILAMENT_RAM_MB,
+    allowLowEnergy3d: Boolean = false,
 ): FilamentCompanionFallbackDecision {
     if (!filamentOptInEnabled) {
         return FilamentCompanionFallbackDecision(
@@ -161,7 +163,7 @@ fun evaluateFilamentMainCompanion(
             fallbackReason = "Companion is silenced; pausing Filament and releasing GPU resources.",
         )
     }
-    if (isLowEnergyMode) {
+    if (isLowEnergyMode && !allowLowEnergy3d) {
         return FilamentCompanionFallbackDecision(
             useFilament3d = false,
             fallbackReason = "Low-Energy Mode is active; bypassing Filament for calm 2D companion.",
@@ -188,6 +190,7 @@ fun evaluateFilamentMainCompanion(
     return FilamentCompanionFallbackDecision(
         useFilament3d = true,
         fallbackReason = null,
+        lowEnergy3dPacing = isLowEnergyMode && allowLowEnergy3d,
     )
 }
 
@@ -205,6 +208,9 @@ class Filament3dCompanionRenderer(
     private val pausedForMemoryBudget: Boolean = false,
     private val memoryCheckSignal: Any? = null,
     private val activeMoodReaction: ActiveMoodReaction? = null,
+    private val auroraNight: Boolean = false,
+    private val isGroundingActive: Boolean = false,
+    private val allowLowEnergy3d: Boolean = false,
     private val sizeScale: Float = 1f,
     private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
     private val availableRamMbProvider: (Context) -> Long = { ctx ->
@@ -266,6 +272,7 @@ class Filament3dCompanionRenderer(
             companionSilenced = companionSilenced,
             filamentOptInEnabled = true,
             pausedForMemoryBudget = pausedForMemoryBudget,
+            allowLowEnergy3d = allowLowEnergy3d,
         )
         val effectiveFallbackReason = decision.fallbackReason ?: runtimeFallbackReason
 
@@ -290,6 +297,9 @@ class Filament3dCompanionRenderer(
                 modifier = modifier,
                 showDiagnostics = false,
                 moodReaction = activeMoodReaction,
+                auroraNight = auroraNight,
+                isGroundingActive = isGroundingActive,
+                lowEnergy3dPacing = decision.lowEnergy3dPacing,
             )
         } else {
             fallbackRenderer.RenderAvatar(

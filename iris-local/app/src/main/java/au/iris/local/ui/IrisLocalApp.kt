@@ -253,6 +253,7 @@ fun IrisLocalApp(
                     headerCompanion3dPausedForGemma = state.headerCompanion3dPausedForGemma,
                     memoryCheckSignal = Pair(state.engineState, state.companion3dMemoryCheckNonce),
                     activeMoodReaction = state.activeMoodReaction,
+                    groundingSheetVisible = state.groundingSheetVisible,
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
                 )
@@ -1019,6 +1020,7 @@ private fun IrisTopBar(
     headerCompanion3dPausedForGemma: Boolean = false,
     memoryCheckSignal: Any? = null,
     activeMoodReaction: ActiveMoodReaction? = null,
+    groundingSheetVisible: Boolean = false,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
 ) {
@@ -1026,12 +1028,14 @@ private fun IrisTopBar(
     val avatarRenderer = remember(
         themeComfortSettings.activeTheme,
         themeComfortSettings.companion3dConfig,
+        themeComfortSettings.littleVikingAuroraNight,
         lowEnergyMode,
         companionVisible,
         themeComfortSettings.companionSilenced,
         headerCompanion3dPausedForGemma,
         memoryCheckSignal,
         activeMoodReaction,
+        groundingSheetVisible,
     ) {
         IrisThemeCatalog.companionRendererFor(
             themeId = themeComfortSettings.activeTheme,
@@ -1042,6 +1046,8 @@ private fun IrisTopBar(
             pausedForMemoryBudget = headerCompanion3dPausedForGemma,
             memoryCheckSignal = memoryCheckSignal,
             activeMoodReaction = activeMoodReaction,
+            auroraNight = themeComfortSettings.littleVikingAuroraNight,
+            isGroundingActive = groundingSheetVisible,
             sizeScale3d = VIKING_3D_TOP_SCALE,
         )
     }

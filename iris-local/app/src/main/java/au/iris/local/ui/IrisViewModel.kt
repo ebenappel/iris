@@ -381,6 +381,9 @@ data class IrisUiState(
             isSafeMode = isSafeMode,
         )
 
+    val groundingSheetVisible: Boolean
+        get() = showGroundingSheet
+
     val isHeaderCompanion3dActive: Boolean
         get() = themeComfortSettings.activeTheme == IrisThemeId.LITTLE_VIKING &&
             themeComfortSettings.companion3dConfig.enabled &&
