@@ -94,7 +94,7 @@ class MemoryPlannerPolicyTest {
         )
         assertTrue(plan.shouldUnloadGemma)
         assertEquals(700L + MemoryBudgetManager.GEMMA_RELEASE_CREDIT_MB, plan.projectedAvailableRamMb)
-        assertTrue(plan.projectedAvailableRamMb >= 1800L)
+        assertTrue(plan.projectedAvailableRamMb >= MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB)
     }
 
     @Test
@@ -107,6 +107,7 @@ class MemoryPlannerPolicyTest {
             companion3dActive = false,
         )
         assertFalse(eightGbAtFloor.shouldUnloadGemma)
+        assertEquals(800L, eightGbAtFloor.projectedAvailableRamMb)
 
         val roomyAmple = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.GEMMA_LLM,

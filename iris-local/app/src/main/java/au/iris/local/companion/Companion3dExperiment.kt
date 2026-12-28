@@ -6,7 +6,7 @@ import au.iris.local.system.MemoryTransitionPlan
 import kotlin.math.cos
 import kotlin.math.sin
 
-const val MIN_COMPANION_3D_RAM_MB = 1800L
+const val MIN_COMPANION_3D_RAM_MB = MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB
 
 /**
  * Configuration for the opt-in Phase 13F 3D Companion experiment.
@@ -77,17 +77,21 @@ fun canActivateCompanion3d(
 }
 
 /**
- * Evaluates the MemoryBudgetManager transition when opening the 3D Companion experiment,
- * ensuring Gemma 4 E2B unloads cleanly first on 8 GB devices.
+ * Evaluates the MemoryBudgetManager transition when opening the 3D Companion experiment.
+ * Keeps Gemma 4 E2B loaded alongside the 3D companion whenever free RAM is at or above
+ * [MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB] (800 MB), unloading Gemma only below 800 MB.
  */
 fun planCompanion3dActivation(
     currentConsumer: HeavyConsumer,
     availableRamMb: Long,
+    totalRamMb: Long = 0L,
 ): MemoryTransitionPlan {
-    return MemoryBudgetManager.evaluateMemoryTransition(
+    return MemoryBudgetManager.planTransition(
         current = currentConsumer,
         requested = HeavyConsumer.COMPANION_3D,
         availableRamMb = availableRamMb,
+        totalRamMb = totalRamMb,
+        companion3dActive = false,
     )
 }
 

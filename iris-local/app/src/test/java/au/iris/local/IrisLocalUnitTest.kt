@@ -2212,28 +2212,35 @@ class IrisLocalUnitTest {
                 config = readyConfig,
                 isSafeMode = false,
                 isLowEnergyMode = false,
-                availableRamMb = 1799L,
+                availableRamMb = 799L,
             ).allowed,
         )
     }
 
     @Test
-    fun companion3dGateAllowsOnlyWhenAllGuardsPassAndUnloadsGemma() {
+    fun companion3dGateAllowsAt800MbFloorAndCoexistsWithGemma() {
         val readyConfig = Companion3dConfig(enabled = true, experimentalNoticeAccepted = true)
         val decision = canActivateCompanion3d(
             config = readyConfig,
             isSafeMode = false,
             isLowEnergyMode = false,
-            availableRamMb = 1800L,
+            availableRamMb = 800L,
         )
         assertTrue(decision.allowed)
 
-        val plan = planCompanion3dActivation(
+        val coexistPlan = planCompanion3dActivation(
             currentConsumer = HeavyConsumer.GEMMA_LLM,
-            availableRamMb = 2400L,
+            availableRamMb = 800L,
         )
-        assertTrue(plan.shouldUnloadGemma)
-        assertEquals(HeavyConsumer.COMPANION_3D, plan.requested)
+        assertFalse(coexistPlan.shouldUnloadGemma)
+        assertEquals(HeavyConsumer.COMPANION_3D, coexistPlan.requested)
+
+        val tightPlan = planCompanion3dActivation(
+            currentConsumer = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 799L,
+        )
+        assertTrue(tightPlan.shouldUnloadGemma)
+        assertEquals(HeavyConsumer.COMPANION_3D, tightPlan.requested)
     }
 
     @Test

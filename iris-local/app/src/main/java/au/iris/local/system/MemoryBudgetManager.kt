@@ -134,11 +134,10 @@ object MemoryBudgetManager {
         if (requested == HeavyConsumer.COMPANION_3D && current == HeavyConsumer.GEMMA_LLM) {
             val keepGemma = availableRamMb >= COMPANION_3D_RAM_FLOOR_MB
             return if (keepGemma) {
-                val afterCompanion = (availableRamMb - COMPANION_3D_ESTIMATE_MB).coerceAtLeast(0L)
                 base.copy(
                     shouldUnloadGemma = false,
                     reason = "Enough RAM ($availableRamMb MB >= $COMPANION_3D_RAM_FLOOR_MB MB) to keep Gemma loaded beside the 3D companion",
-                    projectedAvailableRamMb = afterCompanion,
+                    projectedAvailableRamMb = availableRamMb,
                 )
             } else {
                 base.copy(projectedAvailableRamMb = availableRamMb + GEMMA_RELEASE_CREDIT_MB)

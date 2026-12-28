@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Asset contract test for the bundled Viking-R1-M1.glb (VE04c).
+ * Asset contract test for the bundled Viking-R1-M2.glb (calmed talk arm gestures + VE04c morphs).
  * Parses the GLB JSON chunk directly on the JVM and verifies exact file size,
  * morph target names, and animation clip names.
  */
