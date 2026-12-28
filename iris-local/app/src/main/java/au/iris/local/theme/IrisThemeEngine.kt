@@ -383,6 +383,7 @@ object IrisThemeCatalog {
         allowLowEnergy3d: Boolean = false,
         guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
         sizeScale3d: Float = 1f,
+        onFallbackLogged: ((String) -> Unit)? = null,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
             Filament3dCompanionRenderer(
@@ -398,6 +399,7 @@ object IrisThemeCatalog {
                 allowLowEnergy3d = allowLowEnergy3d,
                 guidePresentDirection = guidePresentDirection,
                 sizeScale = sizeScale3d,
+                onFallbackLogged = onFallbackLogged,
             )
         } else {
             ComposeLayeredCompanionRenderer

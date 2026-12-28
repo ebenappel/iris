@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import au.iris.local.companion.CompanionState
 import au.iris.local.companion.Compose3dCompanionPreviewCard
+import au.iris.local.companion.SpikeDiagnostics
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.InstalledThemePackInfo
 import au.iris.local.theme.IrisButtonStyle
@@ -243,6 +244,8 @@ fun ThemeStudioDialog(
     onLaunchShowMeHow: () -> Unit,
     onDismiss: () -> Unit,
     onSpeakTest: () -> Unit = {},
+    onSpikeDiagnosticsUpdated: (SpikeDiagnostics?) -> Unit = {},
+    onFilamentFallback: (String) -> Unit = {},
 ) {
     val isKitLookActive = isKitLookActive()
     AlertDialog(
@@ -600,6 +603,8 @@ fun ThemeStudioDialog(
                                 config = settings.companion3dConfig,
                                 onReturnTo2d = onReturnTo2dCompanion,
                                 onSpeakTest = onSpeakTest,
+                                onSpikeDiagnosticsUpdated = onSpikeDiagnosticsUpdated,
+                                onFilamentFallback = onFilamentFallback,
                             )
                         }
                     }

@@ -305,6 +305,8 @@ fun Compose3dCompanionPreviewCard(
     config: Companion3dConfig,
     onReturnTo2d: () -> Unit,
     onSpeakTest: () -> Unit = {},
+    onSpikeDiagnosticsUpdated: (SpikeDiagnostics?) -> Unit = {},
+    onFilamentFallback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val spec = IrisThemeCatalog.specFor(themeId, littleVikingAuroraNight)
@@ -357,8 +359,12 @@ fun Compose3dCompanionPreviewCard(
                     onFallbackTo2d = { reason ->
                         filamentFallbackReason = reason
                         useFilamentSpike = false
+                        onFilamentFallback(reason)
                     },
-                    onDiagnosticsUpdated = { spikeDiagnostics = it },
+                    onDiagnosticsUpdated = {
+                        spikeDiagnostics = it
+                        onSpikeDiagnosticsUpdated(it)
+                    },
                     auroraNight = littleVikingAuroraNight,
                 )
             } else {

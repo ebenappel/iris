@@ -319,6 +319,7 @@ fun IrisLocalApp(
                     guidePresentDirection = guidePresentDirection,
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
+                    onFilamentFallback = viewModel::recordFilamentFallback,
                 )
             },
             bottomBar = {
@@ -713,6 +714,7 @@ fun IrisLocalApp(
                             onOpenGuidedSetup = { viewModel.setGuidedSetupVisible(true) },
                             onOpenThemeStudio = { viewModel.setThemeStudioVisible(true) },
                             onOpenMlPacks = { viewModel.setMlPacksSheetVisible(true) },
+                            onOpenDiagnostics = { viewModel.setDiagnosticsSheetVisible(true) },
                             onCheckForUpdates = viewModel::checkForUpdatesNow,
                         )
                     }
@@ -791,6 +793,15 @@ fun IrisLocalApp(
                 onLaunchShowMeHow = viewModel::startShowMeHowTour,
                 onDismiss = { viewModel.setThemeStudioVisible(false) },
                 onSpeakTest = viewModel::speakCompanionTestSentence,
+                onSpikeDiagnosticsUpdated = viewModel::updateSpikeDiagnostics,
+                onFilamentFallback = viewModel::recordFilamentFallback,
+            )
+        }
+
+        if (state.showDiagnosticsSheet) {
+            DiagnosticsTestingSheet(
+                state = state,
+                onDismiss = { viewModel.setDiagnosticsSheetVisible(false) },
             )
         }
 
@@ -1113,6 +1124,7 @@ private fun IrisTopBar(
     guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
+    onFilamentFallback: (String) -> Unit = {},
 ) {
     val companionVisible = themeComfortSettings.companionVisible
     val avatarRenderer = remember(
@@ -1141,6 +1153,7 @@ private fun IrisTopBar(
             isGroundingActive = groundingSheetVisible,
             guidePresentDirection = guidePresentDirection,
             sizeScale3d = VIKING_3D_TOP_SCALE,
+            onFallbackLogged = onFilamentFallback,
         )
     }
 
@@ -4705,6 +4718,7 @@ private fun SettingsAndEvalScreen(
     onOpenGuidedSetup: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     onOpenMlPacks: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
     onCheckForUpdates: () -> Unit,
 ) {
     var keyDraft by rememberSaveable { mutableStateOf("") }
@@ -5909,6 +5923,15 @@ private fun SettingsAndEvalScreen(
                     }
                 }
             }
+        }
+
+        OutlinedButton(
+            onClick = onOpenDiagnostics,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text("Diagnostics (testing)")
         }
 
         // Built-in Phase 1 Eval Runner (iris-eval-v1)

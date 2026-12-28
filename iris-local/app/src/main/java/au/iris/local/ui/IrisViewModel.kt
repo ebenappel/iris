@@ -31,6 +31,7 @@ import au.iris.local.bridge.WorkspaceCacheStore
 import au.iris.local.bridge.buildAppointmentPrepCard
 import au.iris.local.bridge.detectCalendarClashes
 import au.iris.local.companion.ActiveMoodReaction
+import au.iris.local.companion.SpikeDiagnostics
 import au.iris.local.companion.ActivityLogEntry
 import au.iris.local.companion.ActivityLogStore
 import au.iris.local.companion.AutonomyDecision
@@ -134,11 +135,13 @@ import au.iris.local.security.SafeModeTracker
 import au.iris.local.security.SecurePrefs
 import au.iris.local.security.UserPreferences
 import au.iris.local.security.VaultBackupPayload
+import au.iris.local.system.DiagnosticsEvent
 import au.iris.local.system.HeavyConsumer
 import au.iris.local.system.MemoryBudgetManager
 import au.iris.local.system.MemoryTransitionPlan
 import au.iris.local.system.ReleaseUpdateInfo
 import au.iris.local.system.UpdateChecker
+import au.iris.local.system.appendDiagnosticsEvent
 import au.iris.local.studio.AccessibilityPreviewMode
 import au.iris.local.studio.AlbumCleanCandidate
 import au.iris.local.studio.GenerativeRoute
@@ -361,6 +364,10 @@ data class IrisUiState(
     val optionalThemePacks: List<InstalledThemePackInfo> = emptyList(),
     val systemRemoveAnimations: Boolean = false,
     val showThemeStudioSheet: Boolean = false,
+    val showDiagnosticsSheet: Boolean = false,
+    val spikeDiagnostics: SpikeDiagnostics? = null,
+    val lastUnloadedConsumer: String? = null,
+    val diagnosticsEvents: List<DiagnosticsEvent> = emptyList(),
     val companionCelebrating: Boolean = false,
     val activeMoodReaction: ActiveMoodReaction? = null,
     val showMeHowGuide: ShowMeHowGuide? = null,
@@ -580,9 +587,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         BackgroundReindexScheduler.scheduleChargingOnlyReindex(application)
         llmManager.onEngineUnloaded = {
             var resume = false
+            var wasReady = false
             _uiState.update { state ->
                 resume = state.companion3dResumeAfterGemma
-                val next = if (state.engineState is EngineState.Ready) {
+                wasReady = state.engineState is EngineState.Ready
+                val next = if (wasReady) {
                     state.copy(engineState = EngineState.Idle)
                 } else {
                     state
@@ -597,6 +606,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     companion3dResumeAfterGemma = false,
                     companion3dMemoryCheckNonce = clearedConsumer.companion3dMemoryCheckNonce + 1L,
                 )
+            }
+            if (wasReady) {
+                recordDiagnosticsEvent("Gemma unloaded")
+            }
+            if (resume) {
+                recordDiagnosticsEvent("3D companion resumed")
             }
             if (resume) previewCompanion3d()
         }
@@ -1043,6 +1058,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                 )
             }
+            if (result is EngineState.Ready) {
+                recordDiagnosticsEvent("Gemma loaded (${result.backendLabel})")
+            }
         }
     }
 
@@ -1331,7 +1349,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             val thoughtBuffer = StringBuilder()
             var backendUsed = "On-device"
             try {
-                if (_uiState.value.engineState !is EngineState.Ready) {
+                val wasEngineReadyBeforeReply = _uiState.value.engineState is EngineState.Ready
+                if (!wasEngineReadyBeforeReply) {
                     prepareHeavyConsumer(HeavyConsumer.GEMMA_LLM)
                 }
                 if (_uiState.value.engineState !is EngineState.Ready) {
@@ -1377,14 +1396,18 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     badge = backendUsed,
                 )
                 val freeRamAfterReply = MemoryBudgetManager.readAvailableRamMb(getApplication())
+                val resolvedBackend = backendUsed.removePrefix("On-device · ")
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
-                        engineState = EngineState.Ready(ready.modelPath, backendUsed.removePrefix("On-device · ")),
+                        engineState = EngineState.Ready(ready.modelPath, resolvedBackend),
                         headerCompanion3dPausedForGemma = freeRamAfterReply < MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB &&
                             (it.isHeaderCompanion3dActive || it.headerCompanion3dPausedForGemma),
                         companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     )
+                }
+                if (!wasEngineReadyBeforeReply) {
+                    recordDiagnosticsEvent("Gemma loaded ($resolvedBackend)")
                 }
                 if (_uiState.value.prefs.autoReadRepliesAloud && !lowEnergy) {
                     voiceSpeaker.speak(finalText, replyId)
@@ -4105,11 +4128,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     engineState = EngineState.Idle,
                     activeHeavyConsumer = requested,
+                    lastUnloadedConsumer = HeavyConsumer.GEMMA_LLM.label,
                     headerCompanion3dPausedForGemma = false,
                     companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     statusBanner = "${plan.reason}. $note",
                 )
             }
+            recordDiagnosticsEvent("Gemma unloaded (planner: ${requested.label})")
         } else if (plan.shouldReleaseCompanion3d) {
             _uiState.update {
                 it.copy(
@@ -4123,9 +4148,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     companion3dStatusMessage = plan.reason,
                     activeHeavyConsumer = requested,
+                    lastUnloadedConsumer = HeavyConsumer.COMPANION_3D.label,
                     statusBanner = plan.reason,
                 )
             }
+            recordDiagnosticsEvent("3D companion paused (${plan.reason})")
         } else {
             _uiState.update {
                 it.copy(
@@ -4333,6 +4360,31 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDiagnosticsSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showDiagnosticsSheet = visible) }
+    }
+
+    fun updateSpikeDiagnostics(diagnostics: SpikeDiagnostics?) {
+        _uiState.update { it.copy(spikeDiagnostics = diagnostics) }
+    }
+
+    fun recordFilamentFallback(reason: String) {
+        recordDiagnosticsEvent("Filament fallback: $reason")
+    }
+
+    private fun recordDiagnosticsEvent(message: String) {
+        val now = System.currentTimeMillis()
+        _uiState.update {
+            it.copy(
+                diagnosticsEvents = appendDiagnosticsEvent(
+                    existing = it.diagnosticsEvents,
+                    message = message,
+                    timestampMs = now,
+                ),
+            )
+        }
+    }
+
     fun selectTheme(themeId: IrisThemeId) {
         if (themeId.isOptionalPack && !themePackManager.isPackInstalledAndVerified(themeId)) {
             installOptionalThemePack(themeId)
@@ -4512,6 +4564,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     statusBanner = message,
                 )
             }
+            recordDiagnosticsEvent("3D companion preview opened")
         }
     }
 
@@ -4528,6 +4581,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     statusBanner = "Returned to 2D Companion.",
                 )
             }
+            recordDiagnosticsEvent("3D companion preview closed")
         }
     }
 
@@ -4701,6 +4755,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 durationMs = decision.durationMs,
             )
             _uiState.update { it.copy(activeMoodReaction = reaction) }
+            recordDiagnosticsEvent("Mood reaction: ${decision.kind.name.lowercase(Locale.US)}")
             moodReactionClearJob?.cancel()
             moodReactionClearJob = viewModelScope.launch {
                 delay(decision.durationMs)
@@ -4779,10 +4834,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update {
                             it.copy(
                                 engineState = EngineState.Idle,
+                                lastUnloadedConsumer = HeavyConsumer.GEMMA_LLM.label,
                                 headerCompanion3dPausedForGemma = false,
                                 companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                             )
                         }
+                        recordDiagnosticsEvent("Gemma unloaded (embeddings re-index)")
                     }
                 },
             )
