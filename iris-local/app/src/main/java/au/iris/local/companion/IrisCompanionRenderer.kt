@@ -204,6 +204,7 @@ class Filament3dCompanionRenderer(
     private val companionSilenced: Boolean = false,
     private val pausedForMemoryBudget: Boolean = false,
     private val memoryCheckSignal: Any? = null,
+    private val activeMoodReaction: ActiveMoodReaction? = null,
     private val sizeScale: Float = 1f,
     private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
     private val availableRamMbProvider: (Context) -> Long = { ctx ->
@@ -288,6 +289,7 @@ class Filament3dCompanionRenderer(
                 },
                 modifier = modifier,
                 showDiagnostics = false,
+                moodReaction = activeMoodReaction,
             )
         } else {
             fallbackRenderer.RenderAvatar(

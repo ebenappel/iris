@@ -298,6 +298,7 @@ fun FilamentCompanionSpikeHost(
     modifier: Modifier = Modifier,
     showDiagnostics: Boolean = true,
     onDiagnosticsUpdated: ((SpikeDiagnostics?) -> Unit)? = null,
+    moodReaction: ActiveMoodReaction? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -369,6 +370,12 @@ fun FilamentCompanionSpikeHost(
     }
 
     controller.setCompanionState(companionState, isSpeaking)
+
+    LaunchedEffect(controller, moodReaction?.id, animationsEnabled) {
+        if (animationsEnabled && moodReaction != null && moodReaction.kind != MoodReactionKind.NONE) {
+            controller.triggerMoodReaction(moodReaction)
+        }
+    }
 
     Box(modifier = modifier.size(size)) {
         AndroidView(
@@ -486,6 +493,7 @@ private class FilamentSpikeController(
     private var lastElapsedSec: Float = 0f
     private var lastUpdateSec: Float = -1f
     private var lastTouchTimeSec: Float = 0f
+    private var lastHandledMoodReactionId: Long = -1L
 
     private var lastRenderNs: Long = 0L
     private var fpsWindowStartNs: Long = 0L
@@ -514,6 +522,22 @@ private class FilamentSpikeController(
 
     fun setAnimationsEnabled(enabled: Boolean) {
         animationsEnabled = enabled
+        if (!enabled) {
+            microGestureEngine.clearMoodReaction()
+        }
+    }
+
+    fun triggerMoodReaction(reaction: ActiveMoodReaction) {
+        if (!animationsEnabled || reaction.kind == MoodReactionKind.NONE) return
+        if (reaction.id == lastHandledMoodReactionId) return
+        lastHandledMoodReactionId = reaction.id
+        val t = currentElapsedSec()
+        lastTouchTimeSec = maxOf(lastTouchTimeSec, t)
+        microGestureEngine.triggerMoodReaction(
+            kind = reaction.kind,
+            timeSec = t,
+            durationSec = reaction.durationMs / 1000f,
+        )
     }
 
     fun setCompanionState(state: CompanionState, speaking: Boolean) {
@@ -723,6 +747,7 @@ private class FilamentSpikeController(
         running = false
         isTouching = false
         microGestureEngine.onTouchUp(currentElapsedSec(), isTap = false)
+        microGestureEngine.clearMoodReaction()
         choreographer.removeFrameCallback(this)
     }
 

@@ -42,6 +42,7 @@ class VikingOfflinePrivacyTest {
             "FilamentCompanionSpikeView.kt" to "fun FilamentCompanionSpikeHost",
             "IrisCompanionRenderer.kt" to "class Filament3dCompanionRenderer",
             "SpeechMouthModel.kt" to "object SpeechMouthTracker",
+            "MoodReactionPolicy.kt" to "object MoodReactionPolicy",
         )
 
         for ((relativePath, expectedDeclaration) in requiredTargets) {
@@ -68,6 +69,34 @@ class VikingOfflinePrivacyTest {
         for (file in kotlinFiles) {
             val relativePath = file.relativeTo(root).path.replace('\\', '/')
             assertNoNetworkImports(relativePath, file.readText())
+        }
+    }
+
+    @Test
+    fun moodReactionPolicyIsPureKotlinWithNoLoggingOrPersistence() {
+        val file = File(companionSourceRoot(), "MoodReactionPolicy.kt")
+        assertTrue("Expected MoodReactionPolicy.kt at ${file.path}", file.isFile)
+        val content = file.readText()
+        assertNoNetworkImports("MoodReactionPolicy.kt", content)
+
+        val forbiddenPatterns = listOf(
+            "import android.",
+            "android.util.Log",
+            "Log.d(",
+            "Log.i(",
+            "Log.w(",
+            "Log.e(",
+            "println(",
+            "java.io.File",
+            "SharedPreferences",
+            "FileOutputStream",
+            "openFileOutput",
+        )
+        for (pattern in forbiddenPatterns) {
+            assertTrue(
+                "Forbidden pattern '$pattern' found in MoodReactionPolicy.kt",
+                !content.contains(pattern),
+            )
         }
     }
 

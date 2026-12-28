@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,13 +30,17 @@ import au.iris.local.bridge.OfflineBridgeQueue
 import au.iris.local.bridge.WorkspaceCacheStore
 import au.iris.local.bridge.buildAppointmentPrepCard
 import au.iris.local.bridge.detectCalendarClashes
+import au.iris.local.companion.ActiveMoodReaction
 import au.iris.local.companion.ActivityLogEntry
 import au.iris.local.companion.ActivityLogStore
 import au.iris.local.companion.AutonomyDecision
 import au.iris.local.companion.AutonomyEngine
 import au.iris.local.companion.CompanionState
+import au.iris.local.companion.CompanionTaskEvent
 import au.iris.local.companion.MoodCheckIn
 import au.iris.local.companion.MoodCheckInStore
+import au.iris.local.companion.MoodReactionComfortGate
+import au.iris.local.companion.MoodReactionPolicy
 import au.iris.local.companion.ShowMeHowGuide
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
@@ -352,6 +357,7 @@ data class IrisUiState(
     val systemRemoveAnimations: Boolean = false,
     val showThemeStudioSheet: Boolean = false,
     val companionCelebrating: Boolean = false,
+    val activeMoodReaction: ActiveMoodReaction? = null,
     val showMeHowGuide: ShowMeHowGuide? = null,
     val showMlPacksSheet: Boolean = false,
     val mlPackStatuses: List<OptionalMlPackStatus> = emptyList(),
@@ -392,9 +398,9 @@ data class IrisUiState(
                 endHour = prefs.quietHoursEndHour,
             )
             return when {
-                companionCelebrating -> CompanionState.CELEBRATING
                 scribeState is ScribeState.Listening -> CompanionState.LISTENING
                 isSpeaking && !themeComfortSettings.companionSilenced -> CompanionState.TALKING
+                companionCelebrating -> CompanionState.CELEBRATING
                 isGenerating || evalRunning -> CompanionState.THINKING
                 quietNow || themeComfortSettings.activeTheme == IrisThemeId.NIGHT_SKY -> CompanionState.SLEEPY
                 else -> CompanionState.IDLE
@@ -489,6 +495,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private var generationJob: Job? = null
     private var searchJob: Job? = null
     private var studioOnlineJob: Job? = null
+    private var moodReactionClearJob: Job? = null
+    private var companionCelebrationJob: Job? = null
+    private var lastMoodReactionAtMs: Long = Long.MIN_VALUE
+    private var moodReactionNonce: Long = 0L
     private var studioHistory: StudioHistoryStack<StudioBitmapSnapshot>? = null
     private var lastGemmaReleaseNote: String? = null
 
@@ -1353,6 +1363,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.prefs.autoReadRepliesAloud && !lowEnergy) {
                     voiceSpeaker.speak(finalText, replyId)
                 }
+                evaluateAndDispatchMoodReaction(replyText = finalText)
                 persistActiveChatAsync()
             } catch (_: CancellationException) {
                 val partial = PromptPolicy.normaliseCalmCopy(textBuffer.toString())
@@ -1801,6 +1812,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     action is LocalToolAction.ShowActivityLog,
             )
         }
+        if (action is LocalToolAction.SetReminder && result.success) {
+            evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.REMINDER_SAVED)
+        }
         persistActiveChatAsync()
     }
 
@@ -1908,6 +1922,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         },
                         activityLog = activityLogStore.loadAll(),
                     )
+                }
+                if (action is LocalToolAction.SetReminder && result.success) {
+                    evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.REMINDER_SAVED)
                 }
                 persistActiveChatAsync()
             }
@@ -2540,6 +2557,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             LocalReminderReceiver.cancel(getApplication(), id)
             val updated = localReminderStore.loadAll()
             _uiState.update { it.copy(localReminders = updated) }
+            evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.REMINDER_COMPLETED)
         }
     }
 
@@ -2827,6 +2845,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                             "Online · Gemini 3.5 Flash-Lite"
                         },
                     )
+                    evaluateAndDispatchMoodReaction(replyText = reply.text)
                 }.onFailure { err ->
                     updateAssistantMessage(
                         messageId = replyId,
@@ -3014,6 +3033,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     statusBanner = outcome.warning
                         ?: "Check-in reminder saved: ${outcome.reminder?.message.orEmpty()}",
                 )
+            }
+            if (outcome.reminder != null) {
+                evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.REMINDER_SAVED)
             }
         }
     }
@@ -4138,6 +4160,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     ?: "Saved reminder: ${outcome.reminder?.message ?: draft.title}",
             )
         }
+        if (outcome.reminder != null) {
+            evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.REMINDER_SAVED)
+        }
     }
 
     fun dismissAppointmentDraft() {
@@ -4233,7 +4258,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
         dailyRoutineStore.saveAll(updated)
         _uiState.update { it.copy(dailyRoutines = updated) }
-        triggerCompanionCelebration()
+        evaluateAndDispatchMoodReaction(taskEvent = CompanionTaskEvent.ROUTINE_COMPLETED)
     }
 
     fun snoozeDailyRoutine(id: String, snoozeMinutes: Int) {
@@ -4528,11 +4553,67 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showMeHowGuide = null) }
     }
 
-    fun triggerCompanionCelebration() {
-        viewModelScope.launch {
+    fun triggerCompanionCelebration(durationMs: Long = MoodReactionPolicy.TASK_COMPLETE_DURATION_MS) {
+        val state = _uiState.value
+        if (!state.themeComfortSettings.companionVisible ||
+            state.themeComfortSettings.companionSilenced ||
+            state.prefs.lowEnergyMode ||
+            state.effectiveAnimationLevel == AnimationLevel.OFF
+        ) {
+            return
+        }
+        companionCelebrationJob?.cancel()
+        companionCelebrationJob = viewModelScope.launch {
             _uiState.update { it.copy(companionCelebrating = true) }
-            delay(2500L)
+            delay(durationMs.coerceIn(400L, MoodReactionPolicy.MAX_REACTION_DURATION_MS))
             _uiState.update { it.copy(companionCelebrating = false) }
+        }
+    }
+
+    private fun evaluateAndDispatchMoodReaction(
+        replyText: String? = null,
+        taskEvent: CompanionTaskEvent = CompanionTaskEvent.NONE,
+    ) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val comfort = MoodReactionComfortGate(
+                companionVisible = state.themeComfortSettings.companionVisible,
+                companionSilenced = state.themeComfortSettings.companionSilenced,
+                animationsEnabled = state.effectiveAnimationLevel != AnimationLevel.OFF,
+                isLowEnergyMode = state.prefs.lowEnergyMode,
+                is3dActive = state.isHeaderCompanion3dActive,
+            )
+            val nowMs = SystemClock.elapsedRealtime()
+            val decision = MoodReactionPolicy.evaluate(
+                replyText = replyText,
+                taskEvent = taskEvent,
+                comfort = comfort,
+                nowMs = nowMs,
+                lastReactionAtMs = lastMoodReactionAtMs,
+            )
+            if (!decision.hasReaction) return@launch
+
+            lastMoodReactionAtMs = nowMs
+            val reaction = ActiveMoodReaction(
+                id = ++moodReactionNonce,
+                kind = decision.kind,
+                durationMs = decision.durationMs,
+            )
+            _uiState.update { it.copy(activeMoodReaction = reaction) }
+            moodReactionClearJob?.cancel()
+            moodReactionClearJob = viewModelScope.launch {
+                delay(decision.durationMs)
+                _uiState.update { current ->
+                    if (current.activeMoodReaction?.id == reaction.id) {
+                        current.copy(activeMoodReaction = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+            if (decision.triggerCelebrateState) {
+                triggerCompanionCelebration(durationMs = decision.durationMs)
+            }
         }
     }
 

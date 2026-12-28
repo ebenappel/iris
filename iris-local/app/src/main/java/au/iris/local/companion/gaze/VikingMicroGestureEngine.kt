@@ -1,6 +1,7 @@
 package au.iris.local.companion.gaze
 
 import au.iris.local.companion.CompanionState
+import au.iris.local.companion.MoodReactionKind
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
@@ -12,6 +13,8 @@ enum class MicroGestureState(val displayName: String) {
     TRACKING("Tracking"),
     NOD("Nod"),
     SQUINT("Squint"),
+    SYMPATHETIC("Sympathetic"),
+    HAPPY("Happy"),
     AMBIENT_DRIFT("Ambient Drift"),
 }
 
@@ -31,6 +34,7 @@ class VikingMicroGestureEngine(
         const val AMBIENT_PITCH_AMPLITUDE = 2.0f
         const val DOUBLE_TAP_WINDOW_SEC = 0.35f
         const val TAP_REACTION_DURATION_SEC = 0.35f
+        const val MAX_MOOD_REACTION_DURATION_SEC = 1.9f
     }
 
     private var currentYaw = 0f
@@ -43,6 +47,10 @@ class VikingMicroGestureEngine(
     private var tapReactionActive = false
     private var tapReactionStartTimeSec = 0f
     private var isDoubleTap = false
+
+    private var moodReactionKind: MoodReactionKind = MoodReactionKind.NONE
+    private var moodReactionStartTimeSec = -1f
+    private var moodReactionDurationSec = 0f
 
     @Volatile
     private var activeGestureState: MicroGestureState = MicroGestureState.AMBIENT_DRIFT
@@ -106,6 +114,30 @@ class VikingMicroGestureEngine(
         targetPitch = (normalizedY * MAX_GAZE_PITCH_DEG).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
     }
 
+    /**
+     * Triggers a brief, non-repeating mood micro-gesture (capped under 2 seconds).
+     * Touch interactions and TALKING mouth sync always remain unaffected.
+     */
+    fun triggerMoodReaction(
+        kind: MoodReactionKind,
+        timeSec: Float,
+        durationSec: Float,
+    ) {
+        if (kind == MoodReactionKind.NONE || !timeSec.isFinite() || !durationSec.isFinite() || durationSec <= 0f) {
+            clearMoodReaction()
+            return
+        }
+        moodReactionKind = kind
+        moodReactionStartTimeSec = timeSec.coerceAtLeast(0f)
+        moodReactionDurationSec = durationSec.coerceIn(0.2f, MAX_MOOD_REACTION_DURATION_SEC)
+    }
+
+    fun clearMoodReaction() {
+        moodReactionKind = MoodReactionKind.NONE
+        moodReactionStartTimeSec = -1f
+        moodReactionDurationSec = 0f
+    }
+
     fun update(
         elapsedSec: Float,
         deltaSec: Float,
@@ -113,16 +145,35 @@ class VikingMicroGestureEngine(
         animationsEnabled: Boolean,
     ): MicroGestureOutput {
         if (!animationsEnabled) {
+            clearMoodReaction()
             activeGestureState = MicroGestureState.AMBIENT_DRIFT
             return MicroGestureOutput(0f, 0f, 0f)
         }
+
+        // Resolve active mood reaction window (plays once, never loops)
+        var moodActive = false
+        var moodPhase = 0f
+        if (moodReactionKind != MoodReactionKind.NONE && moodReactionStartTimeSec >= 0f) {
+            val moodElapsed = elapsedSec - moodReactionStartTimeSec
+            if (moodElapsed in 0f..moodReactionDurationSec) {
+                moodActive = true
+                moodPhase = (moodElapsed / moodReactionDurationSec).coerceIn(0f, 1f)
+            } else if (moodElapsed > moodReactionDurationSec) {
+                clearMoodReaction()
+            }
+        }
+        val sympatheticActive = moodActive && moodReactionKind == MoodReactionKind.SYMPATHETIC
 
         // 1. Ambient drift & saccades when not dragging
         var ambientYaw = 0f
         var ambientPitch = 0f
 
         if (!isDragging) {
-            val driftScale = if (companionState == CompanionState.SLEEPY) 0.35f else 1.0f
+            val driftScale = when {
+                companionState == CompanionState.SLEEPY -> 0.35f
+                sympatheticActive -> 0.35f
+                else -> 1.0f
+            }
             val baseSine = sin(elapsedSec * 0.8f * driftScale) * cos(elapsedSec * 0.35f)
             val pitchSine = sin(elapsedSec * 0.65f * driftScale + 1.2f)
 
@@ -152,8 +203,9 @@ class VikingMicroGestureEngine(
         val effectiveTargetYaw = if (isDragging) targetYaw else ambientYaw
         val effectiveTargetPitch = if (isDragging) targetPitch else ambientPitch
 
-        // 2. Critically damped spring smoothing (lerp toward target with time constant)
-        val smoothFactor = (1.0f - exp(-deltaSec / 0.12f)).coerceIn(0.01f, 1.0f)
+        // 2. Critically damped spring smoothing (slower, gentler during sympathetic reaction)
+        val smoothTimeConst = if (sympatheticActive && !isDragging) 0.22f else 0.12f
+        val smoothFactor = (1.0f - exp(-deltaSec / smoothTimeConst)).coerceIn(0.01f, 1.0f)
         currentYaw += (effectiveTargetYaw - currentYaw) * smoothFactor
         currentPitch += (effectiveTargetPitch - currentPitch) * smoothFactor
 
@@ -182,10 +234,35 @@ class VikingMicroGestureEngine(
             }
         }
 
+        // 3b. Gentle mood reaction micro-gesture (yields to direct touch/tap)
+        var moodYaw = 0f
+        var moodPitch = 0f
+        var moodBlinkBoost = 0f
+        if (moodActive && !isDragging && !tapReactionActive) {
+            val envelope = sin(moodPhase * PI.toFloat())
+            when (moodReactionKind) {
+                MoodReactionKind.SYMPATHETIC -> {
+                    // Slight attentive head dip/turn + warm softened eyelids (no bone overrides)
+                    moodYaw = envelope * 4.2f
+                    moodPitch = -envelope * 3.2f
+                    moodBlinkBoost = envelope * 0.18f
+                }
+                MoodReactionKind.TASK_COMPLETE -> {
+                    // Brief happy nod + gentle cheerful squint
+                    moodPitch = sin(moodPhase * 2f * PI.toFloat()).coerceAtLeast(0f) * 2.8f
+                    moodYaw = sin(moodPhase * 2f * PI.toFloat()) * 1.8f
+                    moodBlinkBoost = envelope * 0.28f
+                }
+                MoodReactionKind.NONE -> Unit
+            }
+        }
+
         activeGestureState = when {
             isDragging -> MicroGestureState.TRACKING
             tapReactionActive && isDoubleTap -> MicroGestureState.SQUINT
             tapReactionActive -> MicroGestureState.NOD
+            moodActive && moodReactionKind == MoodReactionKind.SYMPATHETIC -> MicroGestureState.SYMPATHETIC
+            moodActive && moodReactionKind == MoodReactionKind.TASK_COMPLETE -> MicroGestureState.HAPPY
             else -> MicroGestureState.AMBIENT_DRIFT
         }
 
@@ -224,9 +301,9 @@ class VikingMicroGestureEngine(
         }
 
         val drowsyLids = if (companionState == CompanionState.SLEEPY) 0.32f else 0f
-        val finalYaw = (currentYaw + reactionYaw).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
-        val finalPitch = (currentPitch + reactionPitch).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
-        val finalBlink = maxOf(blinkWeight, reactionBlinkBoost, drowsyLids).coerceIn(0f, 1f)
+        val finalYaw = (currentYaw + reactionYaw + moodYaw).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
+        val finalPitch = (currentPitch + reactionPitch + moodPitch).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)
+        val finalBlink = maxOf(blinkWeight, reactionBlinkBoost, moodBlinkBoost, drowsyLids).coerceIn(0f, 1f)
 
         return MicroGestureOutput(
             yawDeg = finalYaw,

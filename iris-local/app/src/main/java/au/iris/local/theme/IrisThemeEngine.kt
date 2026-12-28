@@ -1,5 +1,6 @@
 package au.iris.local.theme
 
+import au.iris.local.companion.ActiveMoodReaction
 import au.iris.local.companion.Companion3dConfig
 import au.iris.local.companion.CompanionRenderer
 import au.iris.local.companion.ComposeLayeredCompanionRenderer
@@ -375,6 +376,7 @@ object IrisThemeCatalog {
         companionSilenced: Boolean = false,
         pausedForMemoryBudget: Boolean = false,
         memoryCheckSignal: Any? = null,
+        activeMoodReaction: ActiveMoodReaction? = null,
         sizeScale3d: Float = 1f,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
@@ -385,6 +387,7 @@ object IrisThemeCatalog {
                 companionSilenced = companionSilenced,
                 pausedForMemoryBudget = pausedForMemoryBudget,
                 memoryCheckSignal = memoryCheckSignal,
+                activeMoodReaction = activeMoodReaction,
                 sizeScale = sizeScale3d,
             )
         } else {

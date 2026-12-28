@@ -139,6 +139,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import au.iris.local.companion.ActiveMoodReaction
 import au.iris.local.companion.CompanionState
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.theme.AnimationLevel
@@ -251,6 +252,7 @@ fun IrisLocalApp(
                     isSpeaking = state.isSpeaking,
                     headerCompanion3dPausedForGemma = state.headerCompanion3dPausedForGemma,
                     memoryCheckSignal = Pair(state.engineState, state.companion3dMemoryCheckNonce),
+                    activeMoodReaction = state.activeMoodReaction,
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
                 )
@@ -1016,6 +1018,7 @@ private fun IrisTopBar(
     isSpeaking: Boolean,
     headerCompanion3dPausedForGemma: Boolean = false,
     memoryCheckSignal: Any? = null,
+    activeMoodReaction: ActiveMoodReaction? = null,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
 ) {
@@ -1028,6 +1031,7 @@ private fun IrisTopBar(
         themeComfortSettings.companionSilenced,
         headerCompanion3dPausedForGemma,
         memoryCheckSignal,
+        activeMoodReaction,
     ) {
         IrisThemeCatalog.companionRendererFor(
             themeId = themeComfortSettings.activeTheme,
@@ -1037,6 +1041,7 @@ private fun IrisTopBar(
             companionSilenced = themeComfortSettings.companionSilenced,
             pausedForMemoryBudget = headerCompanion3dPausedForGemma,
             memoryCheckSignal = memoryCheckSignal,
+            activeMoodReaction = activeMoodReaction,
             sizeScale3d = VIKING_3D_TOP_SCALE,
         )
     }
