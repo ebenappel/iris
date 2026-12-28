@@ -10,9 +10,17 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewConfiguration
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,10 +28,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -55,6 +71,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -82,6 +99,54 @@ private const val IDLE_FRAME_INTERVAL_NS = NS_PER_SEC / 30L
 private const val SLEEP_FRAME_INTERVAL_NS = NS_PER_SEC / 15L
 private const val BYTES_PER_MB = 1024L * 1024L
 internal const val DEFAULT_TAP_MAX_DURATION_MS = 400L
+internal const val SLEEPY_Z_MAX_ALPHA = 0.75f
+private const val SLEEPY_Z_CYCLE_DURATION_MS = 4200
+
+internal data class SleepyZFrame(
+    val riseFraction: Float,
+    val driftFraction: Float,
+    val scale: Float,
+    val alpha: Float,
+)
+
+/**
+ * Returns true only when the companion is SLEEPY and neither Remove Animations nor Low-Energy
+ * pacing is active.
+ */
+internal fun shouldShowSleepyFloatingZs(
+    companionState: CompanionState,
+    effectiveAnimationLevel: AnimationLevel,
+    lowEnergy3dPacing: Boolean,
+): Boolean =
+    companionState == CompanionState.SLEEPY &&
+        effectiveAnimationLevel != AnimationLevel.OFF &&
+        !lowEnergy3dPacing
+
+/**
+ * Evaluates a single floating Z glyph at normalized phase [progress] in [0f, 1f).
+ * Gently rises with a soft ease-out, drifts sideways, and fades smoothly from 0.75 to 0.0.
+ */
+internal fun computeSleepyZFrame(progress: Float): SleepyZFrame {
+    val p = if (progress.isFinite()) ((progress % 1f) + 1f) % 1f else 0f
+    val inv = 1f - p
+    val easedRise = 1f - inv * inv
+    val drift = sin(p * 2f * PI.toFloat()) * 0.45f + p * 0.55f
+    val scale = 0.78f + 0.30f * easedRise
+    val alpha = when {
+        p < 0.12f -> SLEEPY_Z_MAX_ALPHA * (p / 0.12f)
+        else -> {
+            val fadeProgress = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+            val softFade = (1f - fadeProgress) * (1f - fadeProgress)
+            SLEEPY_Z_MAX_ALPHA * softFade
+        }
+    }
+    return SleepyZFrame(
+        riseFraction = easedRise,
+        driftFraction = drift,
+        scale = scale,
+        alpha = alpha.coerceIn(0f, SLEEPY_Z_MAX_ALPHA),
+    )
+}
 
 data class SpikeGaze(
     val yawDeg: Float,
@@ -445,6 +510,65 @@ fun FilamentCompanionSpikeHost(
                 }
             },
         )
+        if (shouldShowSleepyFloatingZs(companionState, effectiveAnimationLevel, lowEnergy3dPacing)) {
+            SleepyFloatingZsOverlay(
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepyFloatingZsOverlay(
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "sleepy_floating_zs")
+    val baseProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = SLEEPY_Z_CYCLE_DURATION_MS, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "sleepy_z_progress",
+    )
+    val density = LocalDensity.current
+    val risePx = with(density) { 28.dp.toPx() }
+    val driftPx = with(density) { 10.dp.toPx() }
+    val glyphs = remember {
+        listOf(
+            Triple("z", 0.00f, 13.sp),
+            Triple("Z", 0.33f, 16.sp),
+            Triple("z", 0.66f, 14.sp),
+        )
+    }
+
+    Box(modifier = modifier) {
+        glyphs.forEach { (glyph, phaseOffset, fontSize) ->
+            val frame = computeSleepyZFrame(baseProgress + phaseOffset)
+            Text(
+                text = glyph,
+                style = TextStyle(
+                    color = Color(0xFFEAF2FA),
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = Shadow(
+                        color = Color(0x66000000),
+                        blurRadius = 4f,
+                    ),
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 26.dp, end = 18.dp)
+                    .graphicsLayer {
+                        translationY = -frame.riseFraction * risePx
+                        translationX = frame.driftFraction * driftPx
+                        scaleX = frame.scale
+                        scaleY = frame.scale
+                        alpha = frame.alpha
+                    },
+            )
+        }
     }
 }
 

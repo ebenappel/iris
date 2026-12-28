@@ -43,6 +43,7 @@ class VikingMicroGestureEngine(
         const val GROUNDING_BLINK_MIN_INTERVAL_SEC = 4.0f
         const val GROUNDING_BLINK_MAX_INTERVAL_SEC = 8.0f
         const val LOW_ENERGY_MOTION_SCALE = 0.5f
+        const val SLEEPY_DROWSY_LIDS_BASELINE = 0.90f
     }
 
     private var currentYaw = 0f
@@ -338,7 +339,11 @@ class VikingMicroGestureEngine(
             }
         }
 
-        val drowsyLids = if (companionState == CompanionState.SLEEPY && !isGroundingActive) 0.32f else 0f
+        val drowsyLids = if (companionState == CompanionState.SLEEPY && !isGroundingActive) {
+            SLEEPY_DROWSY_LIDS_BASELINE
+        } else {
+            0f
+        }
         val motionScale = if (lowEnergyReducedMotion) LOW_ENERGY_MOTION_SCALE else 1.0f
         val finalYaw = ((currentYaw + reactionYaw + moodYaw) * motionScale).coerceIn(-MAX_GAZE_YAW_DEG, MAX_GAZE_YAW_DEG)
         val finalPitch = ((currentPitch + reactionPitch + moodPitch) * motionScale).coerceIn(-MAX_GAZE_PITCH_DEG, MAX_GAZE_PITCH_DEG)

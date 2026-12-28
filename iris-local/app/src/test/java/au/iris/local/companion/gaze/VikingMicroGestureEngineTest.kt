@@ -1,9 +1,13 @@
 package au.iris.local.companion.gaze
 
 import au.iris.local.companion.CompanionState
+import au.iris.local.companion.SLEEPY_Z_MAX_ALPHA
 import au.iris.local.companion.SpikeDiagnostics
+import au.iris.local.companion.computeSleepyZFrame
 import au.iris.local.companion.formatSpikeDiagnostics
 import au.iris.local.companion.isQuickTap
+import au.iris.local.companion.shouldShowSleepyFloatingZs
+import au.iris.local.theme.AnimationLevel
 import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -381,11 +385,72 @@ class VikingMicroGestureEngineTest {
             elapsedSec += dt
             val out = engine.update(elapsedSec, dt, CompanionState.SLEEPY, animationsEnabled = true)
             assertTrue(
-                "Expected SLEEPY blinkWeight >= 0.30f (drowsy lids), got ${out.blinkWeight} at t=$elapsedSec",
-                out.blinkWeight >= 0.30f,
+                "Expected SLEEPY blinkWeight >= 0.88f (gently closed eyes), got ${out.blinkWeight} at t=$elapsedSec",
+                out.blinkWeight >= 0.88f,
             )
             assertTrue("blinkWeight out of [0, 1]: ${out.blinkWeight}", out.blinkWeight in 0f..1f)
         }
+    }
+
+    @Test
+    fun sleepyFloatingZsRenderOnlyInSleepyWithAnimationsAndNormalEnergy() {
+        assertTrue(
+            shouldShowSleepyFloatingZs(
+                companionState = CompanionState.SLEEPY,
+                effectiveAnimationLevel = AnimationLevel.FULL,
+                lowEnergy3dPacing = false,
+            ),
+        )
+        assertTrue(
+            shouldShowSleepyFloatingZs(
+                companionState = CompanionState.SLEEPY,
+                effectiveAnimationLevel = AnimationLevel.GENTLE,
+                lowEnergy3dPacing = false,
+            ),
+        )
+        // Disabled when Remove Animations (OFF) is active
+        assertFalse(
+            shouldShowSleepyFloatingZs(
+                companionState = CompanionState.SLEEPY,
+                effectiveAnimationLevel = AnimationLevel.OFF,
+                lowEnergy3dPacing = false,
+            ),
+        )
+        // Disabled when Low-Energy mode is active
+        assertFalse(
+            shouldShowSleepyFloatingZs(
+                companionState = CompanionState.SLEEPY,
+                effectiveAnimationLevel = AnimationLevel.GENTLE,
+                lowEnergy3dPacing = true,
+            ),
+        )
+        // Disabled for every non-SLEEPY companion state
+        for (state in CompanionState.entries) {
+            if (state != CompanionState.SLEEPY) {
+                assertFalse(
+                    "Floating Zs must not render in state $state",
+                    shouldShowSleepyFloatingZs(
+                        companionState = state,
+                        effectiveAnimationLevel = AnimationLevel.FULL,
+                        lowEnergy3dPacing = false,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun sleepyZFrameRisesAndFadesFromZeroPointSevenFiveToZero() {
+        val start = computeSleepyZFrame(0f)
+        val peak = computeSleepyZFrame(0.12f)
+        val mid = computeSleepyZFrame(0.55f)
+        val nearEnd = computeSleepyZFrame(0.99f)
+
+        assertEquals(0f, start.alpha, 0.001f)
+        assertEquals(SLEEPY_Z_MAX_ALPHA, peak.alpha, 0.001f)
+        assertTrue("Alpha should fade down smoothly after peak: ${mid.alpha}", mid.alpha in 0.05f..0.40f)
+        assertTrue("Alpha should approach 0 at end of cycle: ${nearEnd.alpha}", nearEnd.alpha < 0.01f)
+        assertTrue("Z should rise monotonically", start.riseFraction < peak.riseFraction && peak.riseFraction < mid.riseFraction && mid.riseFraction < nearEnd.riseFraction)
     }
 
     @Test
