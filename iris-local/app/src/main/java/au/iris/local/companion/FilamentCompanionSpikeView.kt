@@ -34,6 +34,7 @@ import au.iris.local.theme.AnimationLevel
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
@@ -62,6 +63,15 @@ import kotlinx.coroutines.withContext
 const val DEFAULT_SPIKE_ASSET_PATH = "viking_companion.glb"
 const val MAX_SPIKE_GAZE_YAW_DEG = 18f
 const val MAX_SPIKE_GAZE_PITCH_DEG = 12f
+
+const val VIKING_KEY_LIGHT_INTENSITY = 120_000f
+const val VIKING_FILL_LIGHT_INTENSITY = 45_000f
+const val VIKING_AMBIENT_INTENSITY = 35_000f
+const val VIKING_EXPOSURE_BOOST = 1.25f
+
+private const val VIKING_CAMERA_APERTURE = 16.0f
+private const val VIKING_CAMERA_SHUTTER_SPEED = 1.0f / 125.0f
+private const val VIKING_CAMERA_BASE_ISO = 100.0f
 
 private const val NS_PER_SEC = 1_000_000_000L
 private const val FRAME_SKIP_TOLERANCE_NS = 2_000_000L
@@ -433,6 +443,8 @@ private class FilamentSpikeController(
     private var view: View? = null
     private var camera: Camera? = null
     private var lightEntity: Int = 0
+    private var fillLightEntity: Int = 0
+    private var indirectLight: IndirectLight? = null
     private var swapChain: SwapChain? = null
     private var uiHelper: UiHelper? = null
     private var materialProvider: UbershaderProvider? = null
@@ -560,10 +572,30 @@ private class FilamentSpikeController(
             val light = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
                 .color(1.0f, 0.96f, 0.92f)
-                .intensity(95_000f)
+                .intensity(VIKING_KEY_LIGHT_INTENSITY)
                 .direction(0.3f, -0.6f, -0.8f)
                 .build(eng, light)
             scn.addEntity(light)
+
+            val fillLight = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(1.0f, 0.94f, 0.86f)
+                .intensity(VIKING_FILL_LIGHT_INTENSITY)
+                .direction(-0.4f, -0.1f, -0.9f)
+                .build(eng, fillLight)
+            scn.addEntity(fillLight)
+
+            val ibl = IndirectLight.Builder()
+                .irradiance(1, floatArrayOf(1.0f, 0.97f, 0.93f))
+                .intensity(VIKING_AMBIENT_INTENSITY)
+                .build(eng)
+            scn.indirectLight = ibl
+
+            cam.setExposure(
+                VIKING_CAMERA_APERTURE,
+                VIKING_CAMERA_SHUTTER_SPEED,
+                VIKING_CAMERA_BASE_ISO * VIKING_EXPOSURE_BOOST,
+            )
 
             val matProv = UbershaderProvider(eng)
             val loader = AssetLoader(eng, matProv, EntityManager.get())
@@ -635,6 +667,8 @@ private class FilamentSpikeController(
             view = vw
             camera = cam
             lightEntity = light
+            fillLightEntity = fillLight
+            indirectLight = ibl
             materialProvider = matProv
             assetLoader = loader
             resourceLoader = resLoader
@@ -870,6 +904,16 @@ private class FilamentSpikeController(
                 EntityManager.get().destroy(lightEntity)
                 lightEntity = 0
             }
+            if (fillLightEntity != 0) {
+                eng.destroyEntity(fillLightEntity)
+                EntityManager.get().destroy(fillLightEntity)
+                fillLightEntity = 0
+            }
+            indirectLight?.let {
+                scene?.indirectLight = null
+                eng.destroyIndirectLight(it)
+            }
+            indirectLight = null
             swapChain?.let { eng.destroySwapChain(it) }
             swapChain = null
             view?.let { eng.destroyView(it) }

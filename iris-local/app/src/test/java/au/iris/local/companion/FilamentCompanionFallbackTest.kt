@@ -129,4 +129,12 @@ class FilamentCompanionFallbackTest {
         )
         assertSame(ComposeLayeredCompanionRenderer, calmRenderer)
     }
+
+    @Test
+    fun vikingLightingAndExposureConstantsAreBalanced() {
+        assertTrue(VIKING_KEY_LIGHT_INTENSITY > 95_000f)
+        assertTrue(VIKING_FILL_LIGHT_INTENSITY in 20_000f..VIKING_KEY_LIGHT_INTENSITY)
+        assertTrue(VIKING_AMBIENT_INTENSITY in 10_000f..60_000f)
+        assertTrue(VIKING_EXPOSURE_BOOST in 1.05f..1.6f)
+    }
 }
