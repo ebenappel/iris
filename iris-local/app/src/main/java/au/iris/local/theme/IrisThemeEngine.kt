@@ -373,6 +373,7 @@ object IrisThemeCatalog {
         isLowEnergyMode: Boolean = false,
         companionVisible: Boolean = true,
         companionSilenced: Boolean = false,
+        sizeScale3d: Float = 1f,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
             Filament3dCompanionRenderer(
@@ -380,6 +381,7 @@ object IrisThemeCatalog {
                 isLowEnergyMode = isLowEnergyMode,
                 companionVisible = companionVisible,
                 companionSilenced = companionSilenced,
+                sizeScale = sizeScale3d,
             )
         } else {
             ComposeLayeredCompanionRenderer

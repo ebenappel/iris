@@ -190,6 +190,7 @@ class Filament3dCompanionRenderer(
     private val isLowEnergyMode: Boolean = false,
     private val companionVisible: Boolean = true,
     private val companionSilenced: Boolean = false,
+    private val sizeScale: Float = 1f,
     private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
     private val availableRamMbProvider: (Context) -> Long = { ctx ->
         MemoryBudgetManager.readAvailableRamMb(ctx)
@@ -246,7 +247,7 @@ class Filament3dCompanionRenderer(
                 effectiveAnimationLevel = effectiveAnimationLevel,
                 companionState = companionState,
                 isSpeaking = isSpeaking && !companionSilenced,
-                size = size,
+                size = size * sizeScale,
                 onFallbackTo2d = { reason ->
                     runtimeFallbackReason = reason
                 },

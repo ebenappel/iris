@@ -121,6 +121,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1001,6 +1002,9 @@ fun IrisLocalApp(
     }
 }
 
+private const val TOP_BAR_COMPANION_BASE_DP = 88f
+internal const val VIKING_3D_TOP_SCALE = 1.3f
+
 @Composable
 private fun IrisTopBar(
     lowEnergyMode: Boolean,
@@ -1025,6 +1029,7 @@ private fun IrisTopBar(
             isLowEnergyMode = lowEnergyMode,
             companionVisible = companionVisible,
             companionSilenced = themeComfortSettings.companionSilenced,
+            sizeScale3d = VIKING_3D_TOP_SCALE,
         )
     }
 
@@ -1063,7 +1068,9 @@ private fun IrisTopBar(
 
             // Center Stack: Companion behind/above the "Iris Local" title
             Box(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clipToBounds(),
                 contentAlignment = Alignment.Center,
             ) {
                 if (companionVisible) {
@@ -1073,7 +1080,7 @@ private fun IrisTopBar(
                         effectiveAnimationLevel = effectiveAnimationLevel,
                         isSpeaking = isSpeaking && !themeComfortSettings.companionSilenced,
                         cartoonIntensity = themeComfortSettings.cartoonIntensity,
-                        size = 88.dp,
+                        size = TOP_BAR_COMPANION_BASE_DP.dp,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
