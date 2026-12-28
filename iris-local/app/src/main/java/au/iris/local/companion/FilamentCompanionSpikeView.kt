@@ -30,6 +30,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import au.iris.local.companion.gaze.MicroGestureOutput
 import au.iris.local.companion.gaze.VikingMicroGestureEngine
+import au.iris.local.companion.guide.GuidePresentDirection
+import au.iris.local.companion.guide.resolveVikingClipName
 import au.iris.local.theme.AnimationLevel
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -302,6 +304,7 @@ fun FilamentCompanionSpikeHost(
     auroraNight: Boolean = false,
     isGroundingActive: Boolean = false,
     lowEnergy3dPacing: Boolean = false,
+    guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -376,6 +379,7 @@ fun FilamentCompanionSpikeHost(
     controller.setLightingAuroraNight(auroraNight)
     controller.setGroundingActive(isGroundingActive)
     controller.setLowEnergy3dPacing(lowEnergy3dPacing)
+    controller.setGuidePresentDirection(guidePresentDirection)
 
     LaunchedEffect(controller, moodReaction?.id, animationsEnabled) {
         if (animationsEnabled && moodReaction != null && moodReaction.kind != MoodReactionKind.NONE) {
@@ -495,6 +499,7 @@ private class FilamentSpikeController(
     private var auroraNightEnabled: Boolean = false
     private var isGroundingActive: Boolean = false
     private var lowEnergy3dPacing: Boolean = false
+    private var guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE
     private var appliedLighting: VikingLightingPreset? = null
     private var lastLightingCheckMs: Long = 0L
     private var isTouching: Boolean = false
@@ -568,6 +573,10 @@ private class FilamentSpikeController(
 
     fun setLowEnergy3dPacing(enabled: Boolean) {
         lowEnergy3dPacing = enabled
+    }
+
+    fun setGuidePresentDirection(direction: GuidePresentDirection) {
+        guidePresentDirection = direction
     }
 
     private fun applyLightingIfNeeded(force: Boolean = false) {
@@ -828,14 +837,12 @@ private class FilamentSpikeController(
     }
 
     private fun resolveAnimationIndex(state: CompanionState): Int {
-        val preferredName = when (state) {
-            CompanionState.IDLE -> "idle"
-            CompanionState.LISTENING -> "listen"
-            CompanionState.THINKING -> "think"
-            CompanionState.TALKING -> "talk"
-            CompanionState.CELEBRATING -> "celebrate"
-            CompanionState.SLEEPY -> "sleep"
-        }
+        val preferredName = resolveVikingClipName(
+            state = state,
+            isSpeaking = isSpeakingActive,
+            guideDirection = guidePresentDirection,
+            suppressGuideMotion = lowEnergy3dPacing || isGroundingActive,
+        )
         return animationNameToIndex[preferredName] ?: animationNameToIndex["idle"] ?: 0
     }
 

@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import au.iris.local.companion.guide.GuideTargetId
+import au.iris.local.companion.guide.registerGuideTarget
 
 /**
  * Compact Talk toolbar. The four everyday actions are icon buttons, the rarer ones sit in a
@@ -58,7 +60,12 @@ internal fun ChatToolbar(
         IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Search, contentDescription = "Search chats, notes and reminders")
         }
-        IconButton(onClick = onNotes, modifier = Modifier.size(48.dp)) {
+        IconButton(
+            onClick = onNotes,
+            modifier = Modifier
+                .size(48.dp)
+                .registerGuideTarget(GuideTargetId.REMINDERS),
+        ) {
             Icon(Icons.Default.BookmarkBorder, contentDescription = "Saved notes")
         }
         IconButton(onClick = onHistory, modifier = Modifier.size(48.dp)) {

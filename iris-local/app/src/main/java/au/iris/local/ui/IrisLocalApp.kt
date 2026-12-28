@@ -181,6 +181,24 @@ import au.iris.local.tools.PendingDocumentAttachment
 import au.iris.local.tools.QuickNote
 import au.iris.local.tools.QuickPrompt
 import au.iris.local.tools.SearchResultKind
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import au.iris.local.companion.guide.CompanionCaptionBar
+import au.iris.local.companion.guide.CompanionCaptionTracker
+import au.iris.local.companion.guide.GuideHighlightOverlay
+import au.iris.local.companion.guide.GuidePresentDirection
+import au.iris.local.companion.guide.GuideRect
+import au.iris.local.companion.guide.GuideTargetId
+import au.iris.local.companion.guide.GuideTargetRegistry
+import au.iris.local.companion.guide.GuideWalkthroughBar
+import au.iris.local.companion.guide.LocalGuideTargetRegistry
+import au.iris.local.companion.guide.WalkthroughEvent
+import au.iris.local.companion.guide.registerGuideTarget
+import au.iris.local.companion.guide.resolveGuideGestureDirection
 import au.iris.local.ui.theme.IrisLocalTheme
 import au.iris.local.ui.theme.IrisScrim
 import au.iris.local.ui.theme.LocalIrisSkin
@@ -204,6 +222,11 @@ fun IrisLocalApp(
     viewModel: IrisViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val captionState by CompanionCaptionTracker.state.collectAsState()
+    val guideRegistry = remember { GuideTargetRegistry() }
+    val guideBounds by guideRegistry.bounds.collectAsState()
+    var guideViewport by remember { mutableStateOf<GuideRect?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showTodaysOneThingDialog by rememberSaveable { mutableStateOf(false) }
     var dismissedMismatchSha by remember { mutableStateOf<String?>(null) }
     var fallbackExportTarget by remember { mutableStateOf<Pair<String?, String>?>(null) }
@@ -212,6 +235,43 @@ fun IrisLocalApp(
     LaunchedEffect(Unit) {
         viewModel.markStartupClean()
     }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.cancelWalkthrough()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val activeWalkthroughTarget = if (state.walkthroughState.isActive) {
+        state.walkthroughState.currentStep?.targetId
+    } else {
+        null
+    }
+    val rawGuideDirection = remember(activeWalkthroughTarget, guideViewport, guideBounds) {
+        val target = activeWalkthroughTarget
+        val vp = guideViewport
+        if (target != null && vp != null) {
+            guideRegistry.resolveDirection(target, vp)
+        } else {
+            GuidePresentDirection.NONE
+        }
+    }
+    val guidePresentDirection = resolveGuideGestureDirection(
+        walkthroughActive = state.walkthroughState.isActive,
+        companionVisible = state.themeComfortSettings.companionVisible,
+        companionState = state.companionState,
+        isSpeaking = state.isSpeaking,
+        isLowEnergyMode = state.prefs.lowEnergyMode,
+        isSafeMode = state.isSafeMode,
+        animationsEnabled = state.effectiveAnimationLevel != au.iris.local.theme.AnimationLevel.OFF,
+        targetDirection = rawGuideDirection,
+    )
 
     LaunchedEffect(state.screenBrightnessOverride) {
         val brightness = state.screenBrightnessOverride ?: return@LaunchedEffect
@@ -241,6 +301,8 @@ fun IrisLocalApp(
         lowEnergyMode = state.prefs.lowEnergyMode,
         themeComfortSettings = state.themeComfortSettings,
     ) {
+        CompositionLocalProvider(LocalGuideTargetRegistry provides guideRegistry) {
+        Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
@@ -254,6 +316,7 @@ fun IrisLocalApp(
                     memoryCheckSignal = Pair(state.engineState, state.companion3dMemoryCheckNonce),
                     activeMoodReaction = state.activeMoodReaction,
                     groundingSheetVisible = state.groundingSheetVisible,
+                    guidePresentDirection = guidePresentDirection,
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
                 )
@@ -276,6 +339,21 @@ fun IrisLocalApp(
                     SafeModeBanner(
                         onExitSafeMode = viewModel::exitSafeMode,
                         onOpenRecovery = { viewModel.setRecoverySheetVisible(true) },
+                    )
+                }
+                CompanionCaptionBar(
+                    captionState = captionState,
+                    onDismiss = { CompanionCaptionTracker.dismiss() },
+                    onEnable = { CompanionCaptionTracker.enable() },
+                )
+                if (state.walkthroughState.isActive || state.walkthroughState.isPaused) {
+                    GuideWalkthroughBar(
+                        walkthroughState = state.walkthroughState,
+                        onSkip = viewModel::skipWalkthroughStep,
+                        onPause = viewModel::pauseWalkthrough,
+                        onResume = viewModel::resumeWalkthrough,
+                        onRepeat = viewModel::repeatWalkthroughStep,
+                        onCancel = viewModel::cancelWalkthrough,
                     )
                 }
                 if (state.prefs.irisPaused) {
@@ -454,6 +532,10 @@ fun IrisLocalApp(
                                 }
                             },
                             onOpenTalk = { viewModel.selectSection(AppSection.CHAT) },
+                            canResumeWalkthrough = state.walkthroughState.canResume,
+                            onHelpOpened = { viewModel.onWalkthroughEvent(WalkthroughEvent.HELP_OPENED) },
+                            onStartWalkthrough = viewModel::startWalkthroughFromHelp,
+                            onResumeWalkthrough = viewModel::resumeWalkthroughFromHelp,
                         )
 
                         AppSection.CHAT -> ChatScreen(
@@ -636,6 +718,13 @@ fun IrisLocalApp(
                     }
                 }
             }
+        }
+        GuideHighlightOverlay(
+            registry = guideRegistry,
+            activeTarget = activeWalkthroughTarget,
+            onViewportChanged = { guideViewport = it },
+        )
+        }
         }
 
         if (state.showRecoverySheet) {
@@ -1021,6 +1110,7 @@ private fun IrisTopBar(
     memoryCheckSignal: Any? = null,
     activeMoodReaction: ActiveMoodReaction? = null,
     groundingSheetVisible: Boolean = false,
+    guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
 ) {
@@ -1036,6 +1126,7 @@ private fun IrisTopBar(
         memoryCheckSignal,
         activeMoodReaction,
         groundingSheetVisible,
+        guidePresentDirection,
     ) {
         IrisThemeCatalog.companionRendererFor(
             themeId = themeComfortSettings.activeTheme,
@@ -1048,6 +1139,7 @@ private fun IrisTopBar(
             activeMoodReaction = activeMoodReaction,
             auroraNight = themeComfortSettings.littleVikingAuroraNight,
             isGroundingActive = groundingSheetVisible,
+            guidePresentDirection = guidePresentDirection,
             sizeScale3d = VIKING_3D_TOP_SCALE,
         )
     }
@@ -1104,7 +1196,11 @@ private fun IrisTopBar(
             }
 
             // Far Left: Low-Energy pill button (rendered above center stack so it stays fully visible and tappable)
-            Box(modifier = Modifier.align(Alignment.CenterStart)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .registerGuideTarget(GuideTargetId.LOW_ENERGY),
+            ) {
                 if (lowEnergyMode) {
                     Button(
                         onClick = onToggleLowEnergy,
@@ -1132,7 +1228,8 @@ private fun IrisTopBar(
                 isTopBar = true,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .registerGuideTarget(GuideTargetId.GROUNDING),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
             ) {
                 Text("Grounding", maxLines = 1)
@@ -1161,6 +1258,7 @@ private fun IrisBottomNav(
             onClick = { onSelectSection(AppSection.CHAT) },
             icon = { IrisNavIcon(Icons.Default.Add, "Talk") },
             label = { Text("Talk", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+            modifier = Modifier.registerGuideTarget(GuideTargetId.TALK),
         )
         NavigationBarItem(
             selected = activeSection == AppSection.STUDIO,

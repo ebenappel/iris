@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import au.iris.local.companion.guide.GuidePresentDirection
 import au.iris.local.system.MemoryBudgetManager
 import au.iris.local.theme.AnimationLevel
 import au.iris.local.theme.IrisThemeCatalog
@@ -211,6 +212,7 @@ class Filament3dCompanionRenderer(
     private val auroraNight: Boolean = false,
     private val isGroundingActive: Boolean = false,
     private val allowLowEnergy3d: Boolean = false,
+    private val guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
     private val sizeScale: Float = 1f,
     private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
     private val availableRamMbProvider: (Context) -> Long = { ctx ->
@@ -300,6 +302,7 @@ class Filament3dCompanionRenderer(
                 auroraNight = auroraNight,
                 isGroundingActive = isGroundingActive,
                 lowEnergy3dPacing = decision.lowEnergy3dPacing,
+                guidePresentDirection = guidePresentDirection,
             )
         } else {
             fallbackRenderer.RenderAvatar(

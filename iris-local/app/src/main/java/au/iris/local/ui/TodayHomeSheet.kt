@@ -48,6 +48,8 @@ import au.iris.local.BuildInfo
 import au.iris.local.companion.CompanionCard
 import au.iris.local.companion.CompanionState
 import au.iris.local.companion.ShowMeHowStep
+import au.iris.local.companion.guide.GuideTargetId
+import au.iris.local.companion.guide.registerGuideTarget
 import au.iris.local.life.AppointmentDraft
 import au.iris.local.life.DailyCareEngine
 import au.iris.local.life.DailyRoutineItem
@@ -166,10 +168,17 @@ enum class HelpScreenId(val title: String, val bullets: List<String>) {
 fun HelpMeButton(
     screenId: HelpScreenId,
     modifier: Modifier = Modifier,
+    onHelpOpened: () -> Unit = {},
+    canResumeWalkthrough: Boolean = false,
+    onStartWalkthrough: (() -> Unit)? = null,
+    onResumeWalkthrough: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }
     IrisSquishyPillButton(
-        onClick = { showDialog = true },
+        onClick = {
+            onHelpOpened()
+            showDialog = true
+        },
         buttonRole = IrisButtonRole.CHIP,
         modifier = modifier,
     ) {
@@ -186,6 +195,19 @@ fun HelpMeButton(
         ScreenHelpDialog(
             screenId = screenId,
             onDismiss = { showDialog = false },
+            canResumeWalkthrough = canResumeWalkthrough,
+            onStartWalkthrough = onStartWalkthrough?.let { start ->
+                {
+                    showDialog = false
+                    start()
+                }
+            },
+            onResumeWalkthrough = onResumeWalkthrough?.let { resume ->
+                {
+                    showDialog = false
+                    resume()
+                }
+            },
         )
     }
 }
@@ -194,6 +216,9 @@ fun HelpMeButton(
 fun ScreenHelpDialog(
     screenId: HelpScreenId,
     onDismiss: () -> Unit,
+    canResumeWalkthrough: Boolean = false,
+    onStartWalkthrough: (() -> Unit)? = null,
+    onResumeWalkthrough: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -205,6 +230,28 @@ fun ScreenHelpDialog(
                         text = "${idx + 1}. $bullet",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+                if (canResumeWalkthrough && onResumeWalkthrough != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = onResumeWalkthrough,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Resume Guided Walkthrough")
+                    }
+                }
+                if (onStartWalkthrough != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    OutlinedButton(
+                        onClick = onStartWalkthrough,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(if (canResumeWalkthrough) "Restart Guided Walkthrough" else "Start Guided Walkthrough")
+                    }
                 }
             }
         },
@@ -258,6 +305,10 @@ fun TodayHomeView(
     onSnoozeRoutine: (String, Int) -> Unit,
     onToggleMic: () -> Unit,
     onOpenTalk: () -> Unit,
+    canResumeWalkthrough: Boolean = false,
+    onHelpOpened: () -> Unit = {},
+    onStartWalkthrough: () -> Unit = {},
+    onResumeWalkthrough: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val themeSpec = IrisThemeCatalog.specFor(
@@ -298,10 +349,18 @@ fun TodayHomeView(
                     IrisSquishyPillButton(
                         onClick = onOpenThemeStudio,
                         buttonRole = IrisButtonRole.CHIP,
+                        modifier = Modifier.registerGuideTarget(GuideTargetId.THEMES),
                     ) {
                         Text("Themes", maxLines = 1)
                     }
-                    HelpMeButton(screenId = HelpScreenId.TODAY)
+                    HelpMeButton(
+                        screenId = HelpScreenId.TODAY,
+                        modifier = Modifier.registerGuideTarget(GuideTargetId.HELP),
+                        onHelpOpened = onHelpOpened,
+                        canResumeWalkthrough = canResumeWalkthrough,
+                        onStartWalkthrough = onStartWalkthrough,
+                        onResumeWalkthrough = onResumeWalkthrough,
+                    )
                 }
                 Text(
                     text = BuildInfo.label,
@@ -497,7 +556,9 @@ fun TodayHomeView(
 
             // Photo-to-Reminder card
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .registerGuideTarget(GuideTargetId.REMINDERS),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(

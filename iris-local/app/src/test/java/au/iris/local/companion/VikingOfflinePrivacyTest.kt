@@ -74,6 +74,11 @@ class VikingOfflinePrivacyTest {
             "SpeechMouthModel.kt" to "object SpeechMouthTracker",
             "MoodReactionPolicy.kt" to "object MoodReactionPolicy",
             "VikingLightingSchedule.kt" to "object VikingLightingSchedule",
+            "guide/CompanionCaptionState.kt" to "data class CompanionCaptionState",
+            "guide/GuideTargetRegistry.kt" to "class GuideTargetRegistry",
+            "guide/WalkthroughEngine.kt" to "data class WalkthroughState",
+            "guide/CompanionCaptionBar.kt" to "fun CompanionCaptionBar",
+            "guide/GuideOverlay.kt" to "fun GuideHighlightOverlay",
         )
 
         for ((relativePath, expectedDeclaration) in requiredTargets) {
@@ -126,6 +131,18 @@ class VikingOfflinePrivacyTest {
         assertTrue("Expected VikingLightingSchedule.kt in scan", "VikingLightingSchedule.kt" in scannedPaths)
         assertTrue("Expected MoodReactionPolicy.kt in scan", "MoodReactionPolicy.kt" in scannedPaths)
         assertTrue("Expected gaze/VikingMicroGestureEngine.kt in scan", "gaze/VikingMicroGestureEngine.kt" in scannedPaths)
+        assertTrue("Expected guide/CompanionCaptionState.kt in scan", "guide/CompanionCaptionState.kt" in scannedPaths)
+        assertTrue("Expected guide/GuideTargetRegistry.kt in scan", "guide/GuideTargetRegistry.kt" in scannedPaths)
+        assertTrue("Expected guide/WalkthroughEngine.kt in scan", "guide/WalkthroughEngine.kt" in scannedPaths)
+        assertTrue("Expected guide/CompanionCaptionBar.kt in scan", "guide/CompanionCaptionBar.kt" in scannedPaths)
+        assertTrue("Expected guide/GuideOverlay.kt in scan", "guide/GuideOverlay.kt" in scannedPaths)
+    }
+
+    @Test
+    fun phaseVePureKotlinGuideFilesContainNoAndroidLoggingOrPersistence() {
+        assertPureOfflinePolicyFile("guide/CompanionCaptionState.kt")
+        assertPureOfflinePolicyFile("guide/GuideTargetRegistry.kt")
+        assertPureOfflinePolicyFile("guide/WalkthroughEngine.kt")
     }
 
     @Test

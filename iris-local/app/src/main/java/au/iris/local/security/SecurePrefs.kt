@@ -256,6 +256,17 @@ class SecurePrefs(context: Context) {
         regularPrefs.edit().putBoolean(KEY_WATCH_QUICK_ACTIONS, enabled).apply()
     }
 
+    fun loadWalkthroughProgressRaw(): String? =
+        regularPrefs.getString(KEY_WALKTHROUGH_PROGRESS, null)
+
+    fun saveWalkthroughProgressRaw(raw: String?) {
+        val cleaned = raw?.trim().orEmpty()
+        regularPrefs.edit().apply {
+            if (cleaned.isEmpty()) remove(KEY_WALKTHROUGH_PROGRESS)
+            else putString(KEY_WALKTHROUGH_PROGRESS, cleaned)
+        }.apply()
+    }
+
     companion object {
         private const val PREFS_GENERAL = "iris_local_prefs"
         private const val PREFS_SECURE = "iris_local_secure_prefs"
@@ -280,5 +291,6 @@ class SecurePrefs(context: Context) {
         private const val KEY_DAILY_SUGGESTION_CAP = "daily_suggestion_cap"
         private const val KEY_EMBEDDING_MODEL_PATH = "embedding_model_path"
         private const val KEY_WATCH_QUICK_ACTIONS = "watch_quick_actions_enabled"
+        private const val KEY_WALKTHROUGH_PROGRESS = "walkthrough_progress_v1"
     }
 }

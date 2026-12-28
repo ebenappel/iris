@@ -42,6 +42,11 @@ import au.iris.local.companion.MoodCheckInStore
 import au.iris.local.companion.MoodReactionComfortGate
 import au.iris.local.companion.MoodReactionPolicy
 import au.iris.local.companion.ShowMeHowGuide
+import au.iris.local.companion.guide.CompanionCaptionTracker
+import au.iris.local.companion.guide.WalkthroughEvent
+import au.iris.local.companion.guide.WalkthroughProgressCodec
+import au.iris.local.companion.guide.WalkthroughState
+import au.iris.local.companion.guide.WalkthroughStatus
 import au.iris.local.companion.VoiceMacro
 import au.iris.local.companion.VoiceMacroEngine
 import au.iris.local.companion.canActivateCompanion3d
@@ -359,6 +364,7 @@ data class IrisUiState(
     val companionCelebrating: Boolean = false,
     val activeMoodReaction: ActiveMoodReaction? = null,
     val showMeHowGuide: ShowMeHowGuide? = null,
+    val walkthroughState: WalkthroughState = WalkthroughState(),
     val showMlPacksSheet: Boolean = false,
     val mlPackStatuses: List<OptionalMlPackStatus> = emptyList(),
     val totalMlPackMb: Double = 0.0,
@@ -532,6 +538,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             defaultWelcomeMessages()
         }
+        val savedWalkthrough = WalkthroughState.restore(
+            progress = WalkthroughProgressCodec.decode(securePrefs.loadWalkthroughProgressRaw()),
+        )
         return IrisUiState(
             prefs = prefs,
             modelStatus = modelManager.status.value,
@@ -563,6 +572,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             mlPackStatuses = mlPackManager.listPackStatuses(),
             totalMlPackMb = mlPackManager.totalInstalledPackMb(),
             reindexStatus = BackgroundReindexScheduler.getLastReindexStatus(app),
+            walkthroughState = savedWalkthrough,
         )
     }
 
@@ -676,6 +686,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 statusBanner = null,
             )
         }
+        if (section == AppSection.CHAT) {
+            onWalkthroughEvent(WalkthroughEvent.TALK_OPENED)
+        } else if (section != AppSection.TODAY) {
+            cancelWalkthrough()
+        }
     }
 
     fun openLowEnergyTalk() {
@@ -685,6 +700,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 showLowEnergyHome = false,
             )
         }
+        onWalkthroughEvent(WalkthroughEvent.TALK_OPENED)
     }
 
     fun openLowEnergyHome() {
@@ -706,6 +722,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGroundingSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(showGroundingSheet = visible) }
+        if (visible) {
+            onWalkthroughEvent(WalkthroughEvent.GROUNDING_STARTED)
+        }
     }
 
     fun toggleLowEnergyMode() {
@@ -714,6 +733,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (next) {
             voiceSpeaker.stop()
         }
+        onWalkthroughEvent(WalkthroughEvent.LOW_ENERGY_TOGGLED)
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(lowEnergyMode = next),
@@ -4308,6 +4328,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 optionalThemePacks = themePackManager.listOptionalPackStatuses(),
             )
         }
+        if (visible) {
+            onWalkthroughEvent(WalkthroughEvent.THEMES_OPENED)
+        }
     }
 
     fun selectTheme(themeId: IrisThemeId) {
@@ -4368,6 +4391,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     state.activeHeavyConsumer
                 },
             )
+        }
+        if (!nextVisible) {
+            cancelWalkthrough()
         }
     }
 
@@ -4562,6 +4588,70 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissShowMeHowTour() {
         _uiState.update { it.copy(showMeHowGuide = null) }
+    }
+
+    fun startWalkthroughFromHelp() {
+        val started = WalkthroughState().start()
+        applyWalkthroughState(started, navigateHome = true)
+    }
+
+    fun resumeWalkthroughFromHelp() {
+        val current = _uiState.value.walkthroughState
+        val next = if (current.canResume) current.resume() else WalkthroughState().start()
+        applyWalkthroughState(next, navigateHome = true)
+    }
+
+    fun pauseWalkthrough() {
+        applyWalkthroughState(_uiState.value.walkthroughState.pause())
+    }
+
+    fun resumeWalkthrough() {
+        applyWalkthroughState(_uiState.value.walkthroughState.resume())
+    }
+
+    fun skipWalkthroughStep() {
+        applyWalkthroughState(_uiState.value.walkthroughState.skip())
+    }
+
+    fun repeatWalkthroughStep() {
+        val next = _uiState.value.walkthroughState.repeat()
+        CompanionCaptionTracker.enable()
+        applyWalkthroughState(next)
+    }
+
+    fun cancelWalkthrough() {
+        val current = _uiState.value.walkthroughState
+        if (!current.isActive && !current.isPaused) return
+        applyWalkthroughState(current.cancel())
+    }
+
+    fun onWalkthroughEvent(event: WalkthroughEvent) {
+        val current = _uiState.value.walkthroughState
+        if (!current.isActive) return
+        val next = current.onEvent(event)
+        if (next != current) {
+            applyWalkthroughState(next)
+        }
+    }
+
+    private fun applyWalkthroughState(
+        next: WalkthroughState,
+        navigateHome: Boolean = false,
+    ) {
+        securePrefs.saveWalkthroughProgressRaw(WalkthroughProgressCodec.encode(next.toProgress()))
+        CompanionCaptionTracker.setGuidedCaption(next.currentStep?.caption)
+        _uiState.update { state ->
+            state.copy(
+                walkthroughState = next,
+                activeSection = if (navigateHome) AppSection.TODAY else state.activeSection,
+                showLowEnergyHome = if (navigateHome) false else state.showLowEnergyHome,
+                statusBanner = if (next.status == WalkthroughStatus.COMPLETED) {
+                    "Walkthrough finished. You can revisit it from Help anytime."
+                } else {
+                    state.statusBanner
+                },
+            )
+        }
     }
 
     fun triggerCompanionCelebration(durationMs: Long = MoodReactionPolicy.TASK_COMPLETE_DURATION_MS) {

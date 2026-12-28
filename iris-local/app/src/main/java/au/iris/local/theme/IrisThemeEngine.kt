@@ -1,6 +1,7 @@
 package au.iris.local.theme
 
 import au.iris.local.companion.ActiveMoodReaction
+import au.iris.local.companion.guide.GuidePresentDirection
 import au.iris.local.companion.Companion3dConfig
 import au.iris.local.companion.CompanionRenderer
 import au.iris.local.companion.ComposeLayeredCompanionRenderer
@@ -380,6 +381,7 @@ object IrisThemeCatalog {
         auroraNight: Boolean = false,
         isGroundingActive: Boolean = false,
         allowLowEnergy3d: Boolean = false,
+        guidePresentDirection: GuidePresentDirection = GuidePresentDirection.NONE,
         sizeScale3d: Float = 1f,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
@@ -394,6 +396,7 @@ object IrisThemeCatalog {
                 auroraNight = auroraNight,
                 isGroundingActive = isGroundingActive,
                 allowLowEnergy3d = allowLowEnergy3d,
+                guidePresentDirection = guidePresentDirection,
                 sizeScale = sizeScale3d,
             )
         } else {
