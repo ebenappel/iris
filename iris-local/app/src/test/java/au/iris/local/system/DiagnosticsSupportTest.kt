@@ -102,7 +102,7 @@ class DiagnosticsSupportTest {
                 sample = sample,
                 spike = null,
                 lowestFreeRamMb = 1200L,
-                animationLevel = AnimationLevel.REDUCED,
+                animationLevel = AnimationLevel.GENTLE,
                 lowEnergyMode = true,
                 safeMode = false,
                 buildLabel = "Iris Local v1.0.0-beta9 (abc1234 · 2026-12-29 00:00 UTC)",
@@ -121,7 +121,7 @@ class DiagnosticsSupportTest {
         assertTrue(readout.contains("Lowest free RAM (since opened): 1200 MB"))
         assertTrue(readout.contains("Iris PSS 310 MB"))
         assertTrue(readout.contains("Load 3D not active · FPS 3D not active · Gesture 3D not active"))
-        assertTrue(readout.contains("Animation REDUCED · Low-Energy On · Safe Mode Off · Thermal Light · Low-memory flag No"))
+        assertTrue(readout.contains("Animation GENTLE · Low-Energy On · Safe Mode Off · Thermal Light · Low-memory flag No"))
         assertTrue(readout.contains("Gemma unloaded (planner: Camera)"))
     }
 
