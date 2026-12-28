@@ -177,7 +177,7 @@ class VikingMicroGestureEngine(
                         reactionBlinkBoost = sin((phase - 0.3f) / 0.4f * PI.toFloat()) * 0.85f
                     }
                 }
-            } else {
+            } else if (reactionElapsed > TAP_REACTION_DURATION_SEC) {
                 tapReactionActive = false
             }
         }
