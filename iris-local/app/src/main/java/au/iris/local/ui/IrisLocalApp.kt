@@ -249,6 +249,8 @@ fun IrisLocalApp(
                     effectiveAnimationLevel = state.effectiveAnimationLevel,
                     companionState = state.companionState,
                     isSpeaking = state.isSpeaking,
+                    headerCompanion3dPausedForGemma = state.headerCompanion3dPausedForGemma,
+                    memoryCheckSignal = Pair(state.engineState, state.companion3dMemoryCheckNonce),
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
                 )
@@ -1012,6 +1014,8 @@ private fun IrisTopBar(
     effectiveAnimationLevel: AnimationLevel,
     companionState: CompanionState,
     isSpeaking: Boolean,
+    headerCompanion3dPausedForGemma: Boolean = false,
+    memoryCheckSignal: Any? = null,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
 ) {
@@ -1022,6 +1026,8 @@ private fun IrisTopBar(
         lowEnergyMode,
         companionVisible,
         themeComfortSettings.companionSilenced,
+        headerCompanion3dPausedForGemma,
+        memoryCheckSignal,
     ) {
         IrisThemeCatalog.companionRendererFor(
             themeId = themeComfortSettings.activeTheme,
@@ -1029,6 +1035,8 @@ private fun IrisTopBar(
             isLowEnergyMode = lowEnergyMode,
             companionVisible = companionVisible,
             companionSilenced = themeComfortSettings.companionSilenced,
+            pausedForMemoryBudget = headerCompanion3dPausedForGemma,
+            memoryCheckSignal = memoryCheckSignal,
             sizeScale3d = VIKING_3D_TOP_SCALE,
         )
     }

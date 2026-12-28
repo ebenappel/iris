@@ -373,6 +373,8 @@ object IrisThemeCatalog {
         isLowEnergyMode: Boolean = false,
         companionVisible: Boolean = true,
         companionSilenced: Boolean = false,
+        pausedForMemoryBudget: Boolean = false,
+        memoryCheckSignal: Any? = null,
         sizeScale3d: Float = 1f,
     ): CompanionRenderer {
         return if (themeId == IrisThemeId.LITTLE_VIKING && companion3dConfig.enabled) {
@@ -381,6 +383,8 @@ object IrisThemeCatalog {
                 isLowEnergyMode = isLowEnergyMode,
                 companionVisible = companionVisible,
                 companionSilenced = companionSilenced,
+                pausedForMemoryBudget = pausedForMemoryBudget,
+                memoryCheckSignal = memoryCheckSignal,
                 sizeScale = sizeScale3d,
             )
         } else {

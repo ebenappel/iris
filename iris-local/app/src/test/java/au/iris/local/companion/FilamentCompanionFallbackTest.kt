@@ -140,4 +140,35 @@ class FilamentCompanionFallbackTest {
         assertEquals(1.125f, VIKING_EXPOSURE_BOOST, 0.001f)
         assertEquals(1.69f, VIKING_3D_TOP_SCALE, 0.001f)
     }
+
+    @Test
+    fun memoryBudgetPauseFallsBackTo2dAndRestoresOnlyWhenRamRecovers() {
+        val pausedForGemma = evaluateFilamentMainCompanion(
+            themeId = IrisThemeId.LITTLE_VIKING,
+            effectiveAnimationLevel = AnimationLevel.GENTLE,
+            availableRamMb = 3200L,
+            pausedForMemoryBudget = true,
+        )
+        assertFalse(pausedForGemma.useFilament3d)
+        assertNotNull(pausedForGemma.fallbackReason)
+        assertTrue(pausedForGemma.fallbackReason!!.contains("Gemma", ignoreCase = true))
+
+        val unloadedButLowRam = evaluateFilamentMainCompanion(
+            themeId = IrisThemeId.LITTLE_VIKING,
+            effectiveAnimationLevel = AnimationLevel.GENTLE,
+            availableRamMb = MIN_MAIN_FILAMENT_RAM_MB - 100L,
+            pausedForMemoryBudget = false,
+        )
+        assertFalse(unloadedButLowRam.useFilament3d)
+        assertNotNull(unloadedButLowRam.fallbackReason)
+
+        val restoredAfterRamRecovers = evaluateFilamentMainCompanion(
+            themeId = IrisThemeId.LITTLE_VIKING,
+            effectiveAnimationLevel = AnimationLevel.GENTLE,
+            availableRamMb = MIN_MAIN_FILAMENT_RAM_MB + 400L,
+            pausedForMemoryBudget = false,
+        )
+        assertTrue(restoredAfterRamRecovers.useFilament3d)
+        assertNull(restoredAfterRamRecovers.fallbackReason)
+    }
 }

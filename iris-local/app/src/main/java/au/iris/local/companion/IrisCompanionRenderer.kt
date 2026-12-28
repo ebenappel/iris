@@ -25,11 +25,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -130,6 +134,7 @@ fun evaluateFilamentMainCompanion(
     companionVisible: Boolean = true,
     companionSilenced: Boolean = false,
     filamentOptInEnabled: Boolean = true,
+    pausedForMemoryBudget: Boolean = false,
     minRamMb: Long = MIN_MAIN_FILAMENT_RAM_MB,
 ): FilamentCompanionFallbackDecision {
     if (!filamentOptInEnabled) {
@@ -168,6 +173,12 @@ fun evaluateFilamentMainCompanion(
             fallbackReason = "AnimationLevel is OFF; bypassing Filament for calm 2D companion.",
         )
     }
+    if (pausedForMemoryBudget) {
+        return FilamentCompanionFallbackDecision(
+            useFilament3d = false,
+            fallbackReason = "Pausing 3D companion while Gemma uses device memory; showing calm 2D companion.",
+        )
+    }
     if (availableRamMb < minRamMb) {
         return FilamentCompanionFallbackDecision(
             useFilament3d = false,
@@ -182,14 +193,17 @@ fun evaluateFilamentMainCompanion(
 
 /**
  * Main-screen native Filament 3D companion renderer (VB06).
- * Inspects comfort controls (Low-Energy Mode, AnimationLevel.OFF, hidden/silenced) and
- * queries MemoryBudgetManager before launching Filament; otherwise delegates cleanly to the 2D avatar.
+ * Inspects comfort controls (Low-Energy Mode, AnimationLevel.OFF, hidden/silenced),
+ * memory-planner pauses, and live MemoryBudgetManager readings before launching Filament;
+ * otherwise delegates cleanly to the 2D avatar.
  */
 class Filament3dCompanionRenderer(
     private val customGlbPackPath: String? = null,
     private val isLowEnergyMode: Boolean = false,
     private val companionVisible: Boolean = true,
     private val companionSilenced: Boolean = false,
+    private val pausedForMemoryBudget: Boolean = false,
+    private val memoryCheckSignal: Any? = null,
     private val sizeScale: Float = 1f,
     private val fallbackRenderer: CompanionRenderer = ComposeLayeredCompanionRenderer,
     private val availableRamMbProvider: (Context) -> Long = { ctx ->
@@ -208,20 +222,40 @@ class Filament3dCompanionRenderer(
         modifier: Modifier,
     ) {
         val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
         val drawingTheme = CompanionAvatarPrefs.drawingThemeFor(context, themeId)
         var runtimeFallbackReason by remember(customGlbPackPath, drawingTheme) {
             mutableStateOf<String?>(null)
         }
-        val availableRamMb = remember(
+        var availableRamMb by remember(context) {
+            mutableStateOf(availableRamMbProvider(context))
+        }
+
+        DisposableEffect(lifecycleOwner, context) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    availableRamMb = availableRamMbProvider(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+
+        LaunchedEffect(
             context,
             drawingTheme,
             effectiveAnimationLevel,
             isLowEnergyMode,
             companionVisible,
             companionSilenced,
+            pausedForMemoryBudget,
+            memoryCheckSignal,
         ) {
-            availableRamMbProvider(context)
+            availableRamMb = availableRamMbProvider(context)
         }
+
         val decision = evaluateFilamentMainCompanion(
             themeId = drawingTheme,
             effectiveAnimationLevel = effectiveAnimationLevel,
@@ -230,6 +264,7 @@ class Filament3dCompanionRenderer(
             companionVisible = companionVisible,
             companionSilenced = companionSilenced,
             filamentOptInEnabled = true,
+            pausedForMemoryBudget = pausedForMemoryBudget,
         )
         val effectiveFallbackReason = decision.fallbackReason ?: runtimeFallbackReason
 

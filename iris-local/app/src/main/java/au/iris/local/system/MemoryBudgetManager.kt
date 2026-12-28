@@ -99,12 +99,14 @@ object MemoryBudgetManager {
         availableRamMb: Long,
         totalRamMb: Long,
         companion3dActive: Boolean,
+        headerCompanion3dActive: Boolean = false,
     ): MemoryTransitionPlan {
         val base = evaluateMemoryTransition(current, requested, availableRamMb)
         val roomy = tierFor(totalRamMb) == MemoryTier.ROOMY
+        val anyCompanion3dActive = companion3dActive || headerCompanion3dActive
 
         if (requested == HeavyConsumer.GEMMA_LLM &&
-            (current == HeavyConsumer.COMPANION_3D || companion3dActive)
+            (current == HeavyConsumer.COMPANION_3D || anyCompanion3dActive)
         ) {
             val afterGemma = availableRamMb - GEMMA_FOOTPRINT_ESTIMATE_MB
             val canCoexist = roomy && afterGemma >= LOW_MEMORY_THRESHOLD_MB

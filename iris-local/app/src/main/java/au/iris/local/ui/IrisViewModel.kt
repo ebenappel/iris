@@ -362,7 +362,9 @@ data class IrisUiState(
     val benchmarkReport: StudioBenchmarkReport? = null,
     val benchmarkBusy: Boolean = false,
     val companion3dPreviewActive: Boolean = false,
+    val headerCompanion3dPausedForGemma: Boolean = false,
     val companion3dResumeAfterGemma: Boolean = false,
+    val companion3dMemoryCheckNonce: Long = 0L,
     val companion3dStatusMessage: String? = null,
 ) {
     val effectiveAnimationLevel: AnimationLevel
@@ -372,6 +374,15 @@ data class IrisUiState(
             isLowEnergyMode = prefs.lowEnergyMode,
             isSafeMode = isSafeMode,
         )
+
+    val isHeaderCompanion3dActive: Boolean
+        get() = themeComfortSettings.activeTheme == IrisThemeId.LITTLE_VIKING &&
+            themeComfortSettings.companion3dConfig.enabled &&
+            themeComfortSettings.companionVisible &&
+            !themeComfortSettings.companionSilenced &&
+            !prefs.lowEnergyMode &&
+            effectiveAnimationLevel != AnimationLevel.OFF &&
+            !headerCompanion3dPausedForGemma
 
     val companionState: CompanionState
         get() {
@@ -553,11 +564,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     state
                 }
-                if (next.activeHeavyConsumer == HeavyConsumer.GEMMA_LLM) {
+                val clearedConsumer = if (next.activeHeavyConsumer == HeavyConsumer.GEMMA_LLM) {
                     next.copy(activeHeavyConsumer = HeavyConsumer.NONE)
                 } else {
                     next
                 }
+                clearedConsumer.copy(
+                    headerCompanion3dPausedForGemma = false,
+                    companion3dResumeAfterGemma = false,
+                    companion3dMemoryCheckNonce = clearedConsumer.companion3dMemoryCheckNonce + 1L,
+                )
             }
             if (resume) previewCompanion3d()
         }
@@ -691,7 +707,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 showLowEnergyHome = if (next) true else false,
                 activeSection = if (next) AppSection.CHAT else state.activeSection,
                 companion3dPreviewActive = if (next) false else state.companion3dPreviewActive,
+                headerCompanion3dPausedForGemma = if (next) false else state.headerCompanion3dPausedForGemma,
                 companion3dResumeAfterGemma = if (next) false else state.companion3dResumeAfterGemma,
+                companion3dMemoryCheckNonce = state.companion3dMemoryCheckNonce + 1L,
                 activeHeavyConsumer = if (next && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
                     HeavyConsumer.NONE
                 } else {
@@ -746,11 +764,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 llmManager.release()
                 _uiState.update { state ->
-                    if (state.engineState is EngineState.Ready) {
+                    val base = if (state.engineState is EngineState.Ready) {
                         state.copy(engineState = EngineState.Idle)
                     } else {
                         state
                     }
+                    base.copy(
+                        headerCompanion3dPausedForGemma = false,
+                        companion3dMemoryCheckNonce = base.companion3dMemoryCheckNonce + 1L,
+                    )
                 }
             }
         }
@@ -761,11 +783,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             llmManager.release()
             _uiState.update { state ->
-                if (state.engineState is EngineState.Ready) {
+                val base = if (state.engineState is EngineState.Ready) {
                     state.copy(engineState = EngineState.Idle)
                 } else {
                     state
                 }
+                base.copy(
+                    headerCompanion3dPausedForGemma = false,
+                    companion3dMemoryCheckNonce = base.companion3dMemoryCheckNonce + 1L,
+                )
             }
         }
     }
@@ -957,6 +983,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     engineState = EngineState.Idle,
                     isGenerating = false,
+                    headerCompanion3dPausedForGemma = false,
+                    companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     statusBanner = "Local model weights removed from internal storage.",
                 )
             }
@@ -966,6 +994,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun warmUpEngine(modelPath: String) {
         if (_uiState.value.engineState is EngineState.Loading) return
         viewModelScope.launch {
+            prepareHeavyConsumer(HeavyConsumer.GEMMA_LLM)
             _uiState.update { it.copy(engineState = EngineState.Loading("Loading Gemma 4 E2B...")) }
             val prefs = _uiState.value.prefs
             val result = llmManager.ensureLoaded(
@@ -974,7 +1003,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 thinkingEnabled = prefs.thinkingEnabled && !prefs.lowEnergyMode,
                 preferGpu = prefs.preferGpuBackend,
             )
-            _uiState.update { it.copy(engineState = result) }
+            _uiState.update {
+                it.copy(
+                    engineState = result,
+                    headerCompanion3dPausedForGemma = if (result is EngineState.Error) false else it.headerCompanion3dPausedForGemma,
+                    companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
+                )
+            }
         }
     }
 
@@ -1312,6 +1347,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isGenerating = false,
                         engineState = EngineState.Ready(ready.modelPath, backendUsed.removePrefix("On-device · ")),
+                        companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     )
                 }
                 if (_uiState.value.prefs.autoReadRepliesAloud && !lowEnergy) {
@@ -1342,6 +1378,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isGenerating = false,
                         engineState = EngineState.Error(t.message ?: "Inference error"),
+                        headerCompanion3dPausedForGemma = false,
+                        companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     )
                 }
                 persistActiveChatAsync()
@@ -4002,6 +4040,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             availableRamMb = MemoryBudgetManager.readAvailableRamMb(app),
             totalRamMb = MemoryBudgetManager.readTotalRamMb(app),
             companion3dActive = state.companion3dPreviewActive,
+            headerCompanion3dActive = state.isHeaderCompanion3dActive,
         )
     }
 
@@ -4018,6 +4057,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     engineState = EngineState.Idle,
                     activeHeavyConsumer = requested,
+                    headerCompanion3dPausedForGemma = false,
+                    companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     statusBanner = "${plan.reason}. $note",
                 )
             }
@@ -4025,7 +4066,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     companion3dPreviewActive = false,
-                    companion3dResumeAfterGemma = plan.resumeCompanion3dAfterGemma,
+                    headerCompanion3dPausedForGemma = it.isHeaderCompanion3dActive || it.headerCompanion3dPausedForGemma,
+                    companion3dResumeAfterGemma = if (it.companion3dPreviewActive) {
+                        plan.resumeCompanion3dAfterGemma
+                    } else {
+                        it.companion3dResumeAfterGemma
+                    },
+                    companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     companion3dStatusMessage = plan.reason,
                     activeHeavyConsumer = requested,
                     statusBanner = plan.reason,
@@ -4035,6 +4082,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     activeHeavyConsumer = requested,
+                    companion3dMemoryCheckNonce = if (requested == HeavyConsumer.GEMMA_LLM) {
+                        it.companion3dMemoryCheckNonce + 1L
+                    } else {
+                        it.companion3dMemoryCheckNonce
+                    },
                     statusBanner = if (plan.lowMemoryWarning) plan.reason else it.statusBanner,
                 )
             }
@@ -4271,7 +4323,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 themeComfortSettings = updated,
                 companion3dPreviewActive = if (nextVisible) state.companion3dPreviewActive else false,
+                headerCompanion3dPausedForGemma = if (nextVisible) state.headerCompanion3dPausedForGemma else false,
                 companion3dResumeAfterGemma = if (nextVisible) state.companion3dResumeAfterGemma else false,
+                companion3dMemoryCheckNonce = state.companion3dMemoryCheckNonce + 1L,
                 activeHeavyConsumer = if (!nextVisible && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
                     HeavyConsumer.NONE
                 } else {
@@ -4294,7 +4348,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 themeComfortSettings = updated,
                 companion3dPreviewActive = if (nextSilenced) false else state.companion3dPreviewActive,
+                headerCompanion3dPausedForGemma = if (nextSilenced) false else state.headerCompanion3dPausedForGemma,
                 companion3dResumeAfterGemma = if (nextSilenced) false else state.companion3dResumeAfterGemma,
+                companion3dMemoryCheckNonce = state.companion3dMemoryCheckNonce + 1L,
                 activeHeavyConsumer = if (nextSilenced && state.activeHeavyConsumer == HeavyConsumer.COMPANION_3D) {
                     HeavyConsumer.NONE
                 } else {
@@ -4331,7 +4387,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 themeComfortSettings = updated,
                 companion3dPreviewActive = if (nextEnabled) it.companion3dPreviewActive else false,
+                headerCompanion3dPausedForGemma = if (nextEnabled) it.headerCompanion3dPausedForGemma else false,
                 companion3dResumeAfterGemma = if (nextEnabled) it.companion3dResumeAfterGemma else false,
+                companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                 companion3dStatusMessage = if (nextEnabled) {
                     "Experimental 3D Companion enabled for this session."
                 } else {
@@ -4536,7 +4594,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 onUnloadGemma = {
                     viewModelScope.launch {
                         llmManager.release()
-                        _uiState.update { it.copy(engineState = EngineState.Idle) }
+                        _uiState.update {
+                            it.copy(
+                                engineState = EngineState.Idle,
+                                headerCompanion3dPausedForGemma = false,
+                                companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
+                            )
+                        }
                     }
                 },
             )
