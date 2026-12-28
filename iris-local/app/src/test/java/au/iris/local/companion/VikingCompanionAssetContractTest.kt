@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Asset contract test for the bundled Viking-R1-M3.glb (alternating single-arm talk gestures + VE04c morphs).
+ * Asset contract test for the bundled Viking-R1-M4.glb (slowed palm-up alternating talk gestures + VE04c morphs).
  * Parses the GLB JSON chunk directly on the JVM and verifies exact file size,
  * morph target names, and animation clip names.
  */
@@ -75,7 +75,7 @@ class VikingCompanionAssetContractTest {
     companion object {
         private const val GLB_MAGIC = 0x46546C67 // "glTF"
         private const val GLB_CHUNK_TYPE_JSON = 0x4E4F534A // "JSON"
-        private const val EXPECTED_FILE_SIZE_BYTES = 13_111_396L
+        private const val EXPECTED_FILE_SIZE_BYTES = 13_357_024L
 
         private val EXPECTED_MORPH_NAMES = listOf(
             "jawOpen",

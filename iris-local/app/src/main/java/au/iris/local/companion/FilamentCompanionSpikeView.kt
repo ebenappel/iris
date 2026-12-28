@@ -99,7 +99,9 @@ private const val IDLE_FRAME_INTERVAL_NS = NS_PER_SEC / 30L
 private const val SLEEP_FRAME_INTERVAL_NS = NS_PER_SEC / 15L
 private const val BYTES_PER_MB = 1024L * 1024L
 internal const val DEFAULT_TAP_MAX_DURATION_MS = 400L
-internal const val SLEEPY_Z_MAX_ALPHA = 0.75f
+internal const val SLEEPY_Z_MAX_ALPHA = 0.90f
+internal const val SLEEPY_Z_MIN_FADE_ALPHA = 0.15f
+internal val SLEEPY_Z_TEXT_COLOR = Color(0xFF2C241E)
 private const val SLEEPY_Z_CYCLE_DURATION_MS = 4200
 
 internal data class SleepyZFrame(
@@ -124,7 +126,8 @@ internal fun shouldShowSleepyFloatingZs(
 
 /**
  * Evaluates a single floating Z glyph at normalized phase [progress] in [0f, 1f).
- * Gently rises with a soft ease-out, drifts sideways, and fades smoothly from 0.75 to 0.0.
+ * Gently rises with a soft ease-out, drifts sideways, and fades smoothly from 0.90 down to 0.15
+ * before tapering off cleanly at the end of the loop.
  */
 internal fun computeSleepyZFrame(progress: Float): SleepyZFrame {
     val p = if (progress.isFinite()) ((progress % 1f) + 1f) % 1f else 0f
@@ -134,10 +137,14 @@ internal fun computeSleepyZFrame(progress: Float): SleepyZFrame {
     val scale = 0.78f + 0.30f * easedRise
     val alpha = when {
         p < 0.12f -> SLEEPY_Z_MAX_ALPHA * (p / 0.12f)
-        else -> {
-            val fadeProgress = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+        p <= 0.92f -> {
+            val fadeProgress = ((p - 0.12f) / 0.80f).coerceIn(0f, 1f)
             val softFade = (1f - fadeProgress) * (1f - fadeProgress)
-            SLEEPY_Z_MAX_ALPHA * softFade
+            SLEEPY_Z_MIN_FADE_ALPHA + (SLEEPY_Z_MAX_ALPHA - SLEEPY_Z_MIN_FADE_ALPHA) * softFade
+        }
+        else -> {
+            val tailProgress = ((p - 0.92f) / 0.08f).coerceIn(0f, 1f)
+            SLEEPY_Z_MIN_FADE_ALPHA * (1f - tailProgress)
         }
     }
     return SleepyZFrame(
@@ -549,12 +556,12 @@ private fun SleepyFloatingZsOverlay(
             Text(
                 text = glyph,
                 style = TextStyle(
-                    color = Color(0xFFEAF2FA),
+                    color = SLEEPY_Z_TEXT_COLOR,
                     fontSize = fontSize,
                     fontWeight = FontWeight.SemiBold,
                     shadow = Shadow(
-                        color = Color(0x66000000),
-                        blurRadius = 4f,
+                        color = Color(0x4DFFF8F0),
+                        blurRadius = 3f,
                     ),
                 ),
                 modifier = Modifier

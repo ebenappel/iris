@@ -1,7 +1,10 @@
 package au.iris.local.companion.gaze
 
+import androidx.compose.ui.graphics.Color
 import au.iris.local.companion.CompanionState
 import au.iris.local.companion.SLEEPY_Z_MAX_ALPHA
+import au.iris.local.companion.SLEEPY_Z_MIN_FADE_ALPHA
+import au.iris.local.companion.SLEEPY_Z_TEXT_COLOR
 import au.iris.local.companion.SpikeDiagnostics
 import au.iris.local.companion.computeSleepyZFrame
 import au.iris.local.companion.formatSpikeDiagnostics
@@ -440,17 +443,28 @@ class VikingMicroGestureEngineTest {
     }
 
     @Test
-    fun sleepyZFrameRisesAndFadesFromZeroPointSevenFiveToZero() {
+    fun sleepyZFrameRisesAndFadesWithDarkWarmCharcoalTone() {
         val start = computeSleepyZFrame(0f)
         val peak = computeSleepyZFrame(0.12f)
         val mid = computeSleepyZFrame(0.55f)
+        val lateFade = computeSleepyZFrame(0.92f)
         val nearEnd = computeSleepyZFrame(0.99f)
 
+        assertEquals(Color(0xFF2C241E), SLEEPY_Z_TEXT_COLOR)
+        assertEquals(0.90f, SLEEPY_Z_MAX_ALPHA, 0.001f)
+        assertEquals(0.15f, SLEEPY_Z_MIN_FADE_ALPHA, 0.001f)
         assertEquals(0f, start.alpha, 0.001f)
         assertEquals(SLEEPY_Z_MAX_ALPHA, peak.alpha, 0.001f)
-        assertTrue("Alpha should fade down smoothly after peak: ${mid.alpha}", mid.alpha in 0.05f..0.40f)
-        assertTrue("Alpha should approach 0 at end of cycle: ${nearEnd.alpha}", nearEnd.alpha < 0.01f)
-        assertTrue("Z should rise monotonically", start.riseFraction < peak.riseFraction && peak.riseFraction < mid.riseFraction && mid.riseFraction < nearEnd.riseFraction)
+        assertTrue("Alpha should fade down smoothly after peak: ${mid.alpha}", mid.alpha in 0.25f..0.45f)
+        assertEquals(SLEEPY_Z_MIN_FADE_ALPHA, lateFade.alpha, 0.001f)
+        assertTrue("Alpha should taper cleanly toward 0 at end of cycle: ${nearEnd.alpha}", nearEnd.alpha < 0.03f)
+        assertTrue(
+            "Z should rise monotonically",
+            start.riseFraction < peak.riseFraction &&
+                peak.riseFraction < mid.riseFraction &&
+                mid.riseFraction < lateFade.riseFraction &&
+                lateFade.riseFraction < nearEnd.riseFraction,
+        )
     }
 
     @Test
