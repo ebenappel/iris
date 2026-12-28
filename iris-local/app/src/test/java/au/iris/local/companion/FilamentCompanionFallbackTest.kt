@@ -32,6 +32,7 @@ class FilamentCompanionFallbackTest {
 
     @Test
     fun lowMemoryBudgetTriggersFallbackTo2d() {
+        assertEquals(800L, MIN_MAIN_FILAMENT_RAM_MB)
         val justBelowThreshold = evaluateFilamentMainCompanion(
             themeId = IrisThemeId.LITTLE_VIKING,
             effectiveAnimationLevel = AnimationLevel.GENTLE,

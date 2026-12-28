@@ -1356,10 +1356,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     streaming = false,
                     badge = backendUsed,
                 )
+                val freeRamAfterReply = MemoryBudgetManager.readAvailableRamMb(getApplication())
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
                         engineState = EngineState.Ready(ready.modelPath, backendUsed.removePrefix("On-device · ")),
+                        headerCompanion3dPausedForGemma = freeRamAfterReply < MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB &&
+                            (it.isHeaderCompanion3dActive || it.headerCompanion3dPausedForGemma),
                         companion3dMemoryCheckNonce = it.companion3dMemoryCheckNonce + 1L,
                     )
                 }
@@ -4107,6 +4110,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     activeHeavyConsumer = requested,
+                    headerCompanion3dPausedForGemma = if (requested == HeavyConsumer.GEMMA_LLM) {
+                        false
+                    } else {
+                        it.headerCompanion3dPausedForGemma
+                    },
                     companion3dMemoryCheckNonce = if (requested == HeavyConsumer.GEMMA_LLM) {
                         it.companion3dMemoryCheckNonce + 1L
                     } else {

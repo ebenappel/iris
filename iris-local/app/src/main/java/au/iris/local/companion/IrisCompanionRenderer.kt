@@ -115,7 +115,7 @@ object ComposeLayeredCompanionRenderer : CompanionRenderer {
  * Minimum free device RAM (in MB) required before launching the native Filament 3D companion
  * on the main dashboard. Below this threshold Iris gracefully falls back to the calm 2D companion.
  */
-const val MIN_MAIN_FILAMENT_RAM_MB = 1200L
+const val MIN_MAIN_FILAMENT_RAM_MB = MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB
 
 data class FilamentCompanionFallbackDecision(
     val useFilament3d: Boolean,

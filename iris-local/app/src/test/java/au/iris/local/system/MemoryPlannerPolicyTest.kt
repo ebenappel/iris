@@ -15,21 +15,37 @@ class MemoryPlannerPolicyTest {
     }
 
     @Test
-    fun eightGbPhonePausesThe3dCompanionWhenGemmaIsRequested() {
-        val plan = MemoryBudgetManager.planTransition(
+    fun companion3dRamFloorIs800Mb() {
+        assertEquals(800L, MemoryBudgetManager.COMPANION_3D_RAM_FLOOR_MB)
+    }
+
+    @Test
+    fun eightGbPhoneCoexistsWith3dCompanionWhenFreeRamIsAtOrAbove800Mb() {
+        val atFloor = MemoryBudgetManager.planTransition(
+            current = HeavyConsumer.COMPANION_3D,
+            requested = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 800L,
+            totalRamMb = 7072L,
+            companion3dActive = true,
+        )
+        assertFalse(atFloor.shouldReleaseCompanion3d)
+        assertFalse(atFloor.resumeCompanion3dAfterGemma)
+        assertFalse(atFloor.shouldUnloadGemma)
+
+        val aboveFloor = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.COMPANION_3D,
             requested = HeavyConsumer.GEMMA_LLM,
             availableRamMb = 1800L,
             totalRamMb = 7072L,
             companion3dActive = true,
         )
-        assertTrue(plan.shouldReleaseCompanion3d)
-        assertTrue(plan.resumeCompanion3dAfterGemma)
-        assertFalse(plan.shouldUnloadGemma)
+        assertFalse(aboveFloor.shouldReleaseCompanion3d)
+        assertFalse(aboveFloor.resumeCompanion3dAfterGemma)
+        assertFalse(aboveFloor.shouldUnloadGemma)
     }
 
     @Test
-    fun roomyPhoneKeepsBothWhenFreeRamStaysAboveThreshold() {
+    fun roomyPhoneKeepsBothWhenFreeRamIsAtOrAbove800Mb() {
         val plan = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.COMPANION_3D,
             requested = HeavyConsumer.GEMMA_LLM,
@@ -39,22 +55,36 @@ class MemoryPlannerPolicyTest {
         )
         assertFalse(plan.shouldReleaseCompanion3d)
         assertFalse(plan.resumeCompanion3dAfterGemma)
+        assertFalse(plan.shouldUnloadGemma)
     }
 
     @Test
-    fun roomyPhoneStillPausesThe3dCompanionWhenFreeRamIsTight() {
-        val plan = MemoryBudgetManager.planTransition(
+    fun companion3dPausesOnlyWhenFreeRamDropsStrictlyBelow800Mb() {
+        val eightGbTight = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.COMPANION_3D,
             requested = HeavyConsumer.GEMMA_LLM,
-            availableRamMb = 3000L,
+            availableRamMb = 799L,
+            totalRamMb = 7072L,
+            companion3dActive = true,
+        )
+        assertTrue(eightGbTight.shouldReleaseCompanion3d)
+        assertTrue(eightGbTight.resumeCompanion3dAfterGemma)
+        assertFalse(eightGbTight.shouldUnloadGemma)
+
+        val roomyTight = MemoryBudgetManager.planTransition(
+            current = HeavyConsumer.COMPANION_3D,
+            requested = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 799L,
             totalRamMb = 11_500L,
             companion3dActive = true,
         )
-        assertTrue(plan.shouldReleaseCompanion3d)
+        assertTrue(roomyTight.shouldReleaseCompanion3d)
+        assertTrue(roomyTight.resumeCompanion3dAfterGemma)
+        assertFalse(roomyTight.shouldUnloadGemma)
     }
 
     @Test
-    fun opening3dWithGemmaLoadedCountsTheRamGemmaWillFree() {
+    fun opening3dWithGemmaLoadedCountsTheRamGemmaWillFreeWhenBelow800Mb() {
         val plan = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.GEMMA_LLM,
             requested = HeavyConsumer.COMPANION_3D,
@@ -68,15 +98,24 @@ class MemoryPlannerPolicyTest {
     }
 
     @Test
-    fun roomyPhoneKeepsGemmaWhenOpening3dWithPlentyOfFreeRam() {
-        val plan = MemoryBudgetManager.planTransition(
+    fun opening3dWithGemmaLoadedKeepsGemmaWhenFreeRamIsAtOrAbove800Mb() {
+        val eightGbAtFloor = MemoryBudgetManager.planTransition(
+            current = HeavyConsumer.GEMMA_LLM,
+            requested = HeavyConsumer.COMPANION_3D,
+            availableRamMb = 800L,
+            totalRamMb = 7072L,
+            companion3dActive = false,
+        )
+        assertFalse(eightGbAtFloor.shouldUnloadGemma)
+
+        val roomyAmple = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.GEMMA_LLM,
             requested = HeavyConsumer.COMPANION_3D,
             availableRamMb = 3000L,
             totalRamMb = 11_500L,
             companion3dActive = false,
         )
-        assertFalse(plan.shouldUnloadGemma)
+        assertFalse(roomyAmple.shouldUnloadGemma)
     }
 
     @Test
@@ -100,8 +139,20 @@ class MemoryPlannerPolicyTest {
     }
 
     @Test
-    fun header3dCompanionActivePausesWhenGemmaLoadsOnEightGbPhone() {
-        val plan = MemoryBudgetManager.planTransition(
+    fun header3dCompanionCoexistsWithGemmaWhenFreeRamIsAtOrAbove800Mb() {
+        val atFloorEightGb = MemoryBudgetManager.planTransition(
+            current = HeavyConsumer.NONE,
+            requested = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 800L,
+            totalRamMb = 7072L,
+            companion3dActive = false,
+            headerCompanion3dActive = true,
+        )
+        assertFalse(atFloorEightGb.shouldReleaseCompanion3d)
+        assertFalse(atFloorEightGb.resumeCompanion3dAfterGemma)
+        assertFalse(atFloorEightGb.shouldUnloadGemma)
+
+        val midRamEightGb = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.NONE,
             requested = HeavyConsumer.GEMMA_LLM,
             availableRamMb = 2200L,
@@ -109,14 +160,11 @@ class MemoryPlannerPolicyTest {
             companion3dActive = false,
             headerCompanion3dActive = true,
         )
-        assertTrue(plan.shouldReleaseCompanion3d)
-        assertTrue(plan.resumeCompanion3dAfterGemma)
-        assertFalse(plan.shouldUnloadGemma)
-    }
+        assertFalse(midRamEightGb.shouldReleaseCompanion3d)
+        assertFalse(midRamEightGb.resumeCompanion3dAfterGemma)
+        assertFalse(midRamEightGb.shouldUnloadGemma)
 
-    @Test
-    fun header3dCompanionActivePausesOnRoomyPhoneWhenFreeRamIsTight() {
-        val plan = MemoryBudgetManager.planTransition(
+        val roomyPhone = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.NONE,
             requested = HeavyConsumer.GEMMA_LLM,
             availableRamMb = 3000L,
@@ -124,22 +172,35 @@ class MemoryPlannerPolicyTest {
             companion3dActive = false,
             headerCompanion3dActive = true,
         )
-        assertTrue(plan.shouldReleaseCompanion3d)
-        assertTrue(plan.resumeCompanion3dAfterGemma)
-        assertFalse(plan.shouldUnloadGemma)
+        assertFalse(roomyPhone.shouldReleaseCompanion3d)
+        assertFalse(roomyPhone.resumeCompanion3dAfterGemma)
+        assertFalse(roomyPhone.shouldUnloadGemma)
     }
 
     @Test
-    fun header3dCompanionActiveCoexistsOnRoomyPhoneWhenFreeRamIsAmple() {
-        val plan = MemoryBudgetManager.planTransition(
+    fun header3dCompanionFallsBackTo2dOnlyWhenFreeRamDropsStrictlyBelow800Mb() {
+        val justBelowFloor = MemoryBudgetManager.planTransition(
             current = HeavyConsumer.NONE,
             requested = HeavyConsumer.GEMMA_LLM,
-            availableRamMb = 4500L,
+            availableRamMb = 799L,
+            totalRamMb = 7072L,
+            companion3dActive = false,
+            headerCompanion3dActive = true,
+        )
+        assertTrue(justBelowFloor.shouldReleaseCompanion3d)
+        assertTrue(justBelowFloor.resumeCompanion3dAfterGemma)
+        assertFalse(justBelowFloor.shouldUnloadGemma)
+
+        val criticallyLowRoomy = MemoryBudgetManager.planTransition(
+            current = HeavyConsumer.NONE,
+            requested = HeavyConsumer.GEMMA_LLM,
+            availableRamMb = 512L,
             totalRamMb = 11_500L,
             companion3dActive = false,
             headerCompanion3dActive = true,
         )
-        assertFalse(plan.shouldReleaseCompanion3d)
-        assertFalse(plan.resumeCompanion3dAfterGemma)
+        assertTrue(criticallyLowRoomy.shouldReleaseCompanion3d)
+        assertTrue(criticallyLowRoomy.resumeCompanion3dAfterGemma)
+        assertFalse(criticallyLowRoomy.shouldUnloadGemma)
     }
 }

@@ -39,6 +39,12 @@ data class MemoryTransitionPlan(
 object MemoryBudgetManager {
     const val LOW_MEMORY_THRESHOLD_MB = 1400L
 
+    /**
+     * Minimum available physical device RAM (in MB) required to keep the 3D companion active
+     * alongside Gemma. The companion only offloads/falls back to 2D when free RAM drops below this floor.
+     */
+    const val COMPANION_3D_RAM_FLOOR_MB = 800L
+
     /** ActivityManager reports about 7.0 GB on an 8 GB phone and about 11 GB on a 12 GB phone. */
     const val ROOMY_TOTAL_RAM_MB = 10_000L
 
@@ -85,54 +91,53 @@ object MemoryBudgetManager {
 
     /**
      * Device-aware plan. Rules:
-     * 1. Gemma requested while the 3D companion is active: on SINGLE_HEAVY phones the 3D companion
-     *    steps aside and resumes after Gemma unloads. On ROOMY phones both stay if free RAM after
-     *    Gemma loads would still sit above the low-memory threshold.
-     * 2. 3D companion requested while Gemma is loaded: Gemma unloads, unless the phone is ROOMY and
-     *    free RAM after the 3D companion starts stays above the low-memory threshold.
-     * 3. Everything else follows evaluateMemoryTransition.
+     * 1. Gemma requested while the 3D companion is active (header or preview): both coexist as long
+     *    as available physical device RAM is at least [COMPANION_3D_RAM_FLOOR_MB] (800 MB).
+     *    Only when free RAM strictly drops below 800 MB does the 3D companion pause and fall back to 2D.
+     * 2. 3D companion requested while Gemma is loaded: Gemma stays loaded beside the 3D companion
+     *    whenever available RAM is at least [COMPANION_3D_RAM_FLOOR_MB] (800 MB); otherwise Gemma unloads.
+     * 3. Everything else follows [evaluateMemoryTransition].
      * projectedAvailableRamMb is the free RAM to use for readiness checks after the plan is applied.
      */
     fun planTransition(
         current: HeavyConsumer,
         requested: HeavyConsumer,
         availableRamMb: Long,
-        totalRamMb: Long,
+        @Suppress("UNUSED_PARAMETER") totalRamMb: Long,
         companion3dActive: Boolean,
         headerCompanion3dActive: Boolean = false,
     ): MemoryTransitionPlan {
         val base = evaluateMemoryTransition(current, requested, availableRamMb)
-        val roomy = tierFor(totalRamMb) == MemoryTier.ROOMY
         val anyCompanion3dActive = companion3dActive || headerCompanion3dActive
 
         if (requested == HeavyConsumer.GEMMA_LLM &&
             (current == HeavyConsumer.COMPANION_3D || anyCompanion3dActive)
         ) {
-            val afterGemma = availableRamMb - GEMMA_FOOTPRINT_ESTIMATE_MB
-            val canCoexist = roomy && afterGemma >= LOW_MEMORY_THRESHOLD_MB
+            val canCoexist = availableRamMb >= COMPANION_3D_RAM_FLOOR_MB
             return if (canCoexist) {
                 base.copy(
-                    lowMemoryWarning = false,
-                    reason = "Enough RAM to run Gemma and the 3D companion together",
-                    projectedAvailableRamMb = afterGemma,
+                    shouldReleaseCompanion3d = false,
+                    resumeCompanion3dAfterGemma = false,
+                    reason = "Enough RAM ($availableRamMb MB >= $COMPANION_3D_RAM_FLOOR_MB MB) to run Gemma and the 3D companion together",
+                    projectedAvailableRamMb = availableRamMb,
                 )
             } else {
                 base.copy(
                     shouldReleaseCompanion3d = true,
                     resumeCompanion3dAfterGemma = true,
-                    reason = "Pausing the 3D companion while Gemma replies",
+                    reason = "Available RAM ($availableRamMb MB) is below $COMPANION_3D_RAM_FLOOR_MB MB; pausing the 3D companion while Gemma replies",
                     projectedAvailableRamMb = availableRamMb + COMPANION_3D_ESTIMATE_MB,
                 )
             }
         }
 
         if (requested == HeavyConsumer.COMPANION_3D && current == HeavyConsumer.GEMMA_LLM) {
-            val afterCompanion = availableRamMb - COMPANION_3D_ESTIMATE_MB
-            val keepGemma = roomy && afterCompanion >= LOW_MEMORY_THRESHOLD_MB
+            val keepGemma = availableRamMb >= COMPANION_3D_RAM_FLOOR_MB
             return if (keepGemma) {
+                val afterCompanion = (availableRamMb - COMPANION_3D_ESTIMATE_MB).coerceAtLeast(0L)
                 base.copy(
                     shouldUnloadGemma = false,
-                    reason = "Enough RAM to keep Gemma loaded beside the 3D companion",
+                    reason = "Enough RAM ($availableRamMb MB >= $COMPANION_3D_RAM_FLOOR_MB MB) to keep Gemma loaded beside the 3D companion",
                     projectedAvailableRamMb = afterCompanion,
                 )
             } else {
