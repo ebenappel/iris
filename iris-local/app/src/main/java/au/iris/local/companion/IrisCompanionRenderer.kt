@@ -849,24 +849,10 @@ fun CompanionCard(
     companion3dConfig: Companion3dConfig = Companion3dConfig(),
     isLowEnergyMode: Boolean = false,
     companionVisible: Boolean = true,
+    showAvatar: Boolean = false,
 ) {
     val cardContext = LocalContext.current
     var showAvatarPicker by remember { mutableStateOf(false) }
-    val avatarRenderer = remember(
-        themeId,
-        companion3dConfig,
-        isLowEnergyMode,
-        companionVisible,
-        companionSilenced,
-    ) {
-        IrisThemeCatalog.companionRendererFor(
-            themeId = themeId,
-            companion3dConfig = companion3dConfig,
-            isLowEnergyMode = isLowEnergyMode,
-            companionVisible = companionVisible,
-            companionSilenced = companionSilenced,
-        )
-    }
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -881,15 +867,32 @@ fun CompanionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                avatarRenderer.RenderAvatar(
-                    themeId = themeId,
-                    companionState = companionState,
-                    effectiveAnimationLevel = effectiveAnimationLevel,
-                    isSpeaking = isSpeaking && !companionSilenced,
-                    cartoonIntensity = cartoonIntensity,
-                    size = 76.dp,
-                    modifier = Modifier,
-                )
+                if (showAvatar) {
+                    val avatarRenderer = remember(
+                        themeId,
+                        companion3dConfig,
+                        isLowEnergyMode,
+                        companionVisible,
+                        companionSilenced,
+                    ) {
+                        IrisThemeCatalog.companionRendererFor(
+                            themeId = themeId,
+                            companion3dConfig = companion3dConfig,
+                            isLowEnergyMode = isLowEnergyMode,
+                            companionVisible = companionVisible,
+                            companionSilenced = companionSilenced,
+                        )
+                    }
+                    avatarRenderer.RenderAvatar(
+                        themeId = themeId,
+                        companionState = companionState,
+                        effectiveAnimationLevel = effectiveAnimationLevel,
+                        isSpeaking = isSpeaking && !companionSilenced,
+                        cartoonIntensity = cartoonIntensity,
+                        size = 76.dp,
+                        modifier = Modifier,
+                    )
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),

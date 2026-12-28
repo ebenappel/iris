@@ -22,6 +22,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -138,7 +145,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import au.iris.local.companion.CompanionState
 import au.iris.local.companion.VoiceMacro
+import au.iris.local.theme.AnimationLevel
+import au.iris.local.theme.IrisThemeCatalog
+import au.iris.local.theme.IrisThemeComfortSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -240,6 +251,10 @@ fun IrisLocalApp(
             topBar = {
                 IrisTopBar(
                     lowEnergyMode = state.prefs.lowEnergyMode,
+                    themeComfortSettings = state.themeComfortSettings,
+                    effectiveAnimationLevel = state.effectiveAnimationLevel,
+                    companionState = state.companionState,
+                    isSpeaking = state.isSpeaking,
                     onToggleLowEnergy = viewModel::toggleLowEnergyMode,
                     onOpenGrounding = { viewModel.setGroundingSheetVisible(true) },
                 )
@@ -996,9 +1011,30 @@ fun IrisLocalApp(
 @Composable
 private fun IrisTopBar(
     lowEnergyMode: Boolean,
+    themeComfortSettings: IrisThemeComfortSettings,
+    effectiveAnimationLevel: AnimationLevel,
+    companionState: CompanionState,
+    isSpeaking: Boolean,
     onToggleLowEnergy: () -> Unit,
     onOpenGrounding: () -> Unit,
 ) {
+    val companionVisible = themeComfortSettings.companionVisible
+    val avatarRenderer = remember(
+        themeComfortSettings.activeTheme,
+        themeComfortSettings.companion3dConfig,
+        lowEnergyMode,
+        companionVisible,
+        themeComfortSettings.companionSilenced,
+    ) {
+        IrisThemeCatalog.companionRendererFor(
+            themeId = themeComfortSettings.activeTheme,
+            companion3dConfig = themeComfortSettings.companion3dConfig,
+            isLowEnergyMode = lowEnergyMode,
+            companionVisible = companionVisible,
+            companionSilenced = themeComfortSettings.companionSilenced,
+        )
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -1007,50 +1043,91 @@ private fun IrisTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = "Iris Local",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (lowEnergyMode) {
-                    Button(
-                        onClick = onToggleLowEnergy,
-                        isTopBar = true,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        Text("Low-Energy: On", maxLines = 1)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onToggleLowEnergy,
-                        isTopBar = true,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        Text("Low-Energy", maxLines = 1)
-                    }
-                }
-
-                FilledTonalButton(
-                    onClick = onOpenGrounding,
+            // Far Left: Low-Energy pill button
+            if (lowEnergyMode) {
+                Button(
+                    onClick = onToggleLowEnergy,
                     isTopBar = true,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
-                    Text("Grounding", maxLines = 1)
+                    Text("Low-Energy: On", maxLines = 1)
                 }
+            } else {
+                OutlinedButton(
+                    onClick = onToggleLowEnergy,
+                    isTopBar = true,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text("Low-Energy", maxLines = 1)
+                }
+            }
+
+            // Center Stack: Companion behind/above the "Iris Local" title
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedVisibility(
+                    visible = companionVisible,
+                    enter = if (effectiveAnimationLevel == AnimationLevel.OFF) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn() + expandVertically(expandFrom = Alignment.Top)
+                    },
+                    exit = if (effectiveAnimationLevel == AnimationLevel.OFF) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
+                    },
+                ) {
+                    avatarRenderer.RenderAvatar(
+                        themeId = themeComfortSettings.activeTheme,
+                        companionState = companionState,
+                        effectiveAnimationLevel = effectiveAnimationLevel,
+                        isSpeaking = isSpeaking && !themeComfortSettings.companionSilenced,
+                        cartoonIntensity = themeComfortSettings.cartoonIntensity,
+                        size = 88.dp,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+
+                Surface(
+                    color = if (companionVisible) {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+                    } else {
+                        Color.Transparent
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.align(
+                        if (companionVisible) Alignment.BottomCenter else Alignment.Center,
+                    ),
+                ) {
+                    Text(
+                        text = "Iris Local",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            // Far Right: Grounding pill button
+            FilledTonalButton(
+                onClick = onOpenGrounding,
+                isTopBar = true,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                Text("Grounding", maxLines = 1)
             }
         }
     }

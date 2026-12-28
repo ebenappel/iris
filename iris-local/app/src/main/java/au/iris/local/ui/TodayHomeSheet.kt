@@ -355,6 +355,7 @@ fun TodayHomeView(
                     companion3dConfig = themeComfortSettings.companion3dConfig,
                     isLowEnergyMode = lowEnergyMode,
                     companionVisible = themeComfortSettings.companionVisible,
+                    showAvatar = false,
                 )
             }
 
